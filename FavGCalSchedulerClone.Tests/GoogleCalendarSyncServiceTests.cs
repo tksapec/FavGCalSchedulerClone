@@ -285,6 +285,32 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_HoldsDuplicatesAcrossPrimaryAliasAndConcretePrimary()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("owner@example.test");
+        foreach (var (id, calendarId) in new[] { ("alias-primary", "primary"), ("real-primary", "owner@example.test") })
+        {
+            await repository.SaveEventAsync(new CalendarEvent
+            {
+                Id = id, CalendarId = calendarId, GoogleEventId = "same-primary-event", Title = id,
+                Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+                End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+            });
+        }
+        await repository.SaveSyncTokenAsync("owner@example.test", "keep-token");
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, result.Failed);
+        Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:", StringComparison.Ordinal)
+            || item.StartsWith("update:", StringComparison.Ordinal) || item.StartsWith("delete", StringComparison.Ordinal));
+        Assert.Equal("keep-token", await repository.GetSyncTokenAsync("owner@example.test"));
+        Assert.Equal(2, (await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue)).Count);
+    }
+
+    [Fact]
     public async Task SyncAsync_NewEventWithIntentUsesStableIdAndAtomicallyLinksLocalEvent()
     {
         var repository = await CreateRepositoryAsync();
@@ -313,6 +339,61 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal(operation.Marker, remote.ExtendedProperties?.Private__?["favgcalschedulerclone_operation_marker"]);
         Assert.Equal(SyncCreateOperationState.Confirmed, operation.State);
         Assert.False(string.IsNullOrWhiteSpace(stored.LastSyncedGoogleEtag));
+        var snapshot = Assert.IsType<SyncEventSnapshot>(await repository.FindSyncEventSnapshotAsync(
+            local.Id, operation.AccountBindingId!, operation.CalendarId!, operation.RemoteEventId!));
+        Assert.Equal(2, snapshot.SchemaVersion);
+        Assert.Equal(remote.Summary, System.Text.Json.JsonDocument.Parse(snapshot.FieldsJson).RootElement.GetProperty("Summary").GetString());
+    }
+
+    [Fact]
+    public async Task SyncAsync_DeletingReadyUnsentCreateCancelsIntentWithoutPosting()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "ready-create-deleted", CalendarId = "work", Title = "delete before send",
+            Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+        };
+        var operation = SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local)));
+        await repository.SaveNewEventWithCreateOperationAsync(local, operation);
+        var pending = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var remoteId = pending.OperationId;
+        var marker = pending.Marker;
+        var readyPayload = GoogleEventMapper.ToGoogleEvent(local);
+        readyPayload.Id = remoteId;
+        readyPayload.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = marker }
+        };
+        var ready = pending with
+        {
+            State = SyncCreateOperationState.Ready,
+            AccountBindingId = settings.GoogleCalendarSyncBinding!.BindingId,
+            CalendarId = "work",
+            RemoteEventId = remoteId,
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(readyPayload)
+        };
+        Assert.True(await repository.TryPrepareSyncCreateOperationAsync(ready, pending.UpdatedAtUtcTicks, pending.LocalRevisionUtcTicks));
+
+        var deleted = (await repository.FindEventByIdAsync(local.Id))!;
+        deleted.IsDeleted = true;
+        deleted.IsDirty = true;
+        await repository.SaveEventAsync(deleted);
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        var stored = (await repository.FindEventByIdAsync(local.Id))!;
+        var cancelled = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(0, result.Failed);
+        Assert.False(stored.IsDirty);
+        Assert.True(stored.IsDeleted);
+        Assert.Equal(SyncCreateOperationState.Held, cancelled.State);
+        Assert.Contains("Cancelled before any Google request", cancelled.Diagnostic);
+        Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:", StringComparison.Ordinal));
+        Assert.Empty(api.EventsByCalendar.GetValueOrDefault("work", []));
     }
 
     [Fact]
@@ -350,6 +431,190 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.False(stored.IsDirty);
         Assert.Single(api.EventsByCalendar["work"]);
         Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SyncAsync_409ForSameStableIdRecoversOnlyWhenMarkerMatches()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowConflictOnInsert = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("conflict-create", "conflict title");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var existing = GoogleEventMapper.ToGoogleEvent(local);
+        existing.Id = operation.OperationId;
+        existing.ETag = "conflict-etag";
+        existing.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = operation.Marker }
+        };
+        api.UpsertRemote("work", existing);
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        var linked = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+        var confirmed = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(SyncCreateOperationState.Confirmed, confirmed.State);
+        Assert.Equal(operation.OperationId, linked.GoogleEventId);
+        Assert.False(linked.IsDirty);
+        Assert.Equal(1, api.InsertAttempts);
+        Assert.Single(api.EventsByCalendar["work"]);
+        Assert.Contains($"get:work:{operation.OperationId}", api.Operations);
+    }
+
+    [Fact]
+    public async Task SyncAsync_409MarkerMismatchAnd404NeverAllocateAnotherCreate()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowConflictOnInsert = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("conflict-mismatch-create", "local title");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var collision = GoogleEventMapper.ToGoogleEvent(local);
+        collision.Id = operation.OperationId;
+        collision.Summary = "different owner";
+        collision.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = Guid.NewGuid().ToString("N") }
+        };
+        api.UpsertRemote("work", collision);
+
+        var conflict = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, conflict.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+        Assert.Equal(1, api.InsertAttempts);
+    }
+
+    [Fact]
+    public async Task SyncAsync_CreateResultUnknown404RemainsOutcomeUnknownWithoutRetryingPost()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowOnInsert = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("create-404", "no remote event");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var first = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        Assert.Equal(1, first.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+
+        api.ThrowOnInsert = false;
+        var retry = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, retry.Failed);
+        Assert.Equal(1, api.InsertAttempts);
+        Assert.Empty(api.EventsByCalendar.GetValueOrDefault("work", []));
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task SyncAsync_CancelledRemoteAtStableIdIsNotConfirmedAsCreated()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowConflictOnInsert = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("cancelled-create", "should stay local");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var cancelled = GoogleEventMapper.ToGoogleEvent(local);
+        cancelled.Id = operation.OperationId;
+        cancelled.Status = "cancelled";
+        cancelled.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = operation.Marker }
+        };
+        api.UpsertRemote("work", cancelled);
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        Assert.Null((await repository.FindEventByIdAsync(local.Id))!.GoogleEventId);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+    }
+
+    [Fact]
+    public async Task SyncAsync_AfterRestoreReconcilesReadyBackupAgainstRemoteWithoutReposting()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"restore-create-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.db");
+        var targetPath = Path.Combine(directory, "target.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        try
+        {
+            var bindingId = Guid.NewGuid().ToString("N");
+            var source = new CalendarRepository(sourcePath);
+            await source.InitializeAsync();
+            await source.SaveSettingsAsync(new AppSettings
+            {
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(bindingId, "owner@example.test", DateTimeOffset.UtcNow)
+            });
+            var local = new CalendarEvent
+            {
+                Id = "restore-ready", CalendarId = "work", Title = "restore ready",
+                Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+                End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+            };
+            var pending = SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local)));
+            await source.SaveNewEventWithCreateOperationAsync(local, pending);
+            var operation = Assert.Single(await source.LoadSyncCreateOperationsAsync(local.Id));
+            var payload = GoogleEventMapper.ToGoogleEvent(local);
+            payload.Id = operation.OperationId;
+            payload.ExtendedProperties = new Event.ExtendedPropertiesData
+            {
+                Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = operation.Marker }
+            };
+            Assert.True(await source.TryPrepareSyncCreateOperationAsync(operation with
+            {
+                AccountBindingId = bindingId, CalendarId = "work", RemoteEventId = operation.OperationId,
+                State = SyncCreateOperationState.Ready, PayloadJson = System.Text.Json.JsonSerializer.Serialize(payload)
+            }, operation.UpdatedAtUtcTicks, operation.LocalRevisionUtcTicks));
+            await source.SaveSyncTokenAsync("work", "old-token");
+            var backup = new BackupService();
+            await backup.CreateBackupAsync(sourcePath, backupPath);
+
+            var api = new FakeGoogleCalendarApi();
+            api.UpsertRemote("work", payload);
+            await backup.RestoreBackupAsync(backupPath, targetPath);
+            var restored = new CalendarRepository(targetPath);
+            await restored.InitializeAsync();
+            var settings = CreateSettings("work");
+            settings.GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(bindingId, api.PrimaryCalendarId, DateTimeOffset.UtcNow);
+
+            var result = await new GoogleCalendarSyncService(restored, api).SyncAsync(settings);
+
+            var recoveredLocal = Assert.IsType<CalendarEvent>(await restored.FindEventByIdAsync(local.Id));
+            var recoveredOperation = Assert.Single(await restored.LoadSyncCreateOperationsAsync(local.Id));
+            Assert.Equal(0, result.Failed);
+            Assert.Equal(SyncCreateOperationState.Confirmed, recoveredOperation.State);
+            Assert.Equal(operation.OperationId, recoveredLocal.GoogleEventId);
+            Assert.False(recoveredLocal.IsDirty);
+            Assert.Single(await restored.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1)));
+            Assert.NotEqual("old-token", await restored.GetSyncTokenAsync("work"));
+            Assert.Null(Assert.Single(api.ListRequests).SyncToken);
+            Assert.Single(api.Operations, item => item == $"get:work:{operation.OperationId}");
+            Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:", StringComparison.Ordinal));
+            Assert.Single(api.EventsByCalendar["work"]);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -404,6 +669,47 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal(SyncCreateOperationState.Confirmed, confirmed.State);
         Assert.Equal(confirmed.OperationId, stored.GoogleEventId);
         Assert.False(stored.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+        Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SyncAsync_RecoveryRemoteEditIsStoredAsSnapshotAndKeepsLocalDirty()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowAfterInsertCommit = true, ThrowOnGet = true };
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "remote-changed-during-recovery", CalendarId = "work", Title = "sent title",
+            Description = "sent description",
+            Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+        };
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var first = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var pending = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(1, first.Failed);
+        api.ThrowOnGet = false;
+        api.ThrowAfterInsertCommit = false;
+        api.EventsByCalendar["work"][pending.OperationId].Summary = "edited remotely before recovery";
+
+        var second = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        var held = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+        var snapshot = Assert.IsType<SyncEventSnapshot>(await repository.FindSyncEventSnapshotAsync(
+            local.Id, held.AccountBindingId!, held.CalendarId!, held.RemoteEventId!));
+        Assert.Equal(1, second.Failed);
+        Assert.Equal(SyncCreateOperationState.Held, held.State);
+        Assert.Contains("remote snapshot", held.Diagnostic, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(pending.PayloadJson, held.PayloadJson);
+        Assert.True(stored.IsDirty);
+        Assert.Equal("sent title", stored.Title);
+        Assert.Equal(2, snapshot.SchemaVersion);
+        Assert.Equal("edited remotely before recovery",
+            System.Text.Json.JsonDocument.Parse(snapshot.FieldsJson).RootElement.GetProperty("Summary").GetString());
         Assert.Single(api.EventsByCalendar["work"]);
         Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
     }
@@ -3029,6 +3335,15 @@ public sealed class GoogleCalendarSyncServiceTests
         return repository;
     }
 
+    private static CalendarEvent CreateEventForStableCreate(string id, string title) => new()
+    {
+        Id = id,
+        CalendarId = "work",
+        Title = title,
+        Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+        End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+    };
+
     private static AppSettings CreateSettings(params string[] calendarIds)
     {
         var jsonPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
@@ -3061,7 +3376,9 @@ public sealed class GoogleCalendarSyncServiceTests
         public List<GoogleEventListRequest> ListRequests { get; } = [];
         public HashSet<string> FailedInsertTitles { get; } = new(StringComparer.Ordinal);
         public bool ThrowOnInsert { get; set; }
+        public bool ThrowConflictOnInsert { get; set; }
         public bool ThrowAfterInsertCommit { get; set; }
+        public int InsertAttempts { get; private set; }
         public bool ThrowOnUpdate { get; set; }
         public bool ThrowOnUpdateNotFound { get; set; }
         public bool ThrowOnConditionalUpdate { get; set; }
@@ -3110,6 +3427,15 @@ public sealed class GoogleCalendarSyncServiceTests
 
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
         {
+            InsertAttempts++;
+            if (ThrowConflictOnInsert)
+            {
+                throw new GoogleApiException("FakeGoogleCalendar", "stable event ID already exists")
+                {
+                    HttpStatusCode = System.Net.HttpStatusCode.Conflict
+                };
+            }
+
             if (ThrowOnInsert)
             {
                 throw new InvalidOperationException("insert failed");

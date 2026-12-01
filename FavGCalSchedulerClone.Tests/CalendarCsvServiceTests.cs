@@ -122,6 +122,31 @@ public sealed class CalendarCsvServiceTests
     }
 
     [Fact]
+    public async Task ImportCsvAsync_ExplicitNewGoogleChoiceSavesEventAndIntentAtomically()
+    {
+        var directory = CreateTempDirectory();
+        var dbPath = Path.Combine(directory, "calendar.db");
+        var csvPath = Path.Combine(directory, "events.csv");
+        await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
+        [
+            string.Join(",", CalendarCsvService.Headers),
+            "新規登録,本文,場所,2026-05-16T09:00:00+09:00,2026-05-16T10:00:00+09:00,false,primary,,#work,,"
+        ]), Encoding.UTF8);
+
+        var repository = new CalendarRepository(dbPath);
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
+        var result = await viewModel.ImportCsvAsync(csvPath, markImportedDirty: true, createNewGoogleEvents: true);
+        var imported = Assert.Single(result.Events);
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(imported.Id));
+
+        Assert.Equal(SyncCreateOperationState.PendingBinding, operation.State);
+        Assert.Equal(imported.UpdatedAt.UtcTicks, operation.LocalRevisionUtcTicks);
+        Assert.Equal(imported.CalendarId, operation.LocalCalendarId);
+        Assert.True((await repository.FindEventByIdAsync(imported.Id))!.IsDirty);
+    }
+
+    [Fact]
     public async Task ExportCurrentYearCsvAsync_ExportsOnlyVisibleYear()
     {
         var directory = CreateTempDirectory();

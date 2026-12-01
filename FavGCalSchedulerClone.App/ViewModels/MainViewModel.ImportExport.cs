@@ -23,13 +23,22 @@ public sealed partial class MainViewModel
         return result;
     }
 
-    public Task<CalendarCsvImportResult> ImportCsvAsync(string csvPath) =>
-        RunExclusiveSyncDataOperationAsync(() => ImportCsvCoreAsync(csvPath));
+    public Task<CalendarCsvImportResult> ImportCsvAsync(string csvPath, bool markImportedDirty = true, bool createNewGoogleEvents = false) =>
+        RunExclusiveSyncDataOperationAsync(() => ImportCsvCoreAsync(csvPath, markImportedDirty, createNewGoogleEvents));
 
-    private async Task<CalendarCsvImportResult> ImportCsvCoreAsync(string csvPath)
+    private async Task<CalendarCsvImportResult> ImportCsvCoreAsync(string csvPath, bool markImportedDirty, bool createNewGoogleEvents)
     {
         var result = await _csvService.ImportAsync(csvPath);
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, result.Events);
+        foreach (var calendarEvent in result.Events)
+        {
+            calendarEvent.IsDirty = markImportedDirty;
+        }
+        var createOperations = createNewGoogleEvents
+            ? result.Events.Where(item => string.IsNullOrWhiteSpace(item.GoogleEventId) && !item.IsRecurrenceException)
+                .Select(item => SyncCreateOperation.CreatePending(item, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
+                .ToArray()
+            : [];
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, result.Events, createOperations: createOperations);
 
         await RefreshCalendarAsync();
         Status = result.Errors.Count == 0

@@ -11,7 +11,8 @@ internal static class CalendarRepositoryAtomicWriter
         CalendarRepository repository,
         IEnumerable<CalendarEvent> events,
         IEnumerable<string>? hardDeleteIds = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<SyncCreateOperation>? createOperations = null)
     {
         await repository.InitializeAsync();
         var items = events.ToArray();
@@ -19,9 +20,24 @@ internal static class CalendarRepositoryAtomicWriter
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray() ?? [];
-        if (items.Length == 0 && deleteIds.Length == 0)
+        var operationsByEventId = (createOperations ?? []).ToDictionary(operation => operation.LocalEventId, StringComparer.Ordinal);
+        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0)
         {
             return;
+        }
+        if (operationsByEventId.Keys.Any(id => items.All(item => !string.Equals(item.Id, id, StringComparison.Ordinal))))
+        {
+            throw new ArgumentException("Every create intent must have a matching event in the same atomic save.", nameof(createOperations));
+        }
+        if (operationsByEventId.Values.Any(operation =>
+                !Guid.TryParseExact(operation.OperationId, "N", out _)
+                || !Guid.TryParseExact(operation.Marker, "N", out _)
+                || string.IsNullOrWhiteSpace(operation.PayloadJson)
+                || operation.State != SyncCreateOperationState.PendingBinding
+                || operation.AccountBindingId is not null || operation.CalendarId is not null || operation.RemoteEventId is not null)
+            || deleteIds.Any(operationsByEventId.ContainsKey))
+        {
+            throw new ArgumentException("Batch create intents must be valid, unbound, and separate from hard deletes.", nameof(createOperations));
         }
 
         await repository.EnterEventMutationAsync(cancellationToken);
@@ -44,6 +60,31 @@ internal static class CalendarRepositoryAtomicWriter
                     calendarEvent.UpdatedAt = CalendarRepository.CreateNextUpdatedAt(existing?.UpdatedAt);
                     calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
                     await UpsertAsync(connection, transaction, calendarEvent, cancellationToken);
+                    if (operationsByEventId.TryGetValue(calendarEvent.Id, out var operation))
+                    {
+                        if (existing is not null || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
+                            || calendarEvent.IsDeleted || calendarEvent.IsRecurrenceException || !calendarEvent.IsDirty
+                            || operation.State != SyncCreateOperationState.PendingBinding
+                            || operation.AccountBindingId is not null || operation.CalendarId is not null
+                            || operation.RemoteEventId is not null)
+                        {
+                            throw new InvalidOperationException("Only an explicitly new, live event without a remote identity can receive a create intent.");
+                        }
+
+                        await CalendarRepository.InsertSyncCreateOperationAsync(connection, transaction, operation with
+                        {
+                            LocalRevisionUtcTicks = calendarEvent.UpdatedAt.UtcTicks,
+                            LocalCalendarId = calendarEvent.CalendarId,
+                            CreatedAtUtcTicks = operation.CreatedAtUtcTicks == 0 ? DateTimeOffset.UtcNow.UtcTicks : operation.CreatedAtUtcTicks,
+                            UpdatedAtUtcTicks = DateTimeOffset.UtcNow.UtcTicks
+                        });
+                        operationsByEventId.Remove(calendarEvent.Id);
+                    }
+                }
+
+                if (operationsByEventId.Count > 0)
+                {
+                    throw new InvalidOperationException("One or more create intents were not applied to a new event.");
                 }
 
                 foreach (var id in deleteIds)

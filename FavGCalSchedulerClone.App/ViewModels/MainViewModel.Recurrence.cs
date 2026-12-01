@@ -282,7 +282,13 @@ public sealed partial class MainViewModel
             createdIds.Add(moved.Id);
         }
 
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, hardDeleteIds);
+        var createOperations = writes
+            .Where(item => string.Equals(item.Id, future.Id, StringComparison.Ordinal))
+            .Select(item => SyncCreateOperation.CreatePending(item,
+                System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
+            .ToArray();
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, hardDeleteIds,
+            createOperations: createOperations);
         SelectedEvent = future;
         return createdIds;
     }

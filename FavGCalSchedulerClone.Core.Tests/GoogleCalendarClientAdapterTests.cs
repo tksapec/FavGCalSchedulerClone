@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.Models;
+using Google;
 using Google.Apis.Calendar.v3;
 using Google.Apis.Calendar.v3.Data;
 using Google.Apis.Http;
@@ -33,6 +34,61 @@ public sealed class GoogleCalendarClientAdapterTests
         Assert.Contains("/calendar/v3/calendars/calendar%40example.test/events/event-1", handler.Uri!.AbsoluteUri);
         Assert.Equal("\"etag-1\"", handler.IfMatch);
         Assert.Contains("\"summary\":\"synthetic title\"", handler.Body);
+    }
+
+    [Fact]
+    public async Task InsertAndRecoveryGet_UseStableIdPrivateMarkerAndReturnETag()
+    {
+        var handler = new CreateRecoveryHandler(HttpStatusCode.OK);
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+        var adapter = new GoogleCalendarClientAdapter(service);
+        var stableId = Guid.NewGuid().ToString("N");
+        var marker = Guid.NewGuid().ToString("N");
+        var payload = new Event
+        {
+            Id = stableId,
+            Summary = "Synthetic POST",
+            Start = new EventDateTime { DateTimeDateTimeOffset = DateTimeOffset.Parse("2026-11-03T09:00:00Z") },
+            End = new EventDateTime { DateTimeDateTimeOffset = DateTimeOffset.Parse("2026-11-03T10:00:00Z") },
+            ExtendedProperties = new Event.ExtendedPropertiesData
+            {
+                Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = marker }
+            }
+        };
+
+        var inserted = await adapter.InsertEventAsync("calendar@example.test", payload);
+        var recovered = await adapter.GetEventAsync("calendar@example.test", stableId);
+
+        Assert.Equal([HttpMethod.Post, HttpMethod.Get], handler.Requests.Select(item => item.Method));
+        Assert.Contains("/calendars/calendar%40example.test/events", handler.Requests[0].Uri.AbsoluteUri);
+        Assert.Contains("/events/" + stableId, handler.Requests[1].Uri.AbsoluteUri);
+        using var posted = System.Text.Json.JsonDocument.Parse(handler.Requests[0].Body);
+        Assert.Equal(stableId, posted.RootElement.GetProperty("id").GetString());
+        Assert.Equal(marker, posted.RootElement.GetProperty("extendedProperties").GetProperty("private")
+            .GetProperty("favgcalschedulerclone_operation_marker").GetString());
+        Assert.Equal("synthetic-etag", inserted.ETag);
+        Assert.Equal("synthetic-etag", recovered.ETag);
+        Assert.Equal(marker, recovered.ExtendedProperties!.Private__["favgcalschedulerclone_operation_marker"]);
+    }
+
+    [Fact]
+    public async Task InsertEventAsync_Preserves409ForStableIdRecoveryDecision()
+    {
+        var handler = new CreateRecoveryHandler(HttpStatusCode.Conflict);
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+        var adapter = new GoogleCalendarClientAdapter(service);
+
+        var exception = await Assert.ThrowsAsync<GoogleApiException>(() => adapter.InsertEventAsync(
+            "calendar@example.test", new Event { Id = Guid.NewGuid().ToString("N"), Summary = "Synthetic conflict" }));
+
+        Assert.Equal(HttpStatusCode.Conflict, exception.HttpStatusCode);
+        Assert.Single(handler.Requests);
     }
 
     [Fact]
@@ -202,6 +258,46 @@ public sealed class GoogleCalendarClientAdapterTests
                 {
                     Content = new StringContent("{\"id\":\"event-1\",\"etag\":\"etag-2\",\"summary\":\"updated\"}", Encoding.UTF8, "application/json")
                 };
+        }
+    }
+
+    private sealed class CreateRecoveryHandler(HttpStatusCode postStatus) : HttpMessageHandler
+    {
+        private string? _postedJson;
+        public List<(HttpMethod Method, Uri Uri, string Body)> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var bytes = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (request.Content?.Headers.ContentEncoding.Contains("gzip", StringComparer.OrdinalIgnoreCase) == true)
+            {
+                await using var input = new MemoryStream(bytes);
+                await using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                await using var output = new MemoryStream();
+                await gzip.CopyToAsync(output, cancellationToken);
+                bytes = output.ToArray();
+            }
+            var body = Encoding.UTF8.GetString(bytes);
+            Requests.Add((request.Method, request.RequestUri!, body));
+            if (request.Method == HttpMethod.Post)
+            {
+                if (postStatus == HttpStatusCode.Conflict)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Conflict)
+                    {
+                        Content = new StringContent("{\"error\":{\"code\":409,\"message\":\"duplicate stable ID\"}}", Encoding.UTF8, "application/json")
+                    };
+                }
+                _postedJson = body;
+            }
+
+            var json = request.Method == HttpMethod.Get
+                ? (_postedJson ?? "{}").Replace("\"summary\":\"Synthetic POST\"", "\"summary\":\"Synthetic POST\",\"etag\":\"synthetic-etag\"", StringComparison.Ordinal)
+                : body.Replace("\"summary\":\"Synthetic POST\"", "\"summary\":\"Synthetic POST\",\"etag\":\"synthetic-etag\"", StringComparison.Ordinal);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
         }
     }
 

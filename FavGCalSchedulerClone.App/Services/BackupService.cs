@@ -247,6 +247,7 @@ public sealed class BackupService
             cancellationToken.ThrowIfCancellationRequested();
             var migrationRepository = new CalendarRepository(extractedDatabasePath);
             await migrationRepository.InitializeAsync();
+            await PrepareRestoredSyncStateAsync(extractedDatabasePath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             // Re-copy through SQLite after migration so any WAL-backed schema/data changes
@@ -261,6 +262,73 @@ public sealed class BackupService
         finally
         {
             SqliteConnection.ClearAllPools();
+        }
+    }
+
+    private static async Task PrepareRestoredSyncStateAsync(string databasePath, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(CreateConnectionString(databasePath));
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await using (var operations = connection.CreateCommand())
+            {
+                operations.Transaction = transaction;
+                operations.CommandText = """
+                    UPDATE sync_create_operations
+                    SET state = CASE
+                        WHEN state = 'Confirmed' THEN state
+                        WHEN state = 'Orphaned' THEN state
+                        WHEN account_binding_id IS NOT NULL AND calendar_id IS NOT NULL AND remote_event_id IS NOT NULL
+                            THEN 'OutcomeUnknown'
+                        ELSE 'Held'
+                    END,
+                    diagnostic = CASE
+                        WHEN state IN ('Confirmed', 'Orphaned') THEN diagnostic
+                        ELSE 'バックアップ復元後の同期結果照合が必要です。同じアカウント・安定ID・markerを確認するまで再送しません。' ||
+                            CASE WHEN diagnostic IS NULL OR diagnostic = '' THEN '' ELSE ' 以前の診断: ' || diagnostic END
+                    END,
+                    updated_at_utc_ticks = updated_at_utc_ticks + 1
+                    WHERE state <> 'Confirmed'
+                    """;
+                await operations.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            // Existing v1 snapshots were recorded from local create payloads, not a verified
+            // Google response. Force the next full pull and keep these baselines untrusted.
+            await using (var snapshots = connection.CreateCommand())
+            {
+                snapshots.Transaction = transaction;
+                snapshots.CommandText = "UPDATE sync_event_snapshots SET snapshot_schema_version = 1; DELETE FROM settings WHERE key LIKE 'sync:%' OR key LIKE 'sync-recovery-start:%';";
+                await snapshots.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await using (var settings = connection.CreateCommand())
+            {
+                settings.Transaction = transaction;
+                settings.CommandText = "SELECT value FROM settings WHERE key = 'app'";
+                var json = await settings.ExecuteScalarAsync(cancellationToken) as string;
+                if (!string.IsNullOrWhiteSpace(json))
+                {
+                    var appSettings = JsonSerializer.Deserialize<FavGCalSchedulerClone.App.Models.AppSettings>(json);
+                    if (appSettings?.GoogleCalendarSyncBinding is { } binding)
+                    {
+                        appSettings.GoogleCalendarSyncBinding = binding with { RequiresConfirmation = true };
+                        settings.CommandText = "UPDATE settings SET value = $value WHERE key = 'app'";
+                        settings.Parameters.AddWithValue("$value", JsonSerializer.Serialize(appSettings));
+                        await settings.ExecuteNonQueryAsync(cancellationToken);
+                    }
+                }
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
         }
     }
 

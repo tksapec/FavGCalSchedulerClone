@@ -935,9 +935,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        var importChoice = MessageBox.Show(this,
+            "CSV内の未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
+            "CSV取り込み方法", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (importChoice == MessageBoxResult.Cancel) return;
+        var createGoogleEvents = importChoice == MessageBoxResult.Yes;
+
         try
         {
-            var result = await _viewModel.ImportCsvAsync(dialog.FileName);
+            var result = await _viewModel.ImportCsvAsync(dialog.FileName,
+                markImportedDirty: createGoogleEvents,
+                createNewGoogleEvents: createGoogleEvents);
             if (result.Errors.Count == 0)
             {
                 MessageBox.Show(this, $"{result.Events.Count} 件を取り込みました。", "インポート完了", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1467,6 +1475,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        var importChoice = MessageBox.Show(this,
+            "FavGCalSchedulerから取り込む未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
+            "FavGCalScheduler取り込み方法", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (importChoice == MessageBoxResult.Cancel) return;
+        var createGoogleEvents = importChoice == MessageBoxResult.Yes;
+
         try
         {
             await _viewModel.SetOAuthClientJsonPathAsync(dialogResult.OAuthClientJsonPath);
@@ -1479,11 +1493,12 @@ public partial class MainWindow : Window
                 ImportSettings: dialogResult.ImportSettings,
                 SkipDuplicates: dialogResult.SkipDuplicates,
                 VerifyGoogleEventsBeforeImport: dialogResult.VerifyGoogleEventsBeforeImport,
-                MarkImportedEventsDirty: true,
+                MarkImportedEventsDirty: createGoogleEvents,
                 DefaultTargetCalendarId: defaultTarget,
                 ComparisonZipPath: string.IsNullOrWhiteSpace(dialogResult.ComparisonZipPath) ? null : dialogResult.ComparisonZipPath,
                 RepairExistingColors: dialogResult.RepairExistingColors,
-                RepairExistingTodoDescriptions: dialogResult.RepairExistingTodoDescriptions));
+                RepairExistingTodoDescriptions: dialogResult.RepairExistingTodoDescriptions,
+                CreateUnmatchedEventsAsNew: createGoogleEvents));
 
             var comparisonText = result.ComparisonSummary is null
                 ? ""

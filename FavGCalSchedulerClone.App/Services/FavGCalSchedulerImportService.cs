@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using FavGCalSchedulerClone.App.Models;
 
@@ -70,6 +71,7 @@ public sealed class FavGCalSchedulerImportService
         var warnings = new List<string>(analysis.Warnings);
         var normalizedImportedEvents = new List<CalendarEvent>();
         var stagedWrites = new Dictionary<string, CalendarEvent>(StringComparer.Ordinal);
+        var stagedNewEventIds = new HashSet<string>(StringComparer.Ordinal);
         var stagedByGoogle = new Dictionary<(string CalendarId, string GoogleEventId), CalendarEvent>();
         var stagedByDuplicate = new Dictionary<(string CalendarId, string Title, long StartUtcTicks, long EndUtcTicks, string Location), CalendarEvent>();
 
@@ -220,6 +222,7 @@ public sealed class FavGCalSchedulerImportService
                 }
 
                 StageWrite(calendarEvent);
+                stagedNewEventIds.Add(calendarEvent.Id);
                 imported++;
             }
         }
@@ -231,10 +234,17 @@ public sealed class FavGCalSchedulerImportService
             comparisonSummary = _compareService.Compare(normalizedImportedEvents, exportData.Events);
         }
 
+        var createOperations = options.CreateUnmatchedEventsAsNew && options.MarkImportedEventsDirty
+            ? stagedWrites.Values
+                .Where(item => stagedNewEventIds.Contains(item.Id) && string.IsNullOrWhiteSpace(item.GoogleEventId) && !item.IsRecurrenceException)
+                .Select(item => SyncCreateOperation.CreatePending(item, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
+                .ToArray()
+            : [];
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository,
             stagedWrites.Values,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            createOperations: createOperations);
 
         return new FavGCalImportResult(imported, linked, skipped, correctedColors, correctedTodoDescriptions, analysis.UnrestoredTodoCount, parseErrors, warnings, comparisonSummary);
     }
@@ -658,7 +668,8 @@ public sealed record FavGCalImportOptions(
     string? DefaultTargetCalendarId = null,
     string? ComparisonZipPath = null,
     bool RepairExistingColors = false,
-    bool RepairExistingTodoDescriptions = false);
+    bool RepairExistingTodoDescriptions = false,
+    bool CreateUnmatchedEventsAsNew = false);
 
 public sealed record FavGCalImportResult(
     int ImportedCount,

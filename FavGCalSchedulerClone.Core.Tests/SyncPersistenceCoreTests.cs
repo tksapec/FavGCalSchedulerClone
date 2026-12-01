@@ -375,6 +375,114 @@ public sealed class SyncPersistenceCoreTests
     }
 
     [Fact]
+    public async Task TryPrepareSyncCreateOperationAsync_DoesNotClaimAnEventDeletedAfterPlanning()
+    {
+        var (directory, _, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var local = CreateEvent("delete-before-claim");
+            var pending = CreateOperation(local.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(local, pending);
+            var stored = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            var deleted = (await repository.FindEventByIdAsync(local.Id))!;
+            deleted.IsDeleted = true;
+            await repository.SaveEventAsync(deleted);
+            var current = (await repository.FindEventByIdAsync(local.Id))!;
+
+            var prepared = stored with
+            {
+                AccountBindingId = "binding", CalendarId = "calendar", RemoteEventId = stored.OperationId,
+                LocalRevisionUtcTicks = current.UpdatedAt.UtcTicks, State = SyncCreateOperationState.Ready
+            };
+
+            Assert.False(await repository.TryPrepareSyncCreateOperationAsync(prepared, stored.UpdatedAtUtcTicks, stored.LocalRevisionUtcTicks));
+            Assert.Equal(SyncCreateOperationState.PendingBinding,
+                Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteCancellationAndHttpClaim_AreMutuallyExclusiveAcrossRepositoryInstances()
+    {
+        var (directory, databasePath, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var local = CreateEvent("claim-delete-race");
+            var pending = CreateOperation(local.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(local, pending);
+            var stored = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            var ready = stored with
+            {
+                AccountBindingId = "binding", CalendarId = "calendar", RemoteEventId = stored.OperationId,
+                State = SyncCreateOperationState.Ready
+            };
+            Assert.True(await repository.TryPrepareSyncCreateOperationAsync(ready, stored.UpdatedAtUtcTicks, stored.LocalRevisionUtcTicks));
+            var tombstone = (await repository.FindEventByIdAsync(local.Id))!;
+            tombstone.IsDeleted = true;
+            await repository.SaveEventAsync(tombstone);
+            var readyOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            var secondConnection = new CalendarRepository(databasePath);
+            await secondConnection.InitializeAsync();
+
+            var cancel = repository.CancelUnsentDeletedSyncCreateOperationAsync(
+                readyOperation, readyOperation.UpdatedAtUtcTicks, tombstone.UpdatedAt.UtcTicks);
+            var claim = secondConnection.TryUpdateSyncCreateOperationAsync(
+                readyOperation with { State = SyncCreateOperationState.InFlight }, readyOperation.UpdatedAtUtcTicks);
+            var outcomes = await Task.WhenAll(cancel, claim);
+
+            Assert.NotEqual(outcomes[0], outcomes[1]);
+            var finalOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            var finalEvent = (await repository.FindEventByIdAsync(local.Id))!;
+            if (outcomes[0])
+            {
+                Assert.Equal(SyncCreateOperationState.Held, finalOperation.State);
+                Assert.False(finalEvent.IsDirty);
+            }
+            else
+            {
+                Assert.Equal(SyncCreateOperationState.InFlight, finalOperation.State);
+                Assert.True(finalEvent.IsDirty);
+            }
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task AtomicWriter_SavesExplicitNewEventAndCreateIntentTogether()
+    {
+        var (directory, _, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var local = CreateEvent("atomic-batch-create");
+            var operation = CreateOperation(local.Id, Guid.NewGuid().ToString("N"));
+
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [local], createOperations: [operation]);
+
+            var stored = await repository.FindEventByIdAsync(local.Id);
+            Assert.NotNull(stored);
+            var storedOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            Assert.True(stored.IsDirty);
+            Assert.Equal(local.UpdatedAt.UtcTicks, storedOperation.LocalRevisionUtcTicks);
+            Assert.Equal(local.CalendarId, storedOperation.LocalCalendarId);
+            Assert.Equal(SyncCreateOperationState.PendingBinding, storedOperation.State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
     public async Task Snapshot_IsDurableAndNamespacedByAccountCalendarAndRemoteId()
     {
         var (directory, databasePath, repository) = CreateRepository();

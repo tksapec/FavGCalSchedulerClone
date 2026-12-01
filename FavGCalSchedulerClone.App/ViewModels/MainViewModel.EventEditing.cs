@@ -74,14 +74,18 @@ public sealed partial class MainViewModel
             var source = CloneEventForEditing(clipboard.Event);
             source.IsDeleted = true;
             source.IsDirty = true;
-            await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, [pasted, source]);
+            var intent = SyncCreateOperation.CreatePending(pasted,
+                JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(pasted)));
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, [pasted, source],
+                createOperations: [intent]);
             CaptureUndo("予定移動", [sourceSnapshot], [pasted.Id]);
             _labelClipboard = null;
             OnPropertyChanged(nameof(CanPasteEventLabel));
         }
         else
         {
-            await _repository.SaveEventAsync(pasted);
+            await _repository.SaveNewEventWithCreateOperationAsync(pasted,
+                SyncCreateOperation.CreatePending(pasted, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(pasted))));
             CaptureUndo("予定貼り付け", [], [pasted.Id]);
         }
 
