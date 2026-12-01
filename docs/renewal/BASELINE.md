@@ -55,3 +55,10 @@ SDK 10.0.404の追加は公式dotnet-install scriptから行い、SDK 9.0.318/10
 対象開始HEAD `a5addffba36463a3b070f3e3314e092575a95c9a`、SDK 10.0.404。TFM変更後の状態で、`./scripts/cloud-env.sh restore`成功、Release solution cross-build成功（警告0/エラー0）、`./scripts/cloud-env.sh test`でLinux Core.Tests 3 passed/0 failed/0 skipped。Windows-only suiteはLinuxのWindows Desktop runtimeがないため未実行。
 
 FDDおよびSCDのwin-x64 `dotnet publish`は隔離された一時`--artifacts-path`で成功し、実行ファイル、Core assembly、`e_sqlite3.dll`を確認。これは`publish-release.ps1`の実行ではない（PowerShell不在）。Vulnerability CLIは従来と同じ`Sequence contains no matching element`で一覧取得不能。脆弱性なしとは判定しない。NuGet監査feedの以前の照合値は基準main上の記録であり、この新TFMの依存集合に対するCLI結果ではない。
+
+
+## Phase 2A baseline（最新Cloud実行）
+
+基準開始HEAD `b744817f37b38930ad0b1944c6302bc57044e048`、SDK 10.0.404。NuGet restore成功、Release solution cross-build成功（warning 0/error 0）、Linux `scripts/cloud-env.sh test` 106 passed/0 failed/0 skipped。既存Core 68 testsにSQLite/repository/backup系既存テストをCompile Linkし、本番Infrastructureを使用。temp directoryで完全隔離。
+
+Vulnerability CLIの既知internal exceptionは再実行せず、2Aでは脆弱性なしと扱わない。Windows runtime/tests/Actionsは未実行。

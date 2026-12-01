@@ -32,3 +32,8 @@ SDK `global.json`は10.0.404/latestFeature。App/Windows.Tests TFMsはnet10.0-wi
 ## Phase 1D Linux recurrence/CSV実行
 
 `RecurrenceExpansionServiceTests`、`RecurrenceResilienceTests`、`RecurrenceSetRegressionTests`、`RecurrenceRuleRegressionTests`、`RecurrenceExDateTimeZoneRegressionTests`を元の既存test sourceからCompile Linkし、production Core assemblyを呼ぶ。旧Windows Tests suiteではなく、これらのtest casesをLinux net10 testhostで実行して68/68 passed。範囲はoccurrence expansion、series exceptions、RRULE/RDATE/EXRULE/EXDATE、DST/time zone、malformed rulesに限定され、RFC全域やWindows OS behaviorを保証しない。CSV sanitizerはformula prefixes（ASCII/fullwidth）とliteral-apostrophe restorationをCore.Testsで実測。CSV file import/export全体のintegration testではない。
+
+
+## Phase 2A SQLite Linux runtime suite
+
+Core.Testsに本番Infrastructure projectを参照させ、既存のrepository/maintenance/metadata/preflight/atomic-writer test sourceをCompile Linkして106件を実行、106 passed/0 failed/0 skipped。追加の合成testはbackup作成→restore→設定/予定roundtripと明示DB pathのdirectory isolation。Windows suiteはそのまま維持しLinuxでは実行しない。Core.Testsのparallelizationを無効にし、`scripts/cloud-env.sh test`は毎回専用`TMPDIR`/VSTest artifacts rootを使用し全体削除する。

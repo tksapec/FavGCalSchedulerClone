@@ -11,6 +11,9 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarWeekNumber.cs" Link="Models\CalendarWeekNumber.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarEvent.cs" Link="Models\CalendarEvent.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarDefaults.cs" Link="Models\GoogleCalendarDefaults.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarTag.cs" Link="Models\CalendarTag.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\AppSettings.cs" Link="Models\AppSettings.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarViewMode.cs" Link="Models\CalendarViewMode.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleReminderMetadata.cs" Link="Models\GoogleReminderMetadata.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\TodoMetadata.cs" Link="Models\TodoMetadata.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\CsvCellSanitizer.cs" Link="Services\CsvCellSanitizer.cs" />
@@ -22,9 +25,15 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceExpansionService.cs" Link="Services\RecurrenceExpansionService.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceRuleHelper.cs" Link="Services\RecurrenceRuleHelper.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceSetExpander.cs" Link="Services\RecurrenceSetExpander.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\DefaultCalendarTags.cs" Link="Models\DefaultCalendarTags.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Repositories\IEventRepository.cs" Link="Repositories\IEventRepository.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ISettingsRepository.cs" Link="Repositories\ISettingsRepository.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ITagRepository.cs" Link="Repositories\ITagRepository.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ISyncStateRepository.cs" Link="Repositories\ISyncStateRepository.cs" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Infrastructure" />
   </ItemGroup>
 
 </Project>

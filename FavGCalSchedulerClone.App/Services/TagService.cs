@@ -24,11 +24,7 @@ public static partial class TagService
         ["11"] = new("#DC2127", "#FFFFFF")
     };
 
-    public static IReadOnlyList<CalendarTag> DefaultTags { get; } =
-    [
-        new() { Name = "#holiday", Color = "#FCA5A5", Priority = 100 },
-        new() { Name = "#workday", Color = "#FFFFFF", Priority = 95 }
-    ];
+    public static IReadOnlyList<CalendarTag> DefaultTags => DefaultCalendarTags.All;
 
     public static IReadOnlyList<string> ExtractTags(string? title, string? description)
     {

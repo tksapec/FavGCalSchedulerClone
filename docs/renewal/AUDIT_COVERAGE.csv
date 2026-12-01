@@ -17,13 +17,13 @@ FavGCalSchedulerClone.App/MainWindow.ScheduleEditorReliability.cs,監査完了,3
 FavGCalSchedulerClone.App/MainWindow.TrayCloseNotification.cs,監査完了,初回閉じる案内、表示後のfire-and-forget設定保存、logger経路と例外処理を全体確認,強制終了前のsetting flush未実行
 FavGCalSchedulerClone.App/MainWindow.xaml,部分調査,"0E/0F layout, shortcuts, result lists",実画面/DPI/accessibility未検証
 FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,0G close/hide/tray exit、database maintenance interaction関連呼出しを確認,1731行のmenu/dialog/edit/search/drag-drop/export wiringの全確認残り
-FavGCalSchedulerClone.App/Models/AppSettings.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/AppSettings.cs,部分調査,Core net10.0へCompile Link。設定JSON modelの既存互換property保持を確認,全setting migration/UI consumerは未監査
 FavGCalSchedulerClone.App/Models/BulkEventOperationResult.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/BulkEventUpdateRequest.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/CalendarDay.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/CalendarEvent.cs,監査完了,全property/getter/setter、recurrence JSON normalization、reminder normalization、Todo metadata projectionを確認。Core.Tests実動作検証あり,SQLite/Google JSON互換性と全表示projectionの統合挙動はWindows suite未実行
 FavGCalSchedulerClone.App/Models/CalendarEventSegment.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/CalendarTag.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/CalendarTag.cs,監査完了,CalendarTag plain modelを全確認しCoreへCompile Link,タグ優先度/色の利用者契約は関連UI監査に残る
 FavGCalSchedulerClone.App/Models/CalendarViewMode.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/CalendarWeekNumber.cs,監査完了,全public API/ISOWeek使用/6行生成/date normalization/weekday referenceを確認。App callsites 3箇所参照,ISO境界の全Calendar system/invalid DateTime範囲は未実験
 FavGCalSchedulerClone.App/Models/EventDisplayColors.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -45,16 +45,16 @@ FavGCalSchedulerClone.App/Repositories/IEventRepository.cs,未調査,,Phase 0A�
 FavGCalSchedulerClone.App/Repositories/ISettingsRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Repositories/ISyncStateRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Repositories/ITagRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/AppPaths.cs,部分調査,0C 保存パス参照,全利用先/ACL・token scopeは未監査
+FavGCalSchedulerClone.App/Services/AppPaths.cs,監査完了,全pathとEnsureを確認。InfrastructureへCompile Linkしexplicit DB pathではEnsureしないことを実動作test,Windows profile path/ACL/DPAPI scopeは未検証
 FavGCalSchedulerClone.App/Services/AppSettingsNormalizer.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/ApplicationInteractionGuard.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/ApplicationStartupService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/AsyncOperationGate.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,0C backup/restore,全異常系・ACL・容量/強制終了は未検証
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,本番Infrastructure assemblyからbackup create/restore、preflight migration/rollback testsをLinux実行,全failure injection、容量/ACL/kill復旧は未検証
 FavGCalSchedulerClone.App/Services/BulkEventUpdatePreviewFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/CalendarCsvService.cs,部分調査,0C CSV import/export,全文字コード/大量入力/外部sheet試験未実施
 FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,0C/0F DB保存・schema・検索境界,別責務/全SQL・全migration未監査
+FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,本番Infrastructure assemblyをLinuxから使用。schema migration、UTC ticks/offset、WAL、CAS、settings/event save/load検証,全SQL/全query/境界条件の静的監査と障害注入は未完了
 FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,0C transaction/rollback,全caller/障害注入は未検証
 FavGCalSchedulerClone.App/Services/CalendarSegmentLayoutService.cs,部分調査,0E/0F month layout/performance,高密度表示のWindows計測未実施
 FavGCalSchedulerClone.App/Services/CalendarStatusFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -146,10 +146,10 @@ FavGCalSchedulerClone.Tests/AppStartupTests.cs,未調査,,Phase 0Aの差分調�
 FavGCalSchedulerClone.Tests/ApplicationInteractionGuardTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/AssemblyInfo.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/AsyncRelayCommandTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/AtomicWriterCallerMutationRegressionTests.cs,部分調査,0C atomic writer behavior,test全体/実行未確認
+FavGCalSchedulerClone.Tests/AtomicWriterCallerMutationRegressionTests.cs,部分調査,本番Infrastructure/SQLiteでatomic rollback caller-state testをLinux実行,atomic write全異常系網羅は未完了
 FavGCalSchedulerClone.Tests/AutomaticSyncRerunRegressionTests.cs,部分調査,同期関連テストのアサーション確認（未実行）,他テスト/分岐は未確認。全テスト分類・実行可否はPhase 0I
 FavGCalSchedulerClone.Tests/BackupRestoreConcurrencyRegressionTests.cs,部分調査,0C restore concurrency assertions,全interleaving/実行未確認
-FavGCalSchedulerClone.Tests/BackupRestorePreflightMigrationTests.cs,部分調査,0C preflight/migration assertions,旧schema全世代/実行未確認
+FavGCalSchedulerClone.Tests/BackupRestorePreflightMigrationTests.cs,部分調査,既存migration/restore-preflight testsをLinuxで実行,旧schema/不正backup全種類の監査未完了
 FavGCalSchedulerClone.Tests/BackupServiceTests.cs,部分調査,0C backup/restore assertions,全cases網羅性/実行未確認
 FavGCalSchedulerClone.Tests/BranchIntegrationRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/BuildWorkflowTests.cs,監査完了,workflow source assertionを読み、Linux+Windows jobとSDK10 assertionsへ更新,Windows test runner未実行
@@ -166,9 +166,9 @@ FavGCalSchedulerClone.Tests/CalendarEventToolTipFormatterTests.cs,未調査,,Pha
 FavGCalSchedulerClone.Tests/CalendarMoveUndoRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarNavigationLoggingTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarNavigationPerformanceRegressionTests.cs,部分調査,0F calendar navigation assertions,search performance/Windows profiling未実施
-FavGCalSchedulerClone.Tests/CalendarRepositoryMaintenanceTests.cs,部分調査,0C maintenance tests,全failure injection未確認/未実行
-FavGCalSchedulerClone.Tests/CalendarRepositoryMetadataResilienceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/CalendarRepositoryTests.cs,部分調査,0C assertions: persistence/migration,全test assertions未分類/未実行
+FavGCalSchedulerClone.Tests/CalendarRepositoryMaintenanceTests.cs,部分調査,本番repository assemblyのmaintenance drain/reject/open failure casesをLinux実行,全concurrency/failure schedule未網羅
+FavGCalSchedulerClone.Tests/CalendarRepositoryMetadataResilienceTests.cs,部分調査,SQLite corrupted reminder metadata resilience testをLinux実行,不正JSON/metadata field全組合せ未網羅
+FavGCalSchedulerClone.Tests/CalendarRepositoryTests.cs,部分調査,既存repository persistence/schema/query/CAS casesをLinuxで実行,全assertion/SQL境界の詳細監査未完了
 FavGCalSchedulerClone.Tests/CalendarSegmentLayoutServiceTests.cs,部分調査,0E/0F layout assertions,high-density UI/実行未確認
 FavGCalSchedulerClone.Tests/CalendarSelectionPersistenceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarUiServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施

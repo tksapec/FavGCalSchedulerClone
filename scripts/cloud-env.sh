@@ -30,7 +30,8 @@ case "${1:-check}" in
       cd "$repo_root"
       artifacts_directory="$(mktemp -d)"
       trap 'rm -rf "$artifacts_directory"' EXIT
-      VSTEST_ARTIFACTS_DIRECTORY="$artifacts_directory" dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj --configuration Release
+      mkdir -p "$artifacts_directory/tmp" "$artifacts_directory/vstest"
+      TMPDIR="$artifacts_directory/tmp" VSTEST_ARTIFACTS_DIRECTORY="$artifacts_directory/vstest" dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj --configuration Release
     )
     ;;
   windows-test)

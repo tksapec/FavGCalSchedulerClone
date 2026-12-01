@@ -1,3 +1,11 @@
+## 現行構成（Phase 2A、2026-12-01）
+
+全projectは.NET 10。Coreは`net10.0`で純粋なモデル・業務ロジック・repository portsを保持。Infrastructureは`net10.0`で本番SQLite repository/atomic writers/backup/path handlingを実装し、Coreを参照。AppはWPFを使う`net10.0-windows10.0.17763.0`でUI/composition rootとしてCore/Infrastructureを参照。Core.Testsは`net10.0`でCore+Infrastructureを参照して本番SQLite実装をLinuxから実行。現在のSolutionはApp、Windows.Tests、Core、Core.Tests、Infrastructureの5 project。
+
+Dependency direction (Phase 2A): App → Core + Infrastructure → Core. Core.Tests → Core + Infrastructure. Core/InfrastructureのTFMはWindows非依存で、Linux動作可能。Application projectは2B同期境界で追加予定。SQLite package refsはInfrastructureへ移しただけで、Microsoft.Data.Sqlite 10.0.8/SQLitePCLRaw.bundle_e_sqlite3 3.0.5のversionsは変更していない。
+
+AppPathsはInfrastructureにCompile Linkされる。既定database pathの場合のみ従来のAppData/token directories作成を維持し、明示pathの場合は既定ユーザーデータ領域に触れない。テストscriptは一意のTMPDIRとVSTest artifacts directoryを作成・終了後削除し、Core.Testsはparallel実行を無効化する。
+
 ## Phase 1A実装結果
 
 `FavGCalSchedulerClone.Core`を追加し、既存`App/Models/CalendarWeekNumber.cs`をCompile Linkする。Coreはnet9.0でWindows API/WPF参照なし。Appのsource duplicateを除外してProjectReferenceへ変更し、Appとtestsが同じCore assembly APIを利用する。

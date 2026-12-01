@@ -42,7 +42,7 @@ internal static class CalendarRepositoryAtomicWriter
                         existing,
                         calendarEvent);
                     calendarEvent.UpdatedAt = CalendarRepository.CreateNextUpdatedAt(existing?.UpdatedAt);
-                    calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
+                    calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
                     await UpsertAsync(connection, transaction, calendarEvent, cancellationToken);
                 }
 

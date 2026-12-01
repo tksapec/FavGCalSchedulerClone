@@ -23,3 +23,12 @@ Phase 1Aの限定初回実装は上記Batch 1の先行sliceとして`CalendarWee
 ### Phase 1C記録
 
 Coreは現在`net10.0`。WPF非依存のイベントモデルとユーティリティを同一Core assemblyにCompile Linkし、CoreからAppへのproject dependencyを作っていない。assembly friendはApp/旧Windows Tests/Core.Testsに限定。Linux動作test 39/39。機能やschema、NuGet versionは変更していない。
+
+
+## Phase 2A実施記録
+
+本番SQLite実装を`FavGCalSchedulerClone.Infrastructure` (`net10.0`)へ分離し、4 repository interfacesと設定/tag/event modelをCoreへ移した。既存source位置は維持しCompile Link/Removeで二重compileを防止。既存Appの`FavGCalSchedulerClone.App.Services.CalendarRepository` APIはpublic concrete class/nameを保った。SQLite/backup tests 106件成功、solution Release cross-build warning/error 0。明示DB pathのInitializeはdefault AppData/token directoryを作らない。schema/SQL/migrationは変更なし。
+
+2BではこのInfrastructureを再利用し、Applicationの同期engineとGoogle SDK port/clientの依存分離へ進む。2B動作テストが成功する前に2Cデータ同期修正を開始しない。
+
+現在の実施状況: Phase 2A完了（SQLite Infrastructureと106件Linux tests）。監査台帳は基準282ファイル中30完了/90部分/162未調査。Phase 0Jは暫定扱いを維持。

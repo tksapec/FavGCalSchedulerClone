@@ -64,3 +64,8 @@ SDK 10.0.404でNuGet復元成功。NuGet cacheは`/home/agent/.nuget/packages`�
 ## Phase 1C〜1D Core動作テスト
 
 再作成後、上記SDK setupの後に `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh restore`, `build`, `test`を順に実行する。ルート`global.json`によりSDK 10.0.404が選択される。Linux test commandはCore.Testsのみを対象とし、現在68 cases passed。CoreはIcal.Net 5.2.3の現行versionでRRULE/RDATE/EXDATE recurrence codeを含む。Windows-only WPF test assemblyはcross-buildするがLinuxで実行しない。PowerShell、実Windows UI、GitHub Actionsは未実行。
+
+
+## Phase 2A test実行時のtemp隔離
+
+`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`はCore.TestsのみをReleaseで実行し、`mktemp`で作成した一時root配下へ`TMPDIR`と`VSTEST_ARTIFACTS_DIRECTORY`を割当て、終了時に削除する。Repository fixtureは合成DB/backupをこのTMPDIR配下で作成。Core.Tests内parallelizationは無効。Phase 2Aの全106件がLinuxで成功した。

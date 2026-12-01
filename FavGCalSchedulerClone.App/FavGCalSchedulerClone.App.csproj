@@ -16,6 +16,10 @@
     <Compile Remove="Models\GoogleCalendarDefaults.cs" />
     <Compile Remove="Models\GoogleReminderMetadata.cs" />
     <Compile Remove="Models\TodoMetadata.cs" />
+    <Compile Remove="Models\CalendarTag.cs" />
+    <Compile Remove="Models\AppSettings.cs" />
+    <Compile Remove="Models\CalendarViewMode.cs" />
+    <Compile Remove="Models\DefaultCalendarTags.cs" />
     <Compile Remove="Services\CsvCellSanitizer.cs" />
     <Compile Remove="Services\DateRangeHelper.cs" />
     <Compile Remove="Services\EventDirtyFieldTracker.cs" />
@@ -25,7 +29,17 @@
     <Compile Remove="Services\RecurrenceExpansionService.cs" />
     <Compile Remove="Services\RecurrenceRuleHelper.cs" />
     <Compile Remove="Services\RecurrenceSetExpander.cs" />
+    <Compile Remove="Repositories\IEventRepository.cs" />
+    <Compile Remove="Repositories\ISettingsRepository.cs" />
+    <Compile Remove="Repositories\ITagRepository.cs" />
+    <Compile Remove="Repositories\ISyncStateRepository.cs" />
+    <Compile Remove="Services\AppPaths.cs" />
+    <Compile Remove="Services\BackupService.cs" />
+    <Compile Remove="Services\CalendarRepository.cs" />
+    <Compile Remove="Services\CalendarRepositoryAtomicWriter.cs" />
+    <Compile Remove="Services\CalendarTagAtomicWriter.cs" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+    <ProjectReference Include="..\FavGCalSchedulerClone.Infrastructure\FavGCalSchedulerClone.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,10 +47,8 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <PackageReference Include="Google.Apis.Calendar.v3" Version="1.74.0.4073" />
     <PackageReference Include="Ical.Net" Version="5.2.3" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.8" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
 

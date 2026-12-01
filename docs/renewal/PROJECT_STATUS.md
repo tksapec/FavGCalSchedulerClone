@@ -4,7 +4,7 @@
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
-Phase 0Iの監査台帳は基準tree 282ファイル中28監査完了、89部分調査、165未調査。Phase 1B〜1Cで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
+Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Aで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 |Phase|状態|
 |---|---|
@@ -13,11 +13,14 @@ Phase 0Iの監査台帳は基準tree 282ファイル中28監査完了、89部分
 |0C〜0F|静的調査成果あり。実機/負荷/異常系検証は未完了|
 |0G|静的監査成果あり。Windows/強制終了/故障注入未実施|
 |0H|静的監査・公式advisory feed照合。vulnerability CLI報告未取得|
-|0I|継続中。282中12完了/93部分/177未調査|
+|0I|継続中。282中30完了/90部分/162未調査|
 |0J|暫定案。実コード監査の進捗に合わせて更新|
 |1B|完了: .NET 10 TFM/SDK/CI/publish調整。PowerShell本体未実行|
 |1C|完了: CalendarEventとpure helper依存closure抽出|
 |1D|完了: recurrenceとCSV sanitizerのCore動作テスト拡張|
+|2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
+|2B|未着手: WPF非依存同期エンジン・fake API動作テスト|
+|2C|未着手: 2A/2B gate後のI-001/I-003/I-006/I-008修正|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。
 
@@ -52,3 +55,10 @@ Phase判定: 0C〜0Fの**監査成果と設計提案は完了**。実機/UI/全�
 ## Phase 0B履歴
 
 Phase 0Bの同期重点監査を実施。開始時のHEADは `a50c24bc19a2a86b27d05125bc9a18ca9ca3da73`、リモートmainは `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチは `renewal/develop`。指示書 `fd5df6aa7c821f0398de8f7d5db2222b1b2a1bc5`は読み取り専用で参照し、マージしていない。同期サービス/API/Repository、ViewModel、診断/画面、既存mock testsを調査した。410回復時の全件再取得とclean cache整理、CASによる同期中編集保護、失敗/競合時token据え置き等を確認。削除If-Match不足、新規登録の応答喪失、通常予定404再登録、予定単位競合、Instances APIの未ページング、固定OAuthユーザーkey、診断PII、retry/client disposal契約の未確認を記録。高4件・中5件。既存test assertionは確認したが未実行。詳細`SYNC_AUDIT.md`。
+
+
+## Phase 2A（2026-12-01）
+
+指示書SHA `63aef50512a682d5c3cd300fa4664f334dab596a`、開始HEAD `b744817f37b38930ad0b1944c6302bc57044e048`。`FavGCalSchedulerClone.Infrastructure`（net10.0）へ本番CalendarRepository/atomic writers/BackupService/AppPathsをCompile Linkし、Coreにrepo interfaces/設定・tagモデルを配置。Appは互換namespace/APIのままCore/Infrastructureを参照する。明示DB pathはAppData/token directoriesを作らず、指定pathのOpenConnectionが親folderを作る。schema/SQL、DB format、package versionsは未変更。
+
+Linux Release Core.Tests **106 passed, 0 failed, 0 skipped**。旧schema migration、UTC ticks/offset、repository maintenance、metadata resilience、atomic writer、preflight restore、synthetic backup round-tripを本番InfrastructureとSQLiteで実行。Release solution cross-build **0 warning/0 error**。TMPDIR/VSTest outputsをtest専用temp rootに隔離し、全Core.Testsをserial化。App/UI/DPAPI/実DBは使っていない。

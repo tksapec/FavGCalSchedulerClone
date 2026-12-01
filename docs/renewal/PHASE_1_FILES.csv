@@ -6,3 +6,9 @@ FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,1C,Core runtime tests
 FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,1C,Core runtime tests,complete,Exercises recurrence JSON and reminder normalization
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,1C,Core runtime tests,complete,Exercises DST gap and ambiguous wall-clock behavior on Linux
 FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,1C,Core runtime tests,complete,Exercises spreadsheet formula neutralization and round-trip
+FavGCalSchedulerClone.App/Models/DefaultCalendarTags.cs,2A,platform-independent default tag data,complete,Compiled once in Core; TagService compatibility surface and repository consume same values
+FavGCalSchedulerClone.Infrastructure/FavGCalSchedulerClone.Infrastructure.csproj,2A,WPF-free SQLite/file infrastructure project,complete,net10.0; references Core; same SQLite package versions as before
+FavGCalSchedulerClone.Core.Tests/AssemblyInfo.cs,2A,test isolation,complete,Disables parallel test execution for shared SQLite pool/current-directory cases
+FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,2A,Core runtime tests,complete,Uses synthetic SQLite database and isolated temporary backup/restore round trip
+FavGCalSchedulerClone.Core.Tests/RepositoryPathIsolationTests.cs,2A,Core runtime tests,complete,Verifies explicit DB path does not create absent default app/token directories
+FavGCalSchedulerClone.Core.Tests/RepositoryAtomicityCoreTests.cs,2A,Core runtime tests,complete,Exercises production SQLite CAS stale-snapshot rejection and tag transaction rollback with synthetic fixtures

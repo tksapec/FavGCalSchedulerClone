@@ -68,3 +68,10 @@ FavGCalScheduler形式importは分析/previewとstaged writeを持ち、一括�
 ## Phase 0C判定
 
 監査文書を作成し、現行コードと関連テストを部分調査した。対象行の`AUDIT_COVERAGE.csv`は「部分調査」。稼働DB検証、全migration履歴の実行、異常終了/容量障害の実験は未実施。Phase 0Cの調査成果は完了、全面コード監査とデータ保護保証は未完了。
+
+
+## Phase 2A合成SQLite動作検証
+
+2026-12-01、既存の`CalendarRepositoryTests`、`CalendarRepositoryMaintenanceTests`、`CalendarRepositoryMetadataResilienceTests`、`BackupRestorePreflightMigrationTests`、`AtomicWriterCallerMutationRegressionTests`とsynthetic backup/isolation testsをLinux .NET 10から本番Infrastructure assemblyに対して実行。旧timestamp schema移行とoffset保持、rollback、mixed-offset query、WAL、CAS/dirty、maintenance connection drain、metadata corruption isolation、atomic caller object rollback、backup restore前migration/旧DB保持を含む。全Core.Tests 106/106 passed。各DBはテスト専用TMPDIR配下。Google実データ/user databaseを使っていない。
+
+この検証でschema/SQL/migration本文の変更はなく、2AはRepository分離と再現可能な動作試験基盤。既存テストの全failure modeを網羅した証明ではなく、容量・kill/ACL/Windows SQLite runtime等は未検証。

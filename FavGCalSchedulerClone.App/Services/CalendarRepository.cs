@@ -10,6 +10,7 @@ namespace FavGCalSchedulerClone.App.Services;
 public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository
 {
     private readonly string _databasePath;
+    private readonly bool _usesDefaultDatabasePath;
     private readonly object _maintenanceLock = new();
     private readonly AsyncLocal<MaintenanceAccessToken?> _maintenanceAccess = new();
     private readonly SemaphoreSlim _eventMutationGate = new(1, 1);
@@ -19,6 +20,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
 
     public CalendarRepository(string? databasePath = null)
     {
+        _usesDefaultDatabasePath = databasePath is null;
         _databasePath = databasePath ?? AppPaths.DatabasePath;
     }
 
@@ -106,7 +108,10 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
 
     public async Task InitializeAsync()
     {
-        AppPaths.Ensure();
+        if (_usesDefaultDatabasePath)
+        {
+            AppPaths.Ensure();
+        }
         await using var connection = OpenConnection();
         await ExecuteAsync(connection, "PRAGMA journal_mode=WAL;");
         await ExecuteAsync(connection, """
@@ -518,7 +523,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             PreserveExistingSyncState(calendarEvent, existing);
             calendarEvent.DirtyFields = EventDirtyFieldTracker.Merge(existing?.DirtyFields ?? calendarEvent.DirtyFields, existing, calendarEvent);
             calendarEvent.UpdatedAt = CreateNextUpdatedAt(existing?.UpdatedAt);
-            calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
+            calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
             await UpsertEventAsync(calendarEvent);
         }
         finally
@@ -541,7 +546,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             calendarEvent.IsDirty = false;
             calendarEvent.DirtyFields = null;
             calendarEvent.LastSyncedAt = DateTimeOffset.Now;
-            calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
+            calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
             await UpsertEventAsync(calendarEvent);
         }
         finally
@@ -578,7 +583,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             calendarEvent.IsDirty = false;
             calendarEvent.DirtyFields = null;
             calendarEvent.LastSyncedAt = DateTimeOffset.Now;
-            calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
+            calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
             await UpsertEventAsync(calendarEvent);
             return true;
         }
@@ -926,7 +931,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
 
     private async Task SeedTagsAsync(SqliteConnection connection)
     {
-        foreach (var tag in TagService.DefaultTags)
+        foreach (var tag in DefaultCalendarTags.All)
         {
             await using var command = connection.CreateCommand();
             command.CommandText = "INSERT OR IGNORE INTO tags(name, color, is_visible, priority) VALUES($name, $color, $visible, $priority)";
