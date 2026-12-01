@@ -147,19 +147,19 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
-    public void ResolveNotFoundAction_TreatsDeletedEventAsAlreadySynced()
+    public void ResolveNotFoundAction_HoldsMissingDeletionForResolution()
     {
         var action = GoogleCalendarSyncService.ResolveNotFoundAction(new CalendarEvent { IsDeleted = true });
 
-        Assert.Equal(GoogleNotFoundSyncAction.MarkLocalSynced, action);
+        Assert.Equal(GoogleNotFoundSyncAction.HoldForResolution, action);
     }
 
     [Fact]
-    public void ResolveNotFoundAction_RecreatesRemoteForLocalEdit()
+    public void ResolveNotFoundAction_HoldsRemoteForLocalEdit()
     {
         var action = GoogleCalendarSyncService.ResolveNotFoundAction(new CalendarEvent { IsDeleted = false });
 
-        Assert.Equal(GoogleNotFoundSyncAction.RecreateRemote, action);
+        Assert.Equal(GoogleNotFoundSyncAction.HoldForResolution, action);
     }
 
     [Fact]
@@ -1180,7 +1180,7 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncAsync_UpdateNotFoundAfterSuccessfulGetRecreatesUsingLocalPayload()
+    public async Task SyncAsync_UpdateNotFoundAfterSuccessfulGetHoldsLocalEdit()
     {
         var repository = await CreateRepositoryAsync();
         var api = new FakeGoogleCalendarApi { ThrowOnUpdateNotFound = true };
@@ -1194,12 +1194,15 @@ public sealed class GoogleCalendarSyncServiceTests
             Description = "local description",
             Start = new DateTimeOffset(2026, 7, 4, 9, 0, 0, TimeSpan.Zero),
             End = new DateTimeOffset(2026, 7, 4, 10, 0, 0, TimeSpan.Zero),
-            IsDirty = true
+            IsDirty = true,
+            LastSyncedGoogleEtag = "original-etag"
         };
         await repository.SaveEventAsync(local);
+        await repository.SaveSyncTokenAsync("work", "keep-token");
         api.UpsertRemote("work", new Event
         {
             Id = "remote-disappeared",
+            ETag = "original-etag",
             Summary = "stale remote title",
             Description = "stale remote description",
             Start = DateTimeEvent(2026, 7, 4, 9),
@@ -1210,10 +1213,40 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await service.SyncAsync(settings);
 
-        Assert.Equal(1, result.Recreated);
-        var recreated = Assert.Single(api.EventsByCalendar["work"].Values, item => item.Id != "remote-disappeared");
-        Assert.Equal("local replacement", recreated.Summary);
-        Assert.Equal("local description", recreated.Description);
+        Assert.Equal(0, result.Recreated);
+        Assert.Equal(1, result.Failed);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("insert:", StringComparison.Ordinal));
+        var preserved = Assert.Single(await repository.LoadDirtyEventsAsync(), item => item.Id == local.Id);
+        Assert.Equal("remote-disappeared", preserved.GoogleEventId);
+        Assert.Equal("keep-token", await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Fact]
+    public async Task SyncAsync_GetNotFoundForExistingGoogleId_HoldsInsteadOfCreatingReplacement()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowOnGetNotFound = true };
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "local-missing-google", CalendarId = "work", GoogleEventId = "existing-google-id",
+            Title = "local edit", Start = new DateTimeOffset(2026, 7, 5, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 7, 5, 10, 0, 0, TimeSpan.Zero), IsDirty = true,
+            LastSyncedGoogleEtag = "last-etag"
+        };
+        await repository.SaveEventAsync(local);
+        await repository.SaveSyncTokenAsync("work", "keep-token");
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Recreated);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("insert:", StringComparison.Ordinal));
+        var preserved = Assert.Single(await repository.LoadDirtyEventsAsync(), item => item.Id == local.Id);
+        Assert.Equal("existing-google-id", preserved.GoogleEventId);
+        Assert.Equal("local edit", preserved.Title);
+        Assert.Equal("keep-token", await repository.GetSyncTokenAsync("work"));
     }
 
     [Fact]
@@ -2706,6 +2739,171 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 #endif
 
+    [Fact]
+    public async Task SyncAsync_DeletedNormalEvent_UsesConditionalDeleteWithLastKnownEtag()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "delete-normal", CalendarId = "work", GoogleEventId = "remote-delete-normal",
+            Title = "synthetic", Start = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero), IsDirty = true,
+            IsDeleted = true, DirtyFields = "IsDeleted", LastSyncedGoogleEtag = "\"local-etag\""
+        };
+        await repository.SaveEventAsync(local);
+        Assert.Contains(await repository.LoadDirtyEventsAsync(), item => item.Id == local.Id);
+        api.UpsertRemote("work", new Event { Id = local.GoogleEventId, ETag = "\"local-etag\"", Summary = local.Title,
+            Start = new EventDateTime { DateTimeDateTimeOffset = local.Start }, End = new EventDateTime { DateTimeDateTimeOffset = local.End } });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-normal" });
+
+        Assert.Equal(1, result.Deleted);
+        Assert.Equal("\"local-etag\"", Assert.Single(api.ConditionalDeleteEtags));
+        Assert.False((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task SyncAsync_DeletedEventWithoutEtag_HoldsLocalTombstone()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "delete-no-etag", CalendarId = "work", GoogleEventId = "remote-delete-no-etag",
+            Title = "synthetic", Start = new DateTimeOffset(2026, 8, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 2, 10, 0, 0, TimeSpan.Zero), IsDirty = true,
+            IsDeleted = true, DirtyFields = "IsDeleted"
+        };
+        await repository.SaveEventAsync(local);
+        api.PreserveMissingRemoteEtags = true;
+        api.UpsertRemote("work", new Event { Id = local.GoogleEventId, ETag = null, Summary = local.Title,
+            Start = new EventDateTime { DateTimeDateTimeOffset = local.Start }, End = new EventDateTime { DateTimeDateTimeOffset = local.End } });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-no-etag" });
+
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(api.ConditionalDeleteEtags);
+        Assert.Contains("remote-delete-no-etag", api.EventsByCalendar["work"].Keys);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ConditionalDeletePreconditionFailure_KeepsLocalTombstone()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowOnConditionalDelete = true };
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "delete-precondition", CalendarId = "work", GoogleEventId = "remote-delete-precondition",
+            Title = "synthetic", Start = new DateTimeOffset(2026, 8, 3, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 3, 10, 0, 0, TimeSpan.Zero), IsDirty = true,
+            IsDeleted = true, DirtyFields = "IsDeleted", LastSyncedGoogleEtag = "old-etag"
+        };
+        await repository.SaveEventAsync(local);
+        api.UpsertRemote("work", new Event { Id = local.GoogleEventId, ETag = "new-etag", Summary = local.Title,
+            Start = new EventDateTime { DateTimeDateTimeOffset = local.Start }, End = new EventDateTime { DateTimeDateTimeOffset = local.End } });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-precondition" });
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(1, result.Conflicts);
+        Assert.Single(api.ConditionalDeleteEtags);
+        Assert.Contains("remote-delete-precondition", api.EventsByCalendar["work"].Keys);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task SyncDirtyEventsAsync_UpdateWithoutEtag_HoldsLocalEdit()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { PreserveMissingRemoteEtags = true };
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "update-no-etag", CalendarId = "work", GoogleEventId = "remote-update-no-etag",
+            Title = "local edit", Start = new DateTimeOffset(2026, 8, 5, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 5, 10, 0, 0, TimeSpan.Zero), IsDirty = true
+        };
+        await repository.SaveEventAsync(local);
+        api.UpsertRemote("work", new Event { Id = local.GoogleEventId, ETag = null, Summary = "remote title",
+            Start = new EventDateTime { DateTimeDateTimeOffset = local.Start }, End = new EventDateTime { DateTimeDateTimeOffset = local.End } });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(
+            settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
+
+        Assert.Equal(1, result.Failed);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
+        Assert.Equal("local edit", (await repository.FindEventByIdAsync(local.Id))!.Title);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ConditionalDeleteNotFound_KeepsLocalTombstoneAndSyncToken()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowOnConditionalDeleteNotFound = true };
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "delete-not-found", CalendarId = "work", GoogleEventId = "remote-delete-not-found",
+            Title = "synthetic", Start = new DateTimeOffset(2026, 8, 6, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 6, 10, 0, 0, TimeSpan.Zero), IsDirty = true,
+            IsDeleted = true, DirtyFields = "IsDeleted", LastSyncedGoogleEtag = "delete-etag"
+        };
+        await repository.SaveEventAsync(local);
+        await repository.SaveSyncTokenAsync("work", "delete-token");
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Deleted);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDeleted);
+        Assert.Equal("delete-token", await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Fact]
+    public async Task SyncAsync_DeletedRecurrenceException_UsesConditionalDelete()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var parent = new CalendarEvent
+        {
+            Id = "series-parent", CalendarId = "work", GoogleEventId = "remote-series", Title = "series",
+            Start = new DateTimeOffset(2026, 8, 4, 9, 0, 0, TimeSpan.Zero), End = new DateTimeOffset(2026, 8, 4, 10, 0, 0, TimeSpan.Zero),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]", IsDirty = false
+        };
+        await repository.SaveEventAsync(parent);
+        var exception = new CalendarEvent
+        {
+            Id = "series-exception", CalendarId = "work", GoogleEventId = "remote-series-instance", Title = "series",
+            Start = parent.Start.AddDays(1), End = parent.End.AddDays(1), RecurringParentId = parent.Id,
+            RecurringEventId = parent.GoogleEventId, IsRecurrenceException = true, OriginalStart = parent.Start.AddDays(1),
+            IsDirty = true, IsDeleted = true, DirtyFields = "IsDeleted", LastSyncedGoogleEtag = "instance-etag"
+        };
+        await repository.SaveEventAsync(exception);
+        api.UpsertRemote("work", new Event { Id = exception.GoogleEventId, ETag = "instance-etag", Summary = exception.Title,
+            RecurringEventId = parent.GoogleEventId, OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = exception.OriginalStart },
+            Start = new EventDateTime { DateTimeDateTimeOffset = exception.Start }, End = new EventDateTime { DateTimeDateTimeOffset = exception.End } });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "series-exception" });
+
+        Assert.Equal(1, result.Deleted);
+        Assert.Equal("instance-etag", Assert.Single(api.ConditionalDeleteEtags));
+        Assert.False((await repository.FindEventByIdAsync(exception.Id))!.IsDirty);
+    }
+
     private static async Task<CalendarRepository> CreateRepositoryAsync()
     {
         var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
@@ -2746,6 +2944,11 @@ public sealed class GoogleCalendarSyncServiceTests
         public bool ThrowOnUpdate { get; set; }
         public bool ThrowOnUpdateNotFound { get; set; }
         public bool ThrowOnConditionalUpdate { get; set; }
+        public bool ThrowOnConditionalDelete { get; set; }
+        public bool ThrowOnConditionalDeleteNotFound { get; set; }
+        public bool ThrowOnGetNotFound { get; set; }
+        public bool PreserveMissingRemoteEtags { get; set; }
+        public List<string> ConditionalDeleteEtags { get; } = [];
         public bool ThrowOnGet { get; set; }
         public int GetFailuresRemaining { get; set; }
         public bool ThrowOnList { get; set; }
@@ -2812,7 +3015,10 @@ public sealed class GoogleCalendarSyncServiceTests
             if (ThrowOnUpdateNotFound)
             {
                 Calendar(calendarId).Remove(eventId);
-                throw new KeyNotFoundException(eventId);
+                throw new GoogleApiException("FakeGoogleCalendar", "event not found after read")
+                {
+                    HttpStatusCode = System.Net.HttpStatusCode.NotFound
+                };
             }
 
             if (ThrowOnConditionalUpdate && !string.IsNullOrWhiteSpace(ifMatchETag))
@@ -2841,6 +3047,29 @@ public sealed class GoogleCalendarSyncServiceTests
             return Task.CompletedTask;
         }
 
+        public Task DeleteEventConditionallyAsync(string calendarId, string eventId, string ifMatchETag, CancellationToken cancellationToken = default)
+        {
+            ConditionalDeleteEtags.Add(ifMatchETag);
+            if (ThrowOnConditionalDeleteNotFound)
+            {
+                throw new GoogleApiException("FakeGoogleCalendar", "event not found")
+                {
+                    HttpStatusCode = System.Net.HttpStatusCode.NotFound
+                };
+            }
+            if (ThrowOnConditionalDelete)
+            {
+                throw new GoogleApiException("FakeGoogleCalendar", "etag does not match")
+                {
+                    HttpStatusCode = System.Net.HttpStatusCode.PreconditionFailed
+                };
+            }
+
+            Calendar(calendarId).Remove(eventId);
+            Operations.Add($"delete-if-match:{calendarId}:{eventId}");
+            return Task.CompletedTask;
+        }
+
         public async Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
         {
             Operations.Add($"get:{calendarId}:{eventId}");
@@ -2849,9 +3078,12 @@ public sealed class GoogleCalendarSyncServiceTests
                 throw new InvalidOperationException("get failed");
             }
 
-            if (!Calendar(calendarId).TryGetValue(eventId, out var googleEvent))
+            if (ThrowOnGetNotFound || !Calendar(calendarId).TryGetValue(eventId, out var googleEvent))
             {
-                throw new KeyNotFoundException(eventId);
+                throw new GoogleApiException("FakeGoogleCalendar", "event not found")
+                {
+                    HttpStatusCode = System.Net.HttpStatusCode.NotFound
+                };
             }
 
             if (GetStarted is not null && ContinueGet is not null)
@@ -2939,7 +3171,12 @@ public sealed class GoogleCalendarSyncServiceTests
                 throw new ArgumentException("Remote event must have an id.", nameof(googleEvent));
             }
 
-            Calendar(calendarId)[googleEvent.Id] = Clone(googleEvent);
+            var copy = Clone(googleEvent);
+            if (string.IsNullOrWhiteSpace(copy.ETag) && !PreserveMissingRemoteEtags)
+            {
+                copy.ETag = $"synthetic-etag:{googleEvent.Id}";
+            }
+            Calendar(calendarId)[googleEvent.Id] = copy;
             ChangedRemoteKeys.Add($"{calendarId}:{googleEvent.Id}");
         }
 

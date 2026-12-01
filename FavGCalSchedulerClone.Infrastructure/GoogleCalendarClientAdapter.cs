@@ -79,6 +79,22 @@ namespace FavGCalSchedulerClone.App.Services;
             await _service.Events.Delete(calendarId, eventId).ExecuteAsync(cancellationToken);
         }
 
+        public async Task DeleteEventConditionallyAsync(
+            string calendarId,
+            string eventId,
+            string ifMatchETag,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(ifMatchETag))
+            {
+                throw new ArgumentException("An ETag is required for conditional deletion.", nameof(ifMatchETag));
+            }
+
+            var request = _service.Events.Delete(calendarId, eventId);
+            request.ModifyRequest = message => message.Headers.TryAddWithoutValidation("If-Match", ifMatchETag);
+            await request.ExecuteAsync(cancellationToken);
+        }
+
         public async Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
         {
             return await _service.Events.Get(calendarId, eventId).ExecuteAsync(cancellationToken);
@@ -116,12 +132,36 @@ namespace FavGCalSchedulerClone.App.Services;
             int maxResults,
             CancellationToken cancellationToken = default)
         {
-            var request = _service.Events.Instances(calendarId, recurringEventId);
-            request.TimeMinDateTimeOffset = timeMin;
-            request.TimeMaxDateTimeOffset = timeMax;
-            request.ShowDeleted = showDeleted;
-            request.MaxResults = maxResults;
-            var page = await request.ExecuteAsync(cancellationToken);
-            return (page.Items ?? []).ToArray();
+            var instances = new List<Event>();
+            var requestedPageTokens = new HashSet<string>(StringComparer.Ordinal);
+            string? pageToken = null;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!string.IsNullOrWhiteSpace(pageToken) && !requestedPageTokens.Add(pageToken))
+                {
+                    throw new InvalidOperationException("Google Calendar returned a repeated instances page token.");
+                }
+
+                var request = _service.Events.Instances(calendarId, recurringEventId);
+                request.TimeMinDateTimeOffset = timeMin;
+                request.TimeMaxDateTimeOffset = timeMax;
+                request.ShowDeleted = showDeleted;
+                request.MaxResults = maxResults;
+                request.PageToken = pageToken;
+                var page = await request.ExecuteAsync(cancellationToken);
+                instances.AddRange(page.Items ?? []);
+                var nextPageToken = page.NextPageToken;
+                if (string.IsNullOrWhiteSpace(nextPageToken))
+                {
+                    return instances;
+                }
+
+                if (requestedPageTokens.Contains(nextPageToken))
+                {
+                    throw new InvalidOperationException("Google Calendar returned a repeated instances page token.");
+                }
+                pageToken = nextPageToken;
+            }
         }
     }

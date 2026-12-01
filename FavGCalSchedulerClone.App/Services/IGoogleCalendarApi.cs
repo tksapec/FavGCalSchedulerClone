@@ -30,6 +30,13 @@ public interface IGoogleCalendarClient
 
 internal interface IConditionalGoogleCalendarClient : IGoogleCalendarClient
 {
+    Task DeleteEventConditionallyAsync(
+        string calendarId,
+        string eventId,
+        string ifMatchETag,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Conditional Google Calendar deletion is not supported by this client.");
+
     Task<Event> UpdateEventAsync(
         string calendarId,
         string eventId,

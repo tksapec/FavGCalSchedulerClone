@@ -13,7 +13,7 @@
 
 依存方向: App → Application/Core/Infrastructure、Infrastructure → Application/Core、Application → Core。InfrastructureはApplication portsを実装するため逆向きのApp参照はない。既存`CalendarRepository`や`GoogleCalendarSyncService`の公開名前空間と主要コンストラクターは維持し、source Compile Link/Removeで同一型の二重コンパイルを避ける。
 
-2B Cloud suiteは実SQLiteとfake APIで247件を実行。Google SDKの実HTTP要求はfake handlerでPUT URI、ETag条件ヘッダー、request bodyを確認。テストはOAuth credentials、外部API、実カレンダーを使用しない。SQLite package versionsはMicrosoft.Data.Sqlite 10.0.8/SQLitePCLRaw.bundle_e_sqlite3 3.0.5、Google Calendar SDKは1.74.0.4073のまま。
+2C Cloud suiteは実SQLiteとfake APIで258件を実行。Google SDKの実HTTP要求はfake handlerでPUT URI、ETag条件ヘッダー、request bodyを確認。テストはOAuth credentials、外部API、実カレンダーを使用しない。SQLite package versionsはMicrosoft.Data.Sqlite 10.0.8/SQLitePCLRaw.bundle_e_sqlite3 3.0.5、Google Calendar SDKは1.74.0.4073のまま。
 
 AppPathsはInfrastructureにCompile Linkされる。既定database pathの場合のみ従来のAppData/token directories作成を維持し、明示pathの場合は既定ユーザーデータ領域に触れない。test scriptは専用TMPDIRとVSTest artifact rootを作成・終了後削除し、Core.Testsはserial実行。
 

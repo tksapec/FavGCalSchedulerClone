@@ -170,3 +170,32 @@ Fake APIはGoogleサーバーの通信層、認証、quota、切断、ライブ�
 `GoogleCalendarClientAdapter`はInfrastructureへ分離し、Google SDK `CalendarService`を実際に使うfake `HttpClientFactory` testを追加。PUT URL、`If-Match`値、gzip圧縮を解いたJSON bodyを確認した。通信先はテストhandlerのみでOAuthやGoogleへの外部通信はない。Linux Core.Testsは247 passed/0 failed/0 skipped。Solution Release cross-buildは0 warning/0 errorで、Windows test assemblyもコンパイルできた。
 
 Phase 2Bは既存挙動を変更せずテスト可能にした段階であり、確認された未修正経路も残る。通常予定UpdateのNotFound時にInsertへ進み、公開テスト`ResolveNotFoundAction_RecreatesRemoteForLocalEdit`もこの挙動を期待している（I-003、2Cで修正対象）。例外UpdateのNotFoundは再作成しないregression testがある。現行API adapterのInstancesはまだ1ページしか取得せず、条件付きDeleteもまだ未実装（2C対象）。Insert曖昧結果/I-002とfield overwrite/I-004は今回の分離では解消していない。
+
+
+## Phase 2C対策と検証（2026-12-01）
+
+### I-001 条件付き削除・更新
+
+Google公式の[resource version/conditional modification guide](https://developers.google.com/workspace/calendar/api/guides/version-resources)は取得済みETagを`If-Match`に渡したUpdate/Deleteを条件付き変更として定義し、版不一致をHTTP 412として扱う。通常予定・recurrence exception削除は`GoogleCalendarSyncEngine`の共通helperから`IConditionalGoogleCalendarClient.DeleteEventConditionallyAsync`を通じ実行し、Etagは実行計画のremote event版を優先し、そのremote snapshotがない場合はlocal `LastSyncedGoogleEtag`を使用する。ETag欠落またはconditional操作を提供しないclientでは例外を記録して保留。無条件Deleteへのfallbackはない。Google SDK adapterはEvents.Delete requestへ`If-Match`を設定。
+
+条件付きUpdateの旧fallback（conditional client以外は無条件Update）も除去し、missing ETag/nonconditional clientは保留。Google ToDo reminder cleanupも同じconditional helperを使用。412は失敗診断`PreconditionFailed`に分類し、failed countとconflict count双方へ反映。dirty/tombstoneを同期済みにせず、同期計画が失敗するためsyncTokenも進めない。
+
+通常予定/例外の条件付き削除成功、ETag欠落、412、delete 404の合成SQLiteテスト、Google SDK fake HTTPによるDELETE path/method/If-Matchを確認。Delete 404は一律成功にしない。Google remote Eventのstatusが明示的`cancelled`としてplanに含まれる場合は既削除確認としてlocal tombstoneを同期済み化できる。
+
+### I-003 既存IDの404自動再作成
+
+`PushNormalEventAsync`のNotFound catch→Insertを除去。Google event IDを持つローカル編集のGet/Updateが404なら診断失敗で保留し、remote identity、ローカル本文/dirty、tokenを保持する。新規ローカル（Google IDなし）のInsert branchは維持。Recurring exception 404も既存どおり再送出されて再作成しない。削除ではAPIの404だけを根拠に成功扱いしない。明示的remote `cancelled`は別の確定情報として扱う。
+
+Fake APIでGet 404、Get成功後Update 404、conditional Delete 404を検証。Insert呼出しなし、既存ID/dirty state/local title/token維持を確認。公開の`ResolveNotFoundAction` testも通常/削除とも`HoldForResolution`へ変更。Google公式[API errors guide](https://developers.google.com/workspace/calendar/api/guides/errors)が区別するHTTP status/error bodyのうち、本testは404をsyntheticで返す。実環境の404が削除/権限/移動のどれかを示すかは本Cloud testでは確認していない。
+
+### I-006 Instances pages
+
+公式[Events: instances reference](https://developers.google.com/workspace/calendar/api/v3/reference/events/instances)は`maxResults`単位のresult pageと`nextPageToken`を定義し、[pagination guide](https://developers.google.com/workspace/calendar/api/guides/pagination)は同じrequestに返却tokenを付けて後続ページを取得するよう説明する。Infrastructure adapterはtimeMin/timeMax/showDeleted/maxResultsを各requestで維持し、`pageToken`を順に渡し、全itemを集約。返却tokenの循環/再利用は例外として停止、cancellationは各requestへ伝播する。
+
+Google SDK fake HTTPで2ページ目、empty/repeated-token path、filter継続を検証。本番SQLiteと同期engineを用いるテストでは2ページ目にある正しいrecurrence exception IDを解決し、そのeventだけを条件付きUpdateする。Page token loopを無限待機しない。Google API実データ、DST/終日/削除例外の実環境結果は未検証。
+
+### I-008 Debug出力の縮小
+
+同期Debug outputからtitle/description/location/date-time/Google event ID/calendar ID/local event IDを取り除いた。aggregate request/update countsだけを残す。保存されるユーザー向けsync diagnosticsにはtitle/calendar/ID/error textが引き続き含まれ、アクセス/保持/エクスポート運用の見直しはPhase 0Hに残す。実ログ採取は行っていない。
+
+Phase 2C終了時のLinux suiteは258 passed/0 failed/0 skipped、Solution Release cross-build 0 warning/0 error。SQLite schema/SQL/migrationは変更していない。I-002 ambiguous Insert recovery/outboxとI-004 field-level 3-way mergeは未解決。

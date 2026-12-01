@@ -384,7 +384,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
         return repository;
     }
 
-    private sealed class PausingGoogleCalendarApi : IGoogleCalendarApi, IGoogleCalendarClient
+    private sealed class PausingGoogleCalendarApi : IGoogleCalendarApi, IConditionalGoogleCalendarClient
     {
         private readonly Event _remoteEvent;
         private readonly TaskCompletionSource _getStarted;
@@ -426,7 +426,13 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             return Task.FromResult(googleEvent);
         }
 
+        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken, string? ifMatchETag) =>
+            UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken);
+
         public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task DeleteEventConditionallyAsync(string calendarId, string eventId, string ifMatchETag, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         public async Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)

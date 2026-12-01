@@ -4,7 +4,7 @@
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
-Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Bで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
+Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Cで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 |Phase|状態|
 |---|---|
@@ -20,7 +20,7 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |1D|完了: recurrenceとCSV sanitizerのCore動作テスト拡張|
 |2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
 |2B|完了: Application同期engine分離・fake Google API/実SQLiteでLinux動作テスト247件|
-|2C|未着手: 2A/2B gate後のI-001/I-003/I-006/I-008修正|
+|2C|完了: I-001条件付き削除・412保留、I-003既存IDの404再作成停止、I-006 instancesページング、I-008 Debug出力最小化。Linux 258件成功|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。
 
@@ -71,3 +71,16 @@ Linux Release Core.Tests **106 passed, 0 failed, 0 skipped**。旧schema migrati
 Linux `scripts/cloud-env.sh test`: **247 passed, 0 failed, 0 skipped**。実SQLiteに対する既存sync service testおよびrecurrence window、pull/push race、calendar move、concurrent edit classification、todo reminder cleanup、recurrence exception recoveryをCompile Linkで実行。ViewModelを使う7 test casesとGoogle Calendar identityのViewModel casesはWindows test suite側に保持しLinux suiteへ含めない。Google SDKの実HTTP adapterはfake HttpClientFactory/handlerでPUT URL、If-Match、gzip bodyを確認し、OAuth・外部通信は行っていない。Solution Release cross-build: 0 warning/0 error。
 
 Phase 2Bは現状仕様のLinux回帰基盤の成立を確認。同期アルゴリズムは2C対象以外変更していない。I-001/003/006/008の対策は2C gate後に実施予定。I-002/I-004は未解決。
+
+
+## Phase 2C（2026-12-01）
+
+I-001: 通常予定と繰り返し例外の既存予定削除はETag必須の`If-Match`を付ける条件付きDeleteとし、missing ETag/非対応クライアント/412/404は失敗・競合診断としてローカルdirty tombstoneを保持する。remoteが明示的に`cancelled`の場合だけ既削除として同期済みにできる。既存条件付きUpdateもETag欠落・conditional client非対応時にunconditional fallbackしないよう変更。fake HTTPでGoogle SDKのDELETE method/path/If-Matchを実検証。
+
+I-003: 既存Google IDを持つ通常予定のGet/Update 404は自動Insertせず失敗として保留。新規ローカル予定（Google IDなし）のInsertは維持。Get/Update/Deleteの404 testでは、既存ID・dirty状態・本文・syncTokenを保持し、Insertを発行しないことを確認。412は失敗に加え競合件数として計上。
+
+I-006: `Events.Instances` adapterが全ページ取得し、同じquery filtersとpageTokenを維持する。繰返しtokenを検出して停止。fake SDK HTTPの2ページ・token loop tests、および実SQLiteとSDK adapterを使い2ページ目の対象例外IDを選び条件付きUpdateするsync testを追加。
+
+I-008: Debug出力から予定タイトル/説明/場所/日時、Google event ID、calendar ID、個別local IDを削除。集計件数だけを残す。永続sync diagnosticsには利用者向けの予定概要等が残るため、診断の共有/保持に関する追加セキュリティ監査は継続。
+
+Release solution cross-buildは0 warning/0 error、Linux Core.Testsは**258 passed, 0 failed, 0 skipped**。SQLite schema/SQL/migration、Google実API操作、OAuth/DPAPI仕様、UIは変更していない。I-002 (ambiguous Insert/outbox)とI-004 (field-level three-way merge)は重大課題として未解決。

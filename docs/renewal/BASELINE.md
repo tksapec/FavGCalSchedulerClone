@@ -67,3 +67,8 @@ Vulnerability CLIの既知internal exceptionは再実行せず、2Aでは脆弱�
 ## Phase 2B baseline
 
 Application同期engine/Infrastructure Google SDK client adapter分離後、Release solution cross-build 0 warning/0 error。Linux Core.Tests 247 passed/0 failed/0 skipped。外部Google API/OAuthなし。従来sync service + SQLite regression testsは現行仕様を記録するもので、2C対象の欠陥を修正済みとする結果ではない。
+
+
+## Phase 2C current baseline
+
+Release Solution cross-build: 0 warning/0 error。Linux Core.Tests: 258 passed/0 failed/0 skipped。2C合成testはGoogle SDKをfake HTTPへ接続し、実API通信なし。既存Windows test assemblyはcross-buildでコンパイルされるが、Windowsでの実行は未実施。

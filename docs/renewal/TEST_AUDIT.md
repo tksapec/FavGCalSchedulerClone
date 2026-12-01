@@ -42,3 +42,8 @@ Core.Testsに本番Infrastructure projectを参照させ、既存のrepository/m
 ## Phase 2B同期動作テスト
 
 `scripts/cloud-env.sh test`で247件成功（失敗0、skip0）。`GoogleCalendarSyncServiceTests` sourceをCompile Linkし、CORE_RUNTIME_TESTSでは同一の同期実装`GoogleCalendarSyncEngine`を直接呼ぶ。DescriptionOnlyEditのViewModel結合1件と、末尾のMainViewModel結合6件は条件付きで除外し、Windows suiteでは維持されSolution cross-buildでコンパイルを確認。既存regression sourceのうちInitialSyncRecurrenceWindow、SyncPullEditRace、SyncEditRace、SyncCalendarMoveRace、SyncConcurrentEditClassification、SyncTodoCleanupEditRace、RecurrenceExceptionRecoveryも実SQLite/fake APIで実行。Google SDK adapterはHTTP fakeでPUT URL/If-Match/bodyを実行時検証。`GoogleCalendarIdentityRegressionTests`はMainViewModel依存のため未移行。
+
+
+## Phase 2C同期安全性・ページング動作テスト
+
+`./scripts/cloud-env.sh test`で258 passed/0 failed/0 skipped。追加testは通常予定/繰り返し例外のIf-Match Delete、missing ETag保留、412→競合計上とdirty維持、Delete 404→tombstone/token保持、通常予定Get/Update 404→再Insertしない、conditional Updateのmissing ETag保留。Google Calendar SDK fake HTTP handlerでDELETE method/path/If-Match、Instances 2ページ目・全query維持・繰返しtoken検出を確認。さらに本番SQLite + Application engine + Google SDK adapterを統合し、2ページ目のrecurrence exceptionをID解決して条件付きUpdateするテストを実行。

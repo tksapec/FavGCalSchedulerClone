@@ -532,7 +532,7 @@ public class GoogleCalendarSyncEngine
         }
 
         var result = new GoogleReminderRefreshResult(updated, upserted, skipped);
-        Debug.WriteLine($"RefreshReminderMetadata updated={updated} upserted={upserted} skipped={skipped} range={timeMin:O}..{timeMax:O}");
+        Debug.WriteLine($"RefreshReminderMetadata updated={updated} upserted={upserted} skipped={skipped}.");
         return result;
     }
 
@@ -772,9 +772,7 @@ public class GoogleCalendarSyncEngine
 
     internal static GoogleNotFoundSyncAction ResolveNotFoundAction(CalendarEvent localEvent)
     {
-        return localEvent.IsDeleted
-            ? GoogleNotFoundSyncAction.MarkLocalSynced
-            : GoogleNotFoundSyncAction.RecreateRemote;
+        return GoogleNotFoundSyncAction.HoldForResolution;
     }
 
     internal static bool ShouldApplyRemoteChange(CalendarEvent? existingLocal, SyncConflictPolicy conflictPolicy)
@@ -840,12 +838,7 @@ public class GoogleCalendarSyncEngine
             .Where(e => e.CalendarId == calendarId)
             .Where(e => localIds is null || localIds.Contains(e.Id))
             .ToArray();
-        Debug.WriteLine($"PushDirtyEvents calendar={calendarId} count={dirtyEvents.Length}");
-        foreach (var dirtyEvent in dirtyEvents)
-        {
-            Debug.WriteLine($"  localId={dirtyEvent.Id} fields={dirtyEvent.DirtyFields ?? "Unknown"}");
-        }
-
+        Debug.WriteLine($"PushDirtyEvents count={dirtyEvents.Length}.");
         var ordered = dirtyEvents
             .OrderByDescending(item => item.IsRecurringMaster)
             .ThenBy(item => item.IsRecurrenceException)
@@ -853,6 +846,7 @@ public class GoogleCalendarSyncEngine
             .ToArray();
         var pushed = 0;
         var failed = 0;
+        var conflicts = 0;
         var deleted = 0;
         var recreated = 0;
 
@@ -867,6 +861,7 @@ public class GoogleCalendarSyncEngine
             if (!outcome.Success)
             {
                 failed++;
+                conflicts += outcome.IsConflict ? 1 : 0;
                 continue;
             }
 
@@ -875,7 +870,7 @@ public class GoogleCalendarSyncEngine
             recreated += outcome.Recreated ? 1 : 0;
         }
 
-        return new SyncPushSummary(pushed, failed, deleted, recreated);
+        return new SyncPushSummary(pushed, failed, conflicts, deleted, recreated);
     }
 
     private static async Task<SyncPushOutcome> TryPushEventAsync(
@@ -897,8 +892,12 @@ public class GoogleCalendarSyncEngine
         {
             // Error details are recorded in sync diagnostics by the caller.
             logger?.LogError(ex, $"Google Calendar push failed: {operation}");
-            failures.Add(CreateFailureDiagnostic(localEvent, operation, ex));
-            return SyncPushOutcome.Failed;
+            var diagnostic = CreateFailureDiagnostic(localEvent, operation, ex);
+            var preconditionFailed = ex is GoogleApiException { HttpStatusCode: System.Net.HttpStatusCode.PreconditionFailed };
+            failures.Add(preconditionFailed
+                ? diagnostic with { FailureCategory = "PreconditionFailed", FailureReason = "Google event changed after the sync plan; local deletion or update was held." }
+                : diagnostic);
+            return preconditionFailed ? SyncPushOutcome.PreconditionConflict : SyncPushOutcome.Failed;
         }
     }
 
@@ -911,19 +910,24 @@ public class GoogleCalendarSyncEngine
     {
         if (localEvent.IsDeleted)
         {
-            if (!string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
+            if (string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
             {
-                try
-                {
-                    await client.DeleteEventAsync(calendarId, localEvent.GoogleEventId, cancellationToken);
-                }
-                catch (GoogleApiException ex) when (IsNotFound(ex))
-                {
-                    await _repository.MarkSyncedAsync(localEvent);
-                    return SyncPushOutcome.DeletedEvent;
-                }
+                await _repository.MarkSyncedAsync(localEvent);
+                return SyncPushOutcome.DeletedEvent;
             }
 
+            if (string.Equals(plannedRemoteEvent?.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                await _repository.MarkSyncedAsync(localEvent);
+                return SyncPushOutcome.DeletedEvent;
+            }
+
+            await DeleteEventConditionallyAsync(
+                client,
+                calendarId,
+                localEvent.GoogleEventId,
+                plannedRemoteEvent?.ETag ?? localEvent.LastSyncedGoogleEtag,
+                cancellationToken);
             await _repository.MarkSyncedAsync(localEvent);
             return SyncPushOutcome.DeletedEvent;
         }
@@ -931,7 +935,7 @@ public class GoogleCalendarSyncEngine
         var localPayload = GoogleEventMapper.ToGoogleEvent(localEvent);
         localEvent.GoogleReminderMetadata = GoogleEventMapper.FromGoogleEvent(localPayload, calendarId).GoogleReminderMetadata;
 
-        Debug.WriteLine($"Push event Title={localEvent.Title} Description={localEvent.Description} Location={localEvent.Location} Start={localEvent.Start:O} End={localEvent.End:O} GoogleEventId={localEvent.GoogleEventId} CalendarId={calendarId} IsDirty={localEvent.IsDirty} DirtyFields={localEvent.DirtyFields}");
+
         if (string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
         {
             var inserted = await client.InsertEventAsync(calendarId, localPayload, cancellationToken);
@@ -939,21 +943,12 @@ public class GoogleCalendarSyncEngine
             return SyncPushOutcome.Pushed;
         }
 
-        try
-        {
-            var remoteEvent = plannedRemoteEvent ?? await client.GetEventAsync(calendarId, localEvent.GoogleEventId, cancellationToken);
-            ApplyAppOwnedFields(remoteEvent, localPayload, includeOriginalStartTime: false, includeRecurrence: true);
-            var updated = await UpdateEventAsync(client, calendarId, localEvent.GoogleEventId, remoteEvent, remoteEvent.ETag, cancellationToken);
-            await _repository.MarkSyncedAsync(localEvent, lastSyncedGoogleEtag: updated.ETag);
-            Debug.WriteLine($"Push update succeeded and marked synced: {localEvent.Id}");
-            return SyncPushOutcome.Pushed;
-        }
-        catch (Exception ex) when (IsNotFound(ex))
-        {
-            var inserted = await client.InsertEventAsync(calendarId, localPayload, cancellationToken);
-            await _repository.MarkSyncedAsync(localEvent, inserted.Id, inserted.ETag);
-            return SyncPushOutcome.RecreatedEvent;
-        }
+        var remoteEvent = plannedRemoteEvent ?? await client.GetEventAsync(calendarId, localEvent.GoogleEventId, cancellationToken);
+        ApplyAppOwnedFields(remoteEvent, localPayload, includeOriginalStartTime: false, includeRecurrence: true);
+        var updated = await UpdateEventAsync(client, calendarId, localEvent.GoogleEventId, remoteEvent, remoteEvent.ETag, cancellationToken);
+        await _repository.MarkSyncedAsync(localEvent, lastSyncedGoogleEtag: updated.ETag);
+        Debug.WriteLine("Push update succeeded and marked synced.");
+        return SyncPushOutcome.Pushed;
     }
 
     private static void ApplyAppOwnedFields(Event destination, Event source, bool includeOriginalStartTime, bool includeRecurrence)
@@ -984,9 +979,37 @@ public class GoogleCalendarSyncEngine
         string? etag,
         CancellationToken cancellationToken)
     {
-        return client is IConditionalGoogleCalendarClient conditionalClient
-            ? conditionalClient.UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken, etag)
-            : client.UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken);
+        if (string.IsNullOrWhiteSpace(etag))
+        {
+            throw new InvalidOperationException("Google ETag is required to safely update an existing event.");
+        }
+
+        if (client is not IConditionalGoogleCalendarClient conditionalClient)
+        {
+            throw new NotSupportedException("This Google Calendar client cannot perform conditional updates.");
+        }
+
+        return conditionalClient.UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken, etag);
+    }
+
+    private static Task DeleteEventConditionallyAsync(
+        IGoogleCalendarClient client,
+        string calendarId,
+        string eventId,
+        string? etag,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(etag))
+        {
+            throw new InvalidOperationException("Google ETag is required to safely delete an existing event.");
+        }
+
+        if (client is not IConditionalGoogleCalendarClient conditionalClient)
+        {
+            throw new NotSupportedException("This Google Calendar client cannot perform conditional deletions.");
+        }
+
+        return conditionalClient.DeleteEventConditionallyAsync(calendarId, eventId, etag, cancellationToken);
     }
 
     private async Task<SyncPushOutcome> PushRecurrenceExceptionAsync(
@@ -1015,16 +1038,18 @@ public class GoogleCalendarSyncEngine
 
         if (localEvent.IsDeleted)
         {
-            try
-            {
-                await client.DeleteEventAsync(calendarId, remoteEventId, cancellationToken);
-            }
-            catch (GoogleApiException ex) when (IsNotFound(ex))
+            if (string.Equals(plannedRemoteEvent?.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
             {
                 await _repository.MarkSyncedAsync(localEvent, remoteEventId);
                 return SyncPushOutcome.DeletedEvent;
             }
 
+            await DeleteEventConditionallyAsync(
+                client,
+                calendarId,
+                remoteEventId,
+                plannedRemoteEvent?.ETag ?? localEvent.LastSyncedGoogleEtag,
+                cancellationToken);
             await _repository.MarkSyncedAsync(localEvent, remoteEventId);
             return SyncPushOutcome.DeletedEvent;
         }
@@ -1227,10 +1252,8 @@ public class GoogleCalendarSyncEngine
                     {
                         var currentRemote = item.RemoteEvent!;
                         currentRemote.Reminders = TodoReminderPolicy.CreateGoogleRemindersDisabled();
-                        var cleanedRemote = client is IConditionalGoogleCalendarClient conditionalClient
-                            ? await conditionalClient.UpdateEventAsync(
-                                calendarId, currentRemote.Id, currentRemote, cancellationToken, currentRemote.ETag)
-                            : await client.UpdateEventAsync(calendarId, currentRemote.Id, currentRemote, cancellationToken);
+                        var cleanedRemote = await UpdateEventAsync(
+                            client, calendarId, currentRemote.Id, currentRemote, currentRemote.ETag, cancellationToken);
                         executableItem = item with { RemoteEvent = cleanedRemote };
 
                         if (item.Action == SyncPlanAction.SkipConflict && item.LocalEvent is { } skippedLocal)
@@ -1335,6 +1358,7 @@ public class GoogleCalendarSyncEngine
                     if (!outcome.Success)
                     {
                         failed++;
+                        conflicts += outcome.IsConflict ? 1 : 0;
                         break;
                     }
 
@@ -2009,10 +2033,11 @@ public class GoogleCalendarSyncEngine
 public enum GoogleNotFoundSyncAction
 {
     MarkLocalSynced,
-    RecreateRemote
+    RecreateRemote,
+    HoldForResolution
 }
 
-internal sealed record SyncPushSummary(int Pushed, int Failed, int Deleted, int Recreated);
+internal sealed record SyncPushSummary(int Pushed, int Failed, int Conflicts, int Deleted, int Recreated);
 internal sealed record SyncPullSummary(int Pulled, int Skipped, int Conflicts, int Failed);
 internal enum SyncPlanAction
 {
@@ -2061,10 +2086,11 @@ public sealed record GoogleReminderRefreshResult(int UpdatedExisting, int Upsert
     public int TotalAffected => UpdatedExisting + UpsertedMissing;
 }
 
-internal sealed record SyncPushOutcome(bool Success, bool Deleted, bool Recreated)
+internal sealed record SyncPushOutcome(bool Success, bool Deleted, bool Recreated, bool IsConflict = false)
 {
     public static SyncPushOutcome Pushed { get; } = new(true, false, false);
     public static SyncPushOutcome Failed { get; } = new(false, false, false);
+    public static SyncPushOutcome PreconditionConflict { get; } = new(false, false, false, true);
     public static SyncPushOutcome DeletedEvent { get; } = new(true, true, false);
     public static SyncPushOutcome RecreatedEvent { get; } = new(true, false, true);
 }

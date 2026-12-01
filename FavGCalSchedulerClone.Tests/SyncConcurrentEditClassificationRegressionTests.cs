@@ -101,7 +101,7 @@ public sealed class SyncConcurrentEditClassificationRegressionTests
         public Task ClearTokensAsync() => Task.CompletedTask;
     }
 
-    private sealed class EditDuringListClient(CalendarRepository repository, string localId, Event remoteEvent) : IGoogleCalendarClient
+    private sealed class EditDuringListClient(CalendarRepository repository, string localId, Event remoteEvent) : IConditionalGoogleCalendarClient
     {
         private int _listCount;
         private int _updateCount;
@@ -133,7 +133,16 @@ public sealed class SyncConcurrentEditClassificationRegressionTests
             return Task.FromResult(googleEvent);
         }
 
+        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken, string? ifMatchETag)
+        {
+            Interlocked.Increment(ref _updateCount);
+            return Task.FromResult(googleEvent);
+        }
+
         public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteEventConditionallyAsync(string calendarId, string eventId, string ifMatchETag, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default) =>
