@@ -1,9 +1,27 @@
-# Phase 0B 状況
+# Phase 0C〜0F 状況
 
-Phase 0Bの同期重点監査を実施。開始時のHEADは `a50c24bc19a2a86b27d05125bc9a18ca9ca3da73`、リモートmainは `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチは `renewal/develop`。指示書は `renewal/instructions` の `fd5df6aa7c821f0398de8f7d5db2222b1b2a1bc5` を読み取り専用で参照し、マージしていない。Phase 0A成果物を保全し、同期領域のコードは変更していない。
+対象: `renewal/develop`。監査開始HEAD `8005293ec0cde846551fb89da83c43996fed4f4e`、監査日2026-12-01。指示書 `renewal/instructions` SHA `03882dcd49d79e866bc6ef5f68adbfdb77246127`は読み取り専用で参照し、マージしていない。
 
-同期サービス/API/Repositoryの同期処理、ViewModelの同期と関連入口、診断/画面、既存モックテストを確認。410回復時の全件再取得とclean cache整理、CASによる同期中編集保護、失敗/競合時token据え置き等の既存対策を確認。一方、削除If-Match不足、新規登録の応答喪失、通常予定404再登録、全管理フィールドの予定単位競合、Instances APIのページ未取得、固定OAuthユーザーキー、診断PII、APIリトライとクライアント破棄契約の未確認を記録。本Phaseの同期所見は高4件・中5件（既存I-001～I-008の評価と新規I-016）。詳細 `SYNC_AUDIT.md`、問題台帳 `ISSUE_REGISTER.csv`。
+0C DB/データ保護、0D日時/繰返し/ToDo、0E UI/UX静的監査・wireframe、0F検索/性能監査の文書成果を作成した。既存アプリ/テスト/schema/依存/UIは変更していない。全コードを監査完了扱いにしていない。対象282ファイルの進捗は`AUDIT_COVERAGE.csv`: 現在282対象中190未調査、92部分調査、0監査完了。段階調査後の件数をPhase 0I向けに引き継ぐ。対象テストはコードと一部assertionを確認したが、既知のLinux/Windows Desktop制約があるため実行していない。
 
-既存テストは動作アサーションまで確認したが、このPhaseでは実行していない。既知のWindows Desktop依存制約を再試行せず、Google API実機・実データ試験も未実施。対象ファイルは `AUDIT_COVERAGE.csv` に実際の範囲を部分調査として記録。その他の監査は未完了。
+主な確認事項: event/tag atomic writer、WALとUTC ticks migration、SQLite backup snapshotと復元前検証/rollback、CSV部分取込、DBにremote-ID一意制約なし、DST overlap既定offset、RFC recurrence bounded expansionと広範囲負荷、固定1900–2100検索範囲、検索結果generation guardとcancel不足、展開後の全件メモリfilter。検索用Microsoft.Data.Sqlite synthetic probeではSQLite 3.53.4/FTS5を確認したが、アプリ性能は測定していない。詳細は各監査文書と`ISSUE_REGISTER.csv`。
 
-Phase 0Bの監査・文書更新を完了。コミット・Push確認後に本Phaseを完了扱いとする。GitHub Actions起動、PRマージ、次Phase作業は行わない。
+Phase判定: 0C〜0Fの**監査成果と設計提案は完了**。実機/UI/全テスト/性能/実データの検証と全対象ファイル監査は未完了。Phase 0G以降へは進まない。
+
+|Phase|状態|成果|
+|---|---|---|
+|0A|完了|main整合・Cloud再現性|
+|0B|完了|Google Calendar同期監査|
+|0C|調査成果完了|`DATA_AUDIT.md`|
+|0D|調査成果完了|`EVENT_TODO_AUDIT.md`|
+|0E|静的調査成果完了|`UI_UX_AUDIT.md`, `UI_DESIGN_PROPOSAL.md`|
+|0F|調査成果完了|`SEARCH_PERFORMANCE_AUDIT.md`|
+|0G|未着手|通知/常駐/起動終了|
+|0H|未着手|セキュリティ/依存関係|
+|0I|未着手|テスト品質/残存ファイル|
+|0J|未着手|結果統合/刷新方針|
+
+
+## Phase 0B履歴
+
+Phase 0Bの同期重点監査を実施。開始時のHEADは `a50c24bc19a2a86b27d05125bc9a18ca9ca3da73`、リモートmainは `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチは `renewal/develop`。指示書 `fd5df6aa7c821f0398de8f7d5db2222b1b2a1bc5`は読み取り専用で参照し、マージしていない。同期サービス/API/Repository、ViewModel、診断/画面、既存mock testsを調査した。410回復時の全件再取得とclean cache整理、CASによる同期中編集保護、失敗/競合時token据え置き等を確認。削除If-Match不足、新規登録の応答喪失、通常予定404再登録、予定単位競合、Instances APIの未ページング、固定OAuthユーザーkey、診断PII、retry/client disposal契約の未確認を記録。高4件・中5件。既存test assertionは確認したが未実行。詳細`SYNC_AUDIT.md`。

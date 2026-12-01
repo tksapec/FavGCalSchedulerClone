@@ -11,3 +11,16 @@ DI登録とRepositoryインターフェースは存在するが、MainViewModel�
 セキュリティ: OAuth tokenはWindows CurrentUser DPAPI保護を使用。同期のDEBUG出力に件名等を含む。CSVセルに式接頭辞を無害化する実装があるが、全入出力経路・外部アプリでの有効性は未確認。固定OAuth user IDの実害は未検証。
 
 UIはXAMLにショートカットとドラッグ＆ドロップがある。Windows実機表示・キーボード・スクリーンリーダー・DPI・複数モニター・ダークモードは未評価。READMEと繰り返し実装には正式サポート範囲の区別が明記されているため、実装の存在のみで不整合と断定しない。README全体と実装の照合、通知、終了、非同期、リソース、セキュリティ、テスト品質は未完了。
+
+
+## Phase 0C〜0Fの統合所見（2026-12-01）
+
+DBはSQLite/WAL、UTC ticks、イベント/タグのatomic writers、snapshot backup、restore preflightとrollbackを備える。DBのremote key一意性/foreign keyはなく、CSVは有効行だけを部分commitする。詳細 `DATA_AUDIT.md`。
+
+日時・ToDoではGoogle timezone IDとOffsetを保持し、DST gapを拒否、既存offsetがあればoverlapを保持する。新規overlapの明示選択、RFC全域互換と広範囲展開上限は未確認。詳細 `EVENT_TODO_AUDIT.md`。
+
+UIは既存WPFの月/週/日、ToDo一覧、shortcut、bulk edit、sync/backup導線を維持しながら段階刷新できる。Cloudでは実機表示/accessibility/DPIを検証していない。WPF維持案と画面wireframeは `UI_DESIGN_PROPOSAL.md`。
+
+検索はrecurrence展開後にメモリ上でsubstring filterし、Allは1900〜2100固定。generation guardはstale commitを防ぐが計算はcancelしない。providerベースFTS5 synthetic probeは検索仕様/アプリ性能を保証しない。詳細 `SEARCH_PERFORMANCE_AUDIT.md`。
+
+この追記で未調査ファイルを監査完了に変更しない。ファイル単位状態は `AUDIT_COVERAGE.csv`、候補管理は `ISSUE_REGISTER.csv`。
