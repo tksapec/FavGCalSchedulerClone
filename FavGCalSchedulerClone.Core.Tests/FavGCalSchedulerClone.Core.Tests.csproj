@@ -21,6 +21,11 @@
     <Compile Include="..\FavGCalSchedulerClone.Tests\NewScheduleTimeDefaultsTests.cs" Link="NewScheduleTimeDefaultsTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\DateRangeHelperTests.cs" Link="DateRangeHelperTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\EventDirtyFieldTrackerTests.cs" Link="EventDirtyFieldTrackerTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceExpansionServiceTests.cs" Link="RecurrenceExpansionServiceTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceResilienceTests.cs" Link="RecurrenceResilienceTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceSetRegressionTests.cs" Link="RecurrenceSetRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceRuleRegressionTests.cs" Link="RecurrenceRuleRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceExDateTimeZoneRegressionTests.cs" Link="RecurrenceExDateTimeZoneRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleReminderMetadataTests.cs" Link="GoogleReminderMetadataTests.cs" />
   </ItemGroup>
 

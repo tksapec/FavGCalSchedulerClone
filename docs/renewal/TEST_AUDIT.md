@@ -27,3 +27,8 @@ SDK `global.json`は10.0.404/latestFeature。App/Windows.Tests TFMsはnet10.0-wi
 ## Phase 1C Core抽出テスト
 
 既存sourceをCompile LinkでCore.Testsへ移し、コピーは作っていない。NewScheduleTimeDefaults、DateRangeHelper、EventDirtyFieldTracker、CalendarEventのreminder/recurrence normalization、Todo marker、Google Calendar timezone、CSV formula neutralizationを対象にしたLinux net10動作テストを実行した。Phase 1C時点で39件成功、失敗0、skip0。Core.Testsはproduction Core assemblyを参照する。Windows UIを含む既存suiteは未実行。
+
+
+## Phase 1D Linux recurrence/CSV実行
+
+`RecurrenceExpansionServiceTests`、`RecurrenceResilienceTests`、`RecurrenceSetRegressionTests`、`RecurrenceRuleRegressionTests`、`RecurrenceExDateTimeZoneRegressionTests`を元の既存test sourceからCompile Linkし、production Core assemblyを呼ぶ。旧Windows Tests suiteではなく、これらのtest casesをLinux net10 testhostで実行して68/68 passed。範囲はoccurrence expansion、series exceptions、RRULE/RDATE/EXRULE/EXDATE、DST/time zone、malformed rulesに限定され、RFC全域やWindows OS behaviorを保証しない。CSV sanitizerはformula prefixes（ASCII/fullwidth）とliteral-apostrophe restorationをCore.Testsで実測。CSV file import/export全体のintegration testではない。

@@ -41,3 +41,8 @@ DomainとApplicationの境界がDTO/mapper過多になる場合はCoreへまと�
 ## Phase 1C実装済みのCore境界
 
 既存source pathを維持したまま、CalendarEventとGoogleReminderMetadata/GoogleCalendarDefaults/TodoMetadata、CalendarWeekNumber、NewScheduleTimeDefaults、GoogleCalendarTimeZone、CsvCellSanitizer、DateRangeHelper、EventDirtyFieldTracker、TodoMarkerServiceをCore projectがCompile Linkする。App projectは同じファイルをCompile RemoveしてCoreをProjectReferenceするため、型の重複や名前空間/API変更はない。Todo markerの正規表現/parse/updateは`TodoMarkerService`に配置し、WPF ColorConverterと色表示を持つ`TagService`はApp側に残し、既存static APIから委譲する。CoreがApp assemblyを参照しない一方、現段階では型namespaceを`FavGCalSchedulerClone.App.*`のまま維持している。Ical recurrenceは1DでCore化予定。
+
+
+## Phase 1D recurrence slice
+
+`RecurrenceExpansionService`、`RecurrenceRuleHelper`、`RecurrenceSetExpander`を既存source pathからCore assemblyへCompile Linkした。CoreのNuGet依存として現行と同じIcal.Net 5.2.3を宣言し、同期/DB/UI層を参照しない。Core.Testsは既存のexpansion、rule set、rule regression、malformed recurrence testsをCompile Linkで実行し、1Cの39件から計68件へ増加、68件全てLinuxで成功した。これは既存テスト集合の動作確認であり、RFC全域や性能/負荷、Google APIとの統合保証ではない。

@@ -23,4 +23,4 @@ Cloud Linux上でCalendarWeekNumberのCore.Testsを実行できるnet9 Core/net1
 
 - 1B（完了）: SDK 10.0.404/global.json、全TFM net10、Core.Tests solution追加、Windows full test/Linux Core test workflow、script、publish output isolation/rollback。
 - 1C（完了）: CalendarEvent/reminder/defaults/TodoMetadata、日時・TZ・CSV sanitizer・dirty tracking・date range・Todo marker処理を既存sourceのCompile LinkでCoreへ移し、App側はCoreを参照。Linux Core.Tests 39件成功。
-- 1D（作業中）: recurrence expansionとRRULE/RDATE/EXDATE処理を同じCore assemblyへ抽出し、既存回帰testsをLinux実行する。CSV sanitizerもCore動作testを追加。
+- 1D（完了）: recurrence expansionとRRULE/RDATE/EXDATE処理を同じCore assemblyへ抽出し、既存回帰testをsource linkでLinux実行。CSV sanitizer動作testもCore.Testsへ追加。Core.Tests 68/68 passed。

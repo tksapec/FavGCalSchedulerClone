@@ -85,9 +85,9 @@ FavGCalSchedulerClone.App/Services/MessageBoxReminderNotifier.cs,未調査,,Phas
 FavGCalSchedulerClone.App/Services/MonthLaneCapacityCalculator.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/NewScheduleTimeDefaults.cs,監査完了,half-hour round-up、秒/ミリ秒、日跨ぎ、1時間 durationを実装/testで確認,DST連携は呼び出し元監査
 FavGCalSchedulerClone.App/Services/ProtectedFileDataStore.cs,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/RecurrenceExpansionService.cs,部分調査,0D/0F recurrence exceptions/range expansion,全RFC/Google rules、stress未検証
-FavGCalSchedulerClone.App/Services/RecurrenceRuleHelper.cs,部分調査,0D rule parse/edit,全unsupported rule preservation未検証
-FavGCalSchedulerClone.App/Services/RecurrenceSetExpander.cs,部分調査,0D rule set expansion,RFC全域/負荷/中断未検証
+FavGCalSchedulerClone.App/Services/RecurrenceExpansionService.cs,部分調査,CoreへCompile Linkし、existing expansion/resilience/rule regression tests 29件の一部で実動作確認,全RFC/Google rules、stress/cancellation検証と完全な静的監査は未完了
+FavGCalSchedulerClone.App/Services/RecurrenceRuleHelper.cs,部分調査,RRULE parse/split、EXDATE処理、Ical.Net依存closureをCoreへ移動。既存回帰testのCore実行,全rule part/unsupported behavior/全メソッド静的監査未完了
+FavGCalSchedulerClone.App/Services/RecurrenceSetExpander.cs,部分調査,RRULE/RDATE/EXRULE/EXDATE set expansionをCoreへ移動し既存runtime tests対象,RFC全域/timezone combinations/負荷/キャンセル未検証
 FavGCalSchedulerClone.App/Services/ReminderNotificationService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/SoundReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/TagService.cs,部分調査,WPF color handlingとTodo pure logic分離箇所、既存static API delegationを確認,全tag/color/display behavior testは未完了
@@ -213,13 +213,13 @@ FavGCalSchedulerClone.Tests/ProtectedFileDataStoreSourceTests.cs,未調査,,Phas
 FavGCalSchedulerClone.Tests/PublishReleaseScriptTests.cs,監査完了,publish source assertionsを読み、backup/rollback順とartifacts path assertionへ更新,PowerShell構文/動作未実行
 FavGCalSchedulerClone.Tests/QuickSearchConcurrencyRegressionTests.cs,部分調査,0F stale result behavior assertions,DB cancellation/実行未確認
 FavGCalSchedulerClone.Tests/ReadmeTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/RecurrenceExDateTimeZoneRegressionTests.cs,部分調査,0D EXDATE timezone assertions,all provider forms/実行未確認
+FavGCalSchedulerClone.Tests/RecurrenceExDateTimeZoneRegressionTests.cs,部分調査,DSTを跨ぐfloating EXDATEのLinux動作testをCore.Testsで実行,全provider time form未網羅
 FavGCalSchedulerClone.Tests/RecurrenceExceptionRecoveryRegressionTests.cs,部分調査,0D exception recovery assertions,all orphan/remote states/実行未確認
-FavGCalSchedulerClone.Tests/RecurrenceExpansionServiceTests.cs,部分調査,0D recurrence expansion assertions,RFC full coverage/実行未確認
-FavGCalSchedulerClone.Tests/RecurrenceResilienceTests.cs,部分調査,0D malformed recurrence behavior,all malformed rules/実行未確認
-FavGCalSchedulerClone.Tests/RecurrenceRuleRegressionTests.cs,部分調査,0D recurrence editing assertions,all rule parts/実行未確認
+FavGCalSchedulerClone.Tests/RecurrenceExpansionServiceTests.cs,部分調査,既存expansion testsをsource linkでCore.Testsへ移しLinux実行。例外置換/削除/件数/overlapを含む,全assertionとRFC境界を監査中
+FavGCalSchedulerClone.Tests/RecurrenceResilienceTests.cs,部分調査,malformed rule隔離、null recurrence item、reminder list cloneのtestをLinux実行,malformed input全型未網羅
+FavGCalSchedulerClone.Tests/RecurrenceRuleRegressionTests.cs,部分調査,BYMONTHDAY負数/無効日/ordinal BYDAY既存testをLinux実行,全rule part未網羅
 FavGCalSchedulerClone.Tests/RecurrenceScopeTimeZoneRegressionTests.cs,部分調査,0D scope timezone assertions,all DST boundaries/実行未確認
-FavGCalSchedulerClone.Tests/RecurrenceSetRegressionTests.cs,部分調査,0D RRULE/RDATE/EXDATE assertions,all recurrence sets/実行未確認
+FavGCalSchedulerClone.Tests/RecurrenceSetRegressionTests.cs,部分調査,RRULE/RDATE/EXRULE/EXDATE union、dedupe、timezoneの既存testをLinux実行,全set combinations未網羅
 FavGCalSchedulerClone.Tests/RecurrenceSplitCleanupTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/RecurrenceSplitRegressionTests.cs,部分調査,0D split recurrence assertions,all scopes/実行未確認
 FavGCalSchedulerClone.Tests/ReliabilityHardeningBehaviorTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施

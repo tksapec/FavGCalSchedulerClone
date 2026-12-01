@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -22,6 +22,9 @@
     <Compile Remove="Services\GoogleCalendarTimeZone.cs" />
     <Compile Remove="Services\NewScheduleTimeDefaults.cs" />
     <Compile Remove="Services\TodoMarkerService.cs" />
+    <Compile Remove="Services\RecurrenceExpansionService.cs" />
+    <Compile Remove="Services\RecurrenceRuleHelper.cs" />
+    <Compile Remove="Services\RecurrenceSetExpander.cs" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
   </ItemGroup>
 

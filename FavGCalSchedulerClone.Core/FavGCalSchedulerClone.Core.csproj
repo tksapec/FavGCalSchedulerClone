@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Ical.Net" Version="5.2.3" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarWeekNumber.cs" Link="Models\CalendarWeekNumber.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarEvent.cs" Link="Models\CalendarEvent.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarDefaults.cs" Link="Models\GoogleCalendarDefaults.cs" />
@@ -18,6 +19,9 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Services\GoogleCalendarTimeZone.cs" Link="Services\GoogleCalendarTimeZone.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\NewScheduleTimeDefaults.cs" Link="Services\NewScheduleTimeDefaults.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\TodoMarkerService.cs" Link="Services\TodoMarkerService.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceExpansionService.cs" Link="Services\RecurrenceExpansionService.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceRuleHelper.cs" Link="Services\RecurrenceRuleHelper.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\RecurrenceSetExpander.cs" Link="Services\RecurrenceSetExpander.cs" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />

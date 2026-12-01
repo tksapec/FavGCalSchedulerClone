@@ -17,9 +17,9 @@ Phase 0Iの監査台帳は基準tree 282ファイル中28監査完了、89部分
 |0J|暫定案。実コード監査の進捗に合わせて更新|
 |1B|完了: .NET 10 TFM/SDK/CI/publish調整。PowerShell本体未実行|
 |1C|完了: CalendarEventとpure helper依存closure抽出|
-|1D|作業中: recurrence/CSVのCore動作テスト拡張|
+|1D|完了: recurrenceとCSV sanitizerのCore動作テスト拡張|
 
-Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux core tests 3/3、Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1Cは完了。Core.TestsはPhase 1C時点39件、Phase 1Dの追加後に68件となり全件成功。1Dの実施結果を別途記録する。
+Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。
 
 詳細は `LIFECYCLE_REMINDER_AUDIT.md`, `SECURITY_DEPENDENCY_AUDIT.md`, `TEST_CLASSIFICATION.csv`, `TEST_AUDIT.md`, `RENEWAL_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`。今回の限定Phase 1Aを超えるコード変更には別途指示を要する。
 
