@@ -55,6 +55,7 @@ public sealed class SyncConcurrentEditClassificationRegressionTests
                 OAuthClientJsonPath = oauthPath,
                 ActiveCalendarId = "work",
                 VisibleCalendarIds = ["work"],
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow),
                 SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty
             };
 
@@ -109,7 +110,7 @@ public sealed class SyncConcurrentEditClassificationRegressionTests
         public int UpdateCount => Volatile.Read(ref _updateCount);
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([]);
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true)]);
 
         public async Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default)
         {

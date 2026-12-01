@@ -20,6 +20,10 @@ public sealed partial class MainViewModel
     private async Task<SyncPreview> CreateSyncPreviewCoreAsync()
     {
         await SaveOAuthPathAsync();
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+        {
+            throw new OperationCanceledException("Googleアカウントの確認がキャンセルされました。");
+        }
         await EnsureGoogleIdentityIntegrityAsync();
         return await _syncService.PreviewAsync(CreateSettingsSnapshot());
     }
@@ -34,6 +38,82 @@ public sealed partial class MainViewModel
         _confirmManualSyncPreviewAsync = confirmManualSyncPreviewAsync;
     }
 
+    public void SetGoogleCalendarBindingConfirmation(Func<GoogleCalendarInfo, Task<bool>>? confirmGoogleCalendarBindingAsync)
+    {
+        _confirmGoogleCalendarBindingAsync = confirmGoogleCalendarBindingAsync;
+    }
+
+    public Task<bool> ConfirmGoogleCalendarBindingAsync() =>
+        RunExclusiveSyncDataOperationAsync(() => EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true));
+
+    private async Task<bool> EnsureGoogleCalendarBindingAsync(bool allowUserConfirmation)
+    {
+        var settings = CreateSettingsSnapshot();
+        if (string.IsNullOrWhiteSpace(settings.OAuthClientJsonPath) || !File.Exists(settings.OAuthClientJsonPath))
+        {
+            throw new InvalidOperationException("Googleアカウントを確認するにはOAuth client JSONを設定してください。");
+        }
+
+        var candidate = await _syncService.GetPrimaryCalendarCandidateAsync(settings.OAuthClientJsonPath);
+        var existing = settings.GoogleCalendarSyncBinding;
+        if (existing is not null)
+        {
+            if (!string.Equals(existing.PrimaryCalendarId, candidate.Id, StringComparison.Ordinal))
+            {
+                Status = "確認済みのGoogleアカウントと異なります。このデータベースからの同期を停止しました。別アカウントへの移行は専用のデータ移行手順が必要です。";
+                throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Mismatch, candidate);
+            }
+
+            if (!existing.RequiresConfirmation)
+            {
+                return true;
+            }
+        }
+
+        if (!allowUserConfirmation || _confirmGoogleCalendarBindingAsync is null)
+        {
+            Status = "このデータベースとGoogleアカウントの対応確認が必要です。手動同期を実行して確認してください。";
+            return false;
+        }
+
+        if (!await _confirmGoogleCalendarBindingAsync(candidate))
+        {
+            Status = "Googleアカウントの確認をキャンセルしました。ローカルデータは変更していません。";
+            return false;
+        }
+
+        SettingsPersistenceRequest snapshot;
+        AppSettings previous;
+        lock (_settingsStateLock)
+        {
+            previous = CreateSettingsPersistenceSnapshotUnsafe();
+            _settings.GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(
+                existing?.BindingId is { } oldId && Guid.TryParseExact(oldId, "N", out _) ? oldId : Guid.NewGuid().ToString("N"),
+                candidate.Id,
+                DateTimeOffset.UtcNow,
+                RequiresConfirmation: false);
+            snapshot = CreateSettingsPersistenceRequestUnsafe();
+        }
+
+        try
+        {
+            await PersistSettingsAsync(snapshot);
+            Status = "Googleアカウントをこのデータベースに紐付けました。既存の未同期予定は別途確認が必要です。";
+            return true;
+        }
+        catch
+        {
+            lock (_settingsStateLock)
+            {
+                if (_settingsRevision == snapshot.Revision)
+                {
+                    _settings = previous;
+                }
+            }
+            throw;
+        }
+    }
+
     public async Task<SyncResult?> SynchronizeManuallyWithPreviewAsync()
     {
         if (Interlocked.Exchange(ref _manualSyncFlowInProgress, 1) != 0)
@@ -44,6 +124,11 @@ public sealed partial class MainViewModel
 
         try
         {
+            if (!await RunExclusiveSyncDataOperationAsync(() => EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true)))
+            {
+                return null;
+            }
+
             var settings = CreateSettingsSnapshot();
             if (settings.ShowSyncPreviewBeforeManualSync && _confirmManualSyncPreviewAsync is not null)
             {
@@ -68,6 +153,10 @@ public sealed partial class MainViewModel
 
     private async Task<SyncResult> SynchronizeDirtyOnlyCoreAsync()
     {
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+        {
+            return SyncResult.Empty("Googleアカウントの確認がキャンセルされました。");
+        }
         var dirtyIds = (await _repository.LoadDirtyEventsAsync())
             .Select(item => item.Id)
             .ToArray();
@@ -99,6 +188,7 @@ public sealed partial class MainViewModel
     private async Task<int> RefreshGoogleReminderMetadataCoreAsync()
     {
         await SaveOAuthPathAsync();
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true)) return 0;
         var now = DateTimeOffset.Now;
         var updated = await _syncService.RefreshReminderMetadataAsync(
             CreateSettingsSnapshot(),
@@ -116,6 +206,10 @@ public sealed partial class MainViewModel
     private async Task<SyncResult> ResyncDirtyItemsCoreAsync(IReadOnlyCollection<string> localIds)
     {
         await SaveOAuthPathAsync();
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+        {
+            return SyncResult.Empty("Googleアカウントの確認がキャンセルされました。");
+        }
         var targetIds = localIds.ToHashSet(StringComparer.Ordinal);
         await EnsureGoogleIdentityIntegrityAsync(targetIds);
         var result = await _syncService.SyncDirtyEventsAsync(CreateSettingsSnapshot(), targetIds);
@@ -164,6 +258,10 @@ public sealed partial class MainViewModel
     {
         await CreateDiagnosticsBulkBackupAsync();
         await SaveOAuthPathAsync();
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+        {
+            return SyncResult.Empty("Googleアカウントの確認がキャンセルされました。");
+        }
         var result = await _syncService.DiscardLocalChangesAsync(CreateSettingsSnapshot(), localIds.ToHashSet(StringComparer.Ordinal));
         await RefreshCalendarAsync();
         Status = result.Message;
@@ -281,8 +379,7 @@ public sealed partial class MainViewModel
             }
 
             await SaveOAuthPathAsync();
-            var syncSettings = CreateSettingsSnapshot();
-            if (!CanSynchronize(syncSettings))
+            if (!CanSynchronize(CreateSettingsSnapshot()))
             {
                 if (reportErrors)
                 {
@@ -292,6 +389,15 @@ public sealed partial class MainViewModel
                 return null;
             }
 
+            if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: invocationKind == SyncInvocationKind.Manual))
+            {
+                return null;
+            }
+
+            // Binding confirmation persists settings, so take the sync snapshot only
+            // after the confirmation has completed. Otherwise this first sync would
+            // still carry the pre-confirmation (unbound) settings instance.
+            var syncSettings = CreateSettingsSnapshot();
             await EnsureGoogleIdentityIntegrityAsync();
             Status = "Googleカレンダーと同期中...";
             IsSynchronizing = true;

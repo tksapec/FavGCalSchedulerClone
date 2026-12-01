@@ -8,6 +8,7 @@ public sealed class AppSettings
     private bool _returnToTodayWhenDeactivatedWasSet;
 
     public string? OAuthClientJsonPath { get; set; }
+    public GoogleCalendarSyncBinding? GoogleCalendarSyncBinding { get; set; }
     public string ActiveCalendarId { get; set; } = GoogleCalendarDefaults.PrimaryCalendarId;
     public List<string> VisibleCalendarIds { get; set; } = [];
     public DateTime DisplayMonth { get; set; } = new(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -75,6 +76,36 @@ public sealed class AppSettings
     public bool EnableSyncDiagnostics { get; set; }
     public SyncConflictPolicy SyncConflictPolicy { get; set; } = SyncConflictPolicy.SkipLocalDirty;
     public List<EventColorSetting> EventColorSettings { get; set; } = [];
+}
+
+public sealed record GoogleCalendarSyncBinding(
+    string BindingId,
+    string PrimaryCalendarId,
+    DateTimeOffset ConfirmedAtUtc,
+    bool RequiresConfirmation = false);
+
+public enum GoogleCalendarBindingIssue
+{
+    ConfirmationRequired,
+    ReconfirmationRequired,
+    Mismatch,
+    Unverifiable
+}
+
+public sealed class GoogleCalendarBindingException(
+    GoogleCalendarBindingIssue issue,
+    GoogleCalendarInfo? candidate = null,
+    Exception? innerException = null)
+    : InvalidOperationException(issue switch
+    {
+        GoogleCalendarBindingIssue.ConfirmationRequired => "このデータベースとGoogleアカウントの対応が未確認です。同期前に画面で確認してください。",
+        GoogleCalendarBindingIssue.ReconfirmationRequired => "OAuth設定またはバックアップが変更されたため、同じGoogleアカウントであることの再確認が必要です。",
+        GoogleCalendarBindingIssue.Mismatch => "確認済みのGoogleアカウントと現在のアカウントが異なります。このデータベースからの同期を停止しました。",
+        _ => "Googleの実primary calendar IDを確認できないため同期を停止しました。"
+    }, innerException)
+{
+    public GoogleCalendarBindingIssue Issue { get; } = issue;
+    public GoogleCalendarInfo? Candidate { get; } = candidate;
 }
 
 public sealed class EventColorSetting

@@ -129,6 +129,7 @@ public sealed class RecurrenceExceptionRecoveryRegressionTests
             {
                 OAuthClientJsonPath = oauthPath,
                 ActiveCalendarId = GoogleCalendarDefaults.PrimaryCalendarId,
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow),
                 SyncConflictPolicy = SyncConflictPolicy.PreferLocal
             };
             return new SyncFixture(databasePath, oauthPath, repository, client, service, settings);
@@ -169,7 +170,7 @@ public sealed class RecurrenceExceptionRecoveryRegressionTests
         public int InsertCount { get; private set; }
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([]);
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true)]);
 
         public Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult(new GoogleEventPage([], null, "next-sync-token"));

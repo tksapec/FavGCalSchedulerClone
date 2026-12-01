@@ -53,6 +53,23 @@ public sealed class GoogleCalendarClientAdapterTests
     }
 
     [Fact]
+    public async Task GetPrimaryCalendarAsync_ResolvesAliasToVerifiedConcreteId()
+    {
+        var handler = new PrimaryCalendarHandler();
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+        var adapter = new GoogleCalendarClientAdapter(service);
+
+        var primary = await adapter.GetPrimaryCalendarAsync();
+
+        Assert.Equal("owner@example.test", primary.Id);
+        Assert.True(primary.IsPrimary);
+        Assert.Contains("/calendarList/primary", handler.Uri!.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ListInstancesAsync_FollowsAllPagesAndKeepsRequestFilters()
     {
         var handler = new InstancesPagingHandler();
@@ -128,7 +145,8 @@ public sealed class GoogleCalendarClientAdapterTests
             {
                 OAuthClientJsonPath = oauthPath,
                 ActiveCalendarId = "calendar-id",
-                VisibleCalendarIds = ["calendar-id"]
+                VisibleCalendarIds = ["calendar-id"],
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
             };
             var engine = new GoogleCalendarSyncEngine(repository, new HttpGoogleCalendarApi(service));
 
@@ -187,6 +205,20 @@ public sealed class GoogleCalendarClientAdapterTests
         }
     }
 
+    private sealed class PrimaryCalendarHandler : HttpMessageHandler
+    {
+        public Uri? Uri { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Uri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"id\":\"owner@example.test\",\"primary\":true,\"summary\":\"Synthetic primary\"}", Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
     private sealed class InstancesPagingHandler : HttpMessageHandler
     {
         public List<Uri> Requests { get; } = [];
@@ -238,6 +270,11 @@ public sealed class GoogleCalendarClientAdapterTests
         {
             var uri = request.RequestUri!;
             Requests.Add(uri);
+            if (uri.AbsolutePath.EndsWith("/calendarList/primary", StringComparison.Ordinal))
+            {
+                return Json("{\"id\":\"owner@example.test\",\"primary\":true,\"summary\":\"Synthetic primary\"}");
+            }
+
             RequestMethods.Add((request.Method, uri));
             if (uri.AbsolutePath.EndsWith("/calendarList", StringComparison.Ordinal))
             {

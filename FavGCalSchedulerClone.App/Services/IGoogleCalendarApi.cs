@@ -13,6 +13,13 @@ public interface IGoogleCalendarApi
 public interface IGoogleCalendarClient
 {
     Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default);
+    async Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
+    {
+        var primaryCalendars = (await ListCalendarsAsync(cancellationToken)).Where(item => item.IsPrimary).ToArray();
+        return primaryCalendars.Length == 1
+            ? primaryCalendars[0]
+            : throw new InvalidOperationException("A unique primary Google calendar identity was not available.");
+    }
     Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default);
     Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken = default);
     Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default);

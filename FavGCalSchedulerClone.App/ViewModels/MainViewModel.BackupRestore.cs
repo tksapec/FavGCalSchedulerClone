@@ -213,6 +213,11 @@ public sealed partial class MainViewModel
     {
         await _repository.InitializeAsync();
         var loadedSettings = AppSettingsNormalizer.Normalize(await LoadSettingsSafelyAsync());
+        if (loadedSettings.GoogleCalendarSyncBinding is { } restoredBinding)
+        {
+            loadedSettings.GoogleCalendarSyncBinding = restoredBinding with { RequiresConfirmation = true };
+            await _repository.SaveSettingsAsync(loadedSettings);
+        }
         lock (_settingsStateLock)
         {
             _settings = loadedSettings;

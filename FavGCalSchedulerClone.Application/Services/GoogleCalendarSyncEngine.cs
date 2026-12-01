@@ -36,6 +36,12 @@ public class GoogleCalendarSyncEngine
         return await client.ListCalendarsAsync(cancellationToken);
     }
 
+    public async Task<GoogleCalendarInfo> GetPrimaryCalendarCandidateAsync(string clientJsonPath, CancellationToken cancellationToken = default)
+    {
+        var client = await _googleCalendarApi.CreateClientAsync(clientJsonPath, cancellationToken);
+        return await GetVerifiablePrimaryCalendarAsync(client, cancellationToken);
+    }
+
     private static async Task<IReadOnlyDictionary<string, IReadOnlyList<GoogleReminderOverride>>> LoadCalendarReminderDefaultsAsync(
         IGoogleCalendarClient client,
         CancellationToken cancellationToken)
@@ -127,7 +133,7 @@ public class GoogleCalendarSyncEngine
         var startedAt = DateTimeOffset.Now;
         EnsureOAuthSettings(settings);
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         var pushed = 0;
         var pulled = 0;
@@ -143,6 +149,14 @@ public class GoogleCalendarSyncEngine
             var syncToken = await _repository.GetSyncTokenAsync(calendarId);
             var dirtyEvents = (await _repository.LoadDirtyEventsAsync())
                 .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal)).ToArray();
+            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(dirtyEvents);
+            if (unresolvedCreates.Length > 0)
+            {
+                failures.AddRange(CreateAmbiguousCreateDiagnostics(calendarId, unresolvedCreates));
+                failed += unresolvedCreates.Length;
+                continue;
+            }
+
             var resolved = await ResolveSyncPlanAsync(client, calendarId, dirtyEvents, syncToken,
                 settings.SyncConflictPolicy, isPreview: false, failures, cancellationToken);
             if (!resolved.Delta.Success)
@@ -241,7 +255,7 @@ public class GoogleCalendarSyncEngine
             return SyncResult.Empty("再同期対象がありません。");
         }
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         var failures = new List<SyncFailureDiagnostic>();
         var pushed = 0;
@@ -260,6 +274,18 @@ public class GoogleCalendarSyncEngine
 
         foreach (var calendarId in targetCalendars)
         {
+            var calendarDirty = dirtyEvents
+                .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal))
+                .ToArray();
+            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(calendarDirty);
+            if (unresolvedCreates.Length > 0)
+            {
+                var selectedAmbiguous = unresolvedCreates.Where(item => localIds.Contains(item.Id)).ToArray();
+                failures.AddRange(CreateAmbiguousCreateDiagnostics(calendarId, selectedAmbiguous));
+                failed += unresolvedCreates.Length;
+                continue;
+            }
+
             var selectedDirty = dirtyEvents
                 .Where(item => item.CalendarId == calendarId && localIds.Contains(item.Id))
                 .ToArray();
@@ -308,7 +334,7 @@ public class GoogleCalendarSyncEngine
         var startedAt = DateTimeOffset.Now;
         EnsureOAuthSettings(settings);
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         var restored = 0;
         var deleted = 0;
@@ -407,7 +433,7 @@ public class GoogleCalendarSyncEngine
     {
         EnsureOAuthSettings(settings);
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         var targets = calendarIds?
             .Where(id => !string.IsNullOrWhiteSpace(id))
@@ -423,6 +449,14 @@ public class GoogleCalendarSyncEngine
         foreach (var calendarId in targets)
         {
             var failures = new List<SyncFailureDiagnostic>();
+            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(await _repository.LoadDirtyEventsAsync(), calendarId);
+            if (unresolvedCreates.Length > 0)
+            {
+                failures.AddRange(CreateAmbiguousCreateDiagnostics(calendarId, unresolvedCreates));
+                allFailures.AddRange(failures);
+                continue;
+            }
+
             var pull = await PullRemoteEventsAsync(client, calendarId, settings.SyncConflictPolicy, failures, reminderDefaults, settings.AdoptGoogleEmailRemindersAsLocalNotifications, cancellationToken);
             pulled += pull.Pulled;
             allFailures.AddRange(failures);
@@ -450,7 +484,7 @@ public class GoogleCalendarSyncEngine
     {
         EnsureOAuthSettings(settings);
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         return await RefreshRemoteEventsAndReminderMetadataCoreAsync(
             client,
@@ -472,9 +506,17 @@ public class GoogleCalendarSyncEngine
         var updated = 0;
         var upserted = 0;
         var skipped = 0;
+        var dirtyEvents = await _repository.LoadDirtyEventsAsync();
 
         foreach (var calendarId in await ResolveTargetCalendarIdsAsync(settings))
         {
+            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(dirtyEvents, calendarId);
+            if (unresolvedCreates.Length > 0)
+            {
+                skipped += unresolvedCreates.Length;
+                continue;
+            }
+
             string? pageToken = null;
             do
             {
@@ -540,7 +582,7 @@ public class GoogleCalendarSyncEngine
     {
         EnsureOAuthSettings(settings);
 
-        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var reminderDefaults = await LoadCalendarReminderDefaultsAsync(client, cancellationToken);
         var pushItems = new List<SyncPreviewItem>();
         var pullItems = new List<SyncPreviewItem>();
@@ -556,6 +598,20 @@ public class GoogleCalendarSyncEngine
             var calendarDirty = dirtyEvents.Where(e => e.CalendarId == calendarId).OrderBy(e => e.UpdatedAt).ToArray();
             var syncToken = await _repository.GetSyncTokenAsync(calendarId);
             calendars.Add(new SyncCalendarDiagnostic(calendarId, !string.IsNullOrWhiteSpace(syncToken), calendarDirty.Length));
+
+            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(calendarDirty);
+            if (unresolvedCreates.Length > 0)
+            {
+                errorItems.Add(new SyncPreviewItem(
+                    calendarId,
+                    null,
+                    null,
+                    "新規登録の確認待ち",
+                    null,
+                    "held",
+                    $"Google Event IDのない未同期予定が {unresolvedCreates.Length} 件あります。新規か、以前にGoogleへ登録済みか判定できないため、このカレンダーの取得・送信・同期token更新を保留しました。予定内容を保持したまま、同期センターで登録状況を確認してください。"));
+                continue;
+            }
 
             RemoteDelta remoteDelta;
             IReadOnlyList<SyncPlanItem> previewPlan;
@@ -744,12 +800,12 @@ public class GoogleCalendarSyncEngine
     }
 
     public async Task<IReadOnlySet<string>> FindExistingEventIdsAsync(
-        string clientJsonPath,
+        AppSettings settings,
         string calendarId,
         IEnumerable<string> eventIds,
         CancellationToken cancellationToken = default)
     {
-        var client = await _googleCalendarApi.CreateClientAsync(clientJsonPath, cancellationToken);
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
         var existing = new HashSet<string>(StringComparer.Ordinal);
         foreach (var eventId in eventIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal))
         {
@@ -786,6 +842,64 @@ public class GoogleCalendarSyncEngine
         {
             throw new InvalidOperationException("OAuth client JSONを設定してください。");
         }
+    }
+
+    private async Task<IGoogleCalendarClient> CreateBoundClientAsync(AppSettings settings, CancellationToken cancellationToken)
+    {
+        EnsureOAuthSettings(settings);
+        var client = await _googleCalendarApi.CreateClientAsync(settings.OAuthClientJsonPath!, cancellationToken);
+        var primary = await GetVerifiablePrimaryCalendarAsync(client, cancellationToken);
+        var binding = settings.GoogleCalendarSyncBinding;
+        if (binding is null)
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.ConfirmationRequired, primary);
+        }
+
+        if (!Guid.TryParseExact(binding.BindingId, "N", out _)
+            || string.IsNullOrWhiteSpace(binding.PrimaryCalendarId))
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Unverifiable, primary);
+        }
+
+        if (!string.Equals(binding.PrimaryCalendarId, primary.Id, StringComparison.Ordinal))
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Mismatch, primary);
+        }
+
+        if (binding.RequiresConfirmation)
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.ReconfirmationRequired, primary);
+        }
+
+        return client;
+    }
+
+    private static async Task<GoogleCalendarInfo> GetVerifiablePrimaryCalendarAsync(
+        IGoogleCalendarClient client,
+        CancellationToken cancellationToken)
+    {
+        GoogleCalendarInfo primary;
+        try
+        {
+            primary = await client.GetPrimaryCalendarAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Unverifiable, innerException: exception);
+        }
+
+        if (!primary.IsPrimary
+            || string.IsNullOrWhiteSpace(primary.Id)
+            || string.Equals(primary.Id, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Unverifiable, primary);
+        }
+
+        return primary;
     }
 
     private async Task<IReadOnlyList<string>> ResolveTargetCalendarIdsAsync(AppSettings settings)
@@ -1837,6 +1951,39 @@ public class GoogleCalendarSyncEngine
             googleException?.HttpStatusCode.ToString(),
             googleException?.Error?.Message,
             exception?.Message);
+    }
+
+    private static CalendarEvent[] GetUnlinkedDirtyNormalEvents(
+        IEnumerable<CalendarEvent> events,
+        string? calendarId = null) => events
+        .Where(item => string.IsNullOrWhiteSpace(calendarId)
+            || string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal))
+        .Where(item => item.IsDirty
+            && !item.IsDeleted
+            && !item.IsRecurrenceException
+            && string.IsNullOrWhiteSpace(item.GoogleEventId))
+        .ToArray();
+
+    private static IEnumerable<SyncFailureDiagnostic> CreateAmbiguousCreateDiagnostics(
+        string calendarId,
+        IReadOnlyList<CalendarEvent> events)
+    {
+        const string reason = "Google Event IDのない未同期予定は、新規予定か登録成功後に応答を失った既存予定か判別できません。予定とsync tokenを保持し、このカレンダーの同期を停止しました。Google側で登録状態を確認してから解決してください。";
+        return events.Select(item => new SyncFailureDiagnostic(
+            DateTimeOffset.UtcNow,
+            "(予定内容は診断に記録しません)",
+            item.Start,
+            calendarId,
+            item.Id,
+            null,
+            "新規登録確認",
+            item.IsTodoLike ? "ToDo" : "予定",
+            reason,
+            null,
+            null,
+            null,
+            Direction: "Push",
+            FailureCategory: "AmbiguousCreate"));
     }
 
     private static SyncFailureDiagnostic CreatePullFailureDiagnostic(

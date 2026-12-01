@@ -42,7 +42,8 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             {
                 OAuthClientJsonPath = oauthPath,
                 ActiveCalendarId = "primary",
-                VisibleCalendarIds = ["primary"]
+                VisibleCalendarIds = ["primary"],
+                GoogleCalendarSyncBinding = CreateBinding()
             };
 
             var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
@@ -109,6 +110,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             OAuthClientJsonPath = oauthPath,
             ActiveCalendarId = "primary",
             VisibleCalendarIds = ["primary"],
+            GoogleCalendarSyncBinding = CreateBinding(),
             SyncConflictPolicy = SyncConflictPolicy.PreferLocal
         };
 
@@ -200,6 +202,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             OAuthClientJsonPath = oauthPath,
             ActiveCalendarId = "primary",
             VisibleCalendarIds = ["primary"],
+            GoogleCalendarSyncBinding = CreateBinding(),
             SyncConflictPolicy = SyncConflictPolicy.PreferLocal
         };
 
@@ -340,6 +343,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             OAuthClientJsonPath = oauthPath,
             ActiveCalendarId = "primary",
             VisibleCalendarIds = ["primary"],
+            GoogleCalendarSyncBinding = CreateBinding(),
             SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty
         };
 
@@ -384,6 +388,9 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
         return repository;
     }
 
+    private static GoogleCalendarSyncBinding CreateBinding() =>
+        new(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow);
+
     private sealed class PausingGoogleCalendarApi : IGoogleCalendarApi, IConditionalGoogleCalendarClient
     {
         private readonly Event _remoteEvent;
@@ -414,7 +421,10 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
         public Task ClearTokensAsync() => Task.CompletedTask;
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("primary", "Primary")]);
+            => Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("owner@example.test", "Primary", IsPrimary: true)]);
+
+        public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new GoogleCalendarInfo("owner@example.test", "Primary", IsPrimary: true));
 
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();

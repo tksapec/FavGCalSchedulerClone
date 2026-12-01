@@ -60,6 +60,7 @@ public sealed class AutomaticSyncRerunRegressionTests
             var viewModel = new MainViewModel(repository, syncService);
             var settings = viewModel.CreateSettingsSnapshot();
             settings.OAuthClientJsonPath = oauthPath;
+            settings.GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow);
             settings.AutomaticSyncIntervalMinutes = 30;
             settings.LastAutomaticSyncAt = null;
             await viewModel.SaveApplicationSettingsAsync(settings);
@@ -106,7 +107,7 @@ public sealed class AutomaticSyncRerunRegressionTests
         public TaskCompletionSource<bool> ReleaseFirstList { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([]);
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true)]);
 
         public async Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default)
         {

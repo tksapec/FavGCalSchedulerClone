@@ -47,6 +47,11 @@ public sealed partial class MainViewModel
             // The settings dialog retains its own mutable instance. Clone it before
             // normalization so later dialog edits cannot mutate the ViewModel state.
             _settings = AppSettingsNormalizer.Normalize(DeepCloneSettings(settings));
+            if (!string.Equals(previousSettings.OAuthClientJsonPath, _settings.OAuthClientJsonPath, StringComparison.Ordinal)
+                && _settings.GoogleCalendarSyncBinding is { } binding)
+            {
+                _settings.GoogleCalendarSyncBinding = binding with { RequiresConfirmation = true };
+            }
             _settings.DisplayMonth = displayMonth;
             _settings.LastAutomaticSyncAt = lastAutomaticSyncAt;
             snapshot = CreateSettingsPersistenceRequestUnsafe();
@@ -119,13 +124,19 @@ public sealed partial class MainViewModel
         var normalizedPath = string.IsNullOrWhiteSpace(path) ? null : path.Trim();
         var previousPublicPath = OAuthClientJsonPath;
         string? previousStoredPath;
+        GoogleCalendarSyncBinding? previousStoredBinding;
         SettingsPersistenceRequest? snapshot = null;
         lock (_settingsStateLock)
         {
             previousStoredPath = _settings.OAuthClientJsonPath;
+            previousStoredBinding = _settings.GoogleCalendarSyncBinding;
             if (!string.Equals(previousStoredPath, normalizedPath, StringComparison.Ordinal))
             {
                 _settings.OAuthClientJsonPath = normalizedPath;
+                if (_settings.GoogleCalendarSyncBinding is { } binding)
+                {
+                    _settings.GoogleCalendarSyncBinding = binding with { RequiresConfirmation = true };
+                }
                 snapshot = CreateSettingsPersistenceRequestUnsafe();
             }
         }
@@ -148,6 +159,7 @@ public sealed partial class MainViewModel
                 if (_settingsRevision == snapshot.Revision)
                 {
                     _settings.OAuthClientJsonPath = previousStoredPath;
+                    _settings.GoogleCalendarSyncBinding = previousStoredBinding;
                     restored = true;
                 }
             }
@@ -248,8 +260,41 @@ public sealed partial class MainViewModel
 
     private async Task ClearTokensCoreAsync()
     {
+        await MarkGoogleBindingForReconfirmationAsync();
         await _syncService.ClearTokensAsync();
         Status = "保存済みGoogleトークンを削除しました。";
+    }
+
+    private async Task MarkGoogleBindingForReconfirmationAsync()
+    {
+        SettingsPersistenceRequest? snapshot = null;
+        GoogleCalendarSyncBinding? previous = null;
+        lock (_settingsStateLock)
+        {
+            if (_settings.GoogleCalendarSyncBinding is { } binding && !binding.RequiresConfirmation)
+            {
+                previous = binding;
+                _settings.GoogleCalendarSyncBinding = binding with { RequiresConfirmation = true };
+                snapshot = CreateSettingsPersistenceRequestUnsafe();
+            }
+        }
+
+        if (snapshot is null) return;
+        try
+        {
+            await PersistSettingsAsync(snapshot);
+        }
+        catch
+        {
+            lock (_settingsStateLock)
+            {
+                if (_settingsRevision == snapshot.Revision)
+                {
+                    _settings.GoogleCalendarSyncBinding = previous;
+                }
+            }
+            throw;
+        }
     }
 
     private async Task SaveOAuthPathAsync()

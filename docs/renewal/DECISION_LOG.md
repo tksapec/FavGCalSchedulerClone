@@ -24,3 +24,7 @@
 - D-019: Linux workflowはCore.Testsのみ、Windows workflowはSolution全テスト+coverageとする。release scriptはSDK10の`--artifacts-path`、一意temp、排他mutexとrollback可能なpublish directory swapを使う。PowerShell実行環境なしのため同等dotnet publishは確認したがscriptは未実行。
 
 - D-020: Phase 3Aではschema version 0→1とCreate operation/snapshotの永続store APIだけを先行する。初回アカウントbinding、legacy dirty ambiguity、duplicate Google mappingの診断/利用者解決がない状態でoutbox送信経路を有効化しない。3A gate未達のため3B/3C本番経路は停止。旧versionへ戻す場合はbackupをrestoreし、新schema DBを旧binaryで開いて同期安全とはみなさない。
+
+- D-021: 3A-1の単一DB account guardはCalendarList.get("primary")が返す具体IDを照合用bindingとして扱う。不変Google account subjectとはみなさない。同じevent-sync clientの取得値が永続bindingと異なる/取得不能/再確認中なら、event APIと同期token/local applyを実行しない。初回UI確認はaccount associationだけであり、3A-2の未解決legacy createを承認しない。OAuth path変更・token clear・restoreで再確認を要求し、別account移行は別DB/明示移行手順に保留する。
+
+- D-022: 3A-2のgateが成立するまでは、Google IDのないdirty通常予定を含むcalendar全体を同期対象から保留する。Insert fallback、title/date推測、remote pullによる重複local生成を避けるため、Sync/Pull/Preview/metadata refresh/targeted retryではevent API操作・local apply・sync token更新を進めずdirty行を保持する。3A-2のuser-visible intent resolutionが未提供なので、このholdを完了とせず3Bを無効のままとする。

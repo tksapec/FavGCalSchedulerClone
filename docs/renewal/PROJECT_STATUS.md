@@ -1,10 +1,20 @@
-# Phase 0G〜0J 状況
+﻿# Phase 0G〜0J 状況
 
 対象基準main `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチ`renewal/develop`、開始HEAD `1dc6a5039d2413c5ba7c30a03f08cf99cb248cc2`。指示書 `renewal/instructions` SHA `566202b98999cdb7fdea8bac3212dcdeca96dda6`を参照し、mergeせず。
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
 Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Cで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
+
+
+## Phase 3A-1（f1b8150b / 進行中）
+
+`renewal/instructions` の指定SHA `f1b8150b6404f1813c31a43d1359ece8e3a1f0f9`を参照し、開発ブランチ`renewal/develop`上で3A-1の単一DB・単一アカウントガードを実装中。CalendarList.get("primary")から同じ同期clientで取得した具体的primary IDを設定内bindingと比較し、未確認・不一致・再確認要求・照合不能では同期engineのイベント操作前に停止する。初回bindingは手動UIの明示Yes/No確認後に永続化し、binding確認だけでは旧dirty行の作成許可にならないことをUIで説明する。OAuthパス変更、token clear、restoreで再確認状態を要求する。
+
+合成SQLite/SDK HTTP binding testsと既存sync fakeのprimary/binding fixtureを追加。3A-2の安全側部分として、Google IDがないdirty通常予定が1件でもあるcalendarはSync/Pull/Preview/metadata refresh/targeted retryのイベント操作を止め、sync tokenとローカル行を保持してdiagnostic/previewの「新規登録確認待ち」に表示する。通常/対象同期のこの保留動作を含むLinux Core.Tests **274 passed, 0 failed, 0 skipped**。Release solution cross-build **0 warning, 0 error**。
+
+この変更は3A-2の完了ではない。新規保存とintentを同transactionで作る全入口、legacy行へのユーザー確認付き新規intent、Google ID重複/孤児操作の検出・解決UIは未完了。既存の同期センターには説明/再同期/破棄等があるが「新規として登録」承認操作は未提供で、保留を解除できる完全な導線ではない。stable-ID Createとrecoveryはこのため未実装/無効のまま。Windows runtime、WPF prompt、実Google API/OAuthは未実施。Phase 3A/3B完了扱いにしない。
+
 
 |Phase|状態|
 |---|---|
@@ -21,8 +31,8 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
 |2B|完了: Application同期engine分離・fake Google API/実SQLiteでLinux動作テスト247件|
 |2C|完了: I-001条件付き削除・412保留、I-003既存IDの404再作成停止、I-006 instancesページング、I-008 Debug出力最小化。Linux 258件成功|
-|3A|部分実装: versioned SQLite migration/create intent/snapshot storage。identity・legacy resolution gate未達。Linux 265件成功|
-|3B|未着手: 3A gate成立までstable-ID production Create/recoveryを有効化しない|
+|3A|部分実装: schema v1/create intent/snapshot基盤、3A-1 primary binding guard、3A-2 ambiguous dirty calendar hold。fresh-create intent、利用者resolve導線、duplicate/orphan診断未達。今回Linux 274件成功|
+|3B|未着手: 3A-2 gate不成立のためstable-ID production Create/recoveryを有効化しない|
 |3C|未着手: snapshot persistenceのみ。merge engineは未実装・未接続|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。

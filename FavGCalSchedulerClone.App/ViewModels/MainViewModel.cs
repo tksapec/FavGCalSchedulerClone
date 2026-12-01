@@ -92,6 +92,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _isSynchronizing;
     private LabelClipboardItem? _labelClipboard;
     private Func<SyncPreview, Task<bool>>? _confirmManualSyncPreviewAsync;
+    private Func<GoogleCalendarInfo, Task<bool>>? _confirmGoogleCalendarBindingAsync;
     private Func<Task>? _showAddScheduleAsync;
     private Func<Task>? _showAddTodoAsync;
     private Func<Task>? _backupAllCalendarsAsync;

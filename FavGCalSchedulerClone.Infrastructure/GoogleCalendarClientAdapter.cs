@@ -36,7 +36,8 @@ namespace FavGCalSchedulerClone.App.Services;
                         (item.DefaultReminders ?? [])
                             .Where(reminder => !string.IsNullOrWhiteSpace(reminder.Method) && reminder.Minutes is not null)
                             .Select(reminder => new GoogleReminderOverride(reminder.Method!, reminder.Minutes!.Value))
-                            .ToArray()));
+                            .ToArray(),
+                        item.Primary == true));
                 }
 
                 pageToken = page.NextPageToken;
@@ -46,6 +47,25 @@ namespace FavGCalSchedulerClone.App.Services;
             return calendars.Values
                 .OrderBy(item => item.Summary, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
+        }
+
+        public async Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
+        {
+            var item = await _service.CalendarList.Get("primary").ExecuteAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(item.Id) || string.Equals(item.Id, "primary", StringComparison.OrdinalIgnoreCase)
+                || item.Primary != true)
+            {
+                throw new InvalidOperationException("Google Calendar did not return a verifiable primary calendar ID.");
+            }
+
+            return new GoogleCalendarInfo(
+                item.Id,
+                item.SummaryOverride ?? item.Summary ?? item.Id,
+                (item.DefaultReminders ?? [])
+                    .Where(reminder => !string.IsNullOrWhiteSpace(reminder.Method) && reminder.Minutes is not null)
+                    .Select(reminder => new GoogleReminderOverride(reminder.Method!, reminder.Minutes!.Value))
+                    .ToArray(),
+                IsPrimary: true);
         }
 
         public async Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)

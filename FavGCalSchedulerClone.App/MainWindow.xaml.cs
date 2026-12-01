@@ -56,6 +56,13 @@ public partial class MainWindow : Window
         SizeChanged += MainWindow_SizeChanged;
         LayoutUpdated += MainWindow_LayoutUpdated;
         DataContext = _viewModel;
+        _viewModel.SetGoogleCalendarBindingConfirmation(candidate => Task.FromResult(
+            MessageBox.Show(
+                this,
+                $"このデータベースに保存されたGoogle同期データを、次のprimary calendarを持つ認証アカウントに紐付けます。\n\n{candidate.Id}\n\nこのIDは現在の認証先を照合するためのガードで、Googleアカウントの不変IDではありません。以前に同期したアカウントと同じであることを確認してください。確認前の予定・ToDo・sync tokenは変更されません。\n\nこの対応を確認しますか？",
+                "Googleアカウントの確認",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes));
         _viewModel.SetManualSyncPreviewConfirmation(preview => Task.FromResult(
             RunAsOwnedModal(() => SyncDialogs.ShowPreview(this, preview) == true)));
         _viewModel.SetWindowCommandHandlers(

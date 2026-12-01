@@ -87,8 +87,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         Assert.Equal(SyncConflictPolicy.PreferGoogle, preview.ConflictPolicy);
         var error = Assert.Single(preview.ErrorItems);
-        Assert.Equal("Google予定を取得できませんでした", error.Title);
-        Assert.Contains("ローカル予定は変更されていません", error.Detail);
+        Assert.Equal("新規登録の確認待ち", error.Title);
+        Assert.Contains("以前にGoogleへ登録済みか判定できない", error.Detail);
         Assert.Empty(preview.PushItems);
         Assert.Empty(preview.PullItems);
         Assert.Empty(preview.DeleteItems);
@@ -231,7 +231,7 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncAsync_PushesLocalCreateUpdateAndDeleteOnlyAfterRemoteSuccess()
+    public async Task SyncAsync_HoldsUnlinkedDirtyEventBeforeReadingOrWritingRemoteEvents()
     {
         var repository = await CreateRepositoryAsync();
         var api = new FakeGoogleCalendarApi();
@@ -246,33 +246,13 @@ public sealed class GoogleCalendarSyncServiceTests
         await repository.SaveEventAsync(local);
         var service = new GoogleCalendarSyncService(repository, api);
 
-        await service.SyncAsync(settings);
+        var result = await service.SyncAsync(settings);
         var created = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1))).Single();
-        Assert.False(created.IsDirty);
-        Assert.NotNull(created.GoogleEventId);
-        Assert.Equal("fake-etag-1", created.LastSyncedGoogleEtag);
-        Assert.True(api.EventsByCalendar["work"].ContainsKey(created.GoogleEventId!));
-        var inserted = api.EventsByCalendar["work"][created.GoogleEventId!];
-        Assert.Equal(GoogleCalendarTimeZone.LocalIanaId, inserted.Start.TimeZone);
-        Assert.Equal(GoogleCalendarTimeZone.LocalIanaId, inserted.End.TimeZone);
-
-        created.Title = "local update";
-        created.IsDirty = true;
-        await repository.SaveEventAsync(created);
-        await service.SyncAsync(settings);
-        Assert.Contains(api.Operations, item => item == $"update:work:{created.GoogleEventId}");
-        var updatedLocal = (await repository.FindEventByIdAsync(created.Id))!;
-        Assert.Equal("fake-etag-2", updatedLocal.LastSyncedGoogleEtag);
-        var updated = api.EventsByCalendar["work"][created.GoogleEventId!];
-        Assert.Equal(GoogleCalendarTimeZone.LocalIanaId, updated.Start.TimeZone);
-        Assert.Equal(GoogleCalendarTimeZone.LocalIanaId, updated.End.TimeZone);
-
-        await repository.DeleteEventAsync(created);
-        await service.SyncAsync(settings);
-        var deleted = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1), includeDeleted: true)).Single();
-        Assert.False(deleted.IsDirty);
-        Assert.True(deleted.IsDeleted);
-        Assert.False(api.EventsByCalendar["work"].ContainsKey(created.GoogleEventId!));
+        Assert.Equal(1, result.Failed);
+        Assert.True(created.IsDirty);
+        Assert.Null(created.GoogleEventId);
+        Assert.Empty(api.Operations);
+        Assert.Empty(api.Operations);
     }
 
 #if !CORE_RUNTIME_TESTS
@@ -789,13 +769,14 @@ public sealed class GoogleCalendarSyncServiceTests
 
         Assert.Equal(1, result.Failed);
         var failure = Assert.Single(diagnostics.Failures);
-        Assert.Equal("diagnostic target", failure.Title);
+        Assert.Equal("(予定内容は診断に記録しません)", failure.Title);
         Assert.Equal("work", failure.CalendarId);
-        Assert.Equal("作成", failure.Operation);
-        Assert.Equal("insert failed", failure.ExceptionMessage);
+        Assert.Equal("新規登録確認", failure.Operation);
+        Assert.Equal("AmbiguousCreate", failure.FailureCategory);
+        Assert.Null(failure.ExceptionMessage);
         var dirty = Assert.Single(diagnostics.DirtyItems);
         Assert.Equal(failure.LocalId, dirty.LocalId);
-        Assert.Equal("insert failed", dirty.ErrorMessage);
+        Assert.Contains("Google Event IDのない未同期予定", dirty.FailureReason);
     }
 
     [Fact]
@@ -853,15 +834,15 @@ public sealed class GoogleCalendarSyncServiceTests
         var result = await service.SyncAsync(settings);
         var diagnostics = await service.LoadDiagnosticsAsync(settings);
 
-        Assert.Equal(1, result.Pushed);
-        Assert.Equal(1, result.Failed);
-        var failure = Assert.Single(diagnostics.Failures);
-        Assert.Equal(fails.Id, failure.LocalId);
-        Assert.Equal("still failing", failure.Title);
-        var dirty = Assert.Single(diagnostics.DirtyItems);
-        Assert.Equal(fails.Id, dirty.LocalId);
-        Assert.Equal("insert failed for still failing", dirty.ErrorMessage);
-        Assert.DoesNotContain(await repository.LoadDirtyEventsAsync(), item => item.Id == succeeds.Id);
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(2, result.Failed);
+        Assert.Equal(2, diagnostics.Failures.Count);
+        Assert.All(diagnostics.Failures, failure =>
+        {
+            Assert.Equal("(予定内容は診断に記録しません)", failure.Title);
+            Assert.Equal("AmbiguousCreate", failure.FailureCategory);
+        });
+        Assert.Equal(2, (await repository.LoadDirtyEventsAsync()).Count);
     }
 
     [Fact]
@@ -1015,12 +996,12 @@ public sealed class GoogleCalendarSyncServiceTests
 
         await service.SyncAsync(settings);
 
-        Assert.Contains(api.Operations, item => item.StartsWith("insert:team:", StringComparison.Ordinal));
+        Assert.DoesNotContain(api.Operations, item => item == "list:team");
         var stored = (await repository.LoadEventsAsync(
             new DateTimeOffset(2026, 1, 7, 0, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2026, 1, 8, 0, 0, 0, TimeSpan.Zero))).Single();
-        Assert.False(stored.IsDirty);
-        Assert.NotNull(stored.GoogleEventId);
+        Assert.True(stored.IsDirty);
+        Assert.Null(stored.GoogleEventId);
     }
 
     [Theory]
@@ -1275,11 +1256,12 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { selected.Id });
 
-        Assert.Equal(1, result.Pushed);
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(2, result.Failed);
         var stored = await repository.LoadDirtyEventsAsync();
-        Assert.DoesNotContain(stored, item => item.Id == selected.Id);
+        Assert.Contains(stored, item => item.Id == selected.Id);
         Assert.Contains(stored, item => item.Id == untouched.Id);
-        Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
+        Assert.Empty(api.Operations);
     }
 
     [Theory]
@@ -1632,14 +1614,15 @@ public sealed class GoogleCalendarSyncServiceTests
         var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { selected.Id });
         var diagnostics = await service.LoadDiagnosticsAsync(settings);
 
-        Assert.Equal(1, result.Pushed);
-        Assert.Equal(0, result.Failed);
-        var failure = Assert.Single(diagnostics.Failures);
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(2, result.Failed);
+        Assert.Equal(2, diagnostics.Failures.Count);
+        var failure = Assert.Single(diagnostics.Failures, item => item.LocalId == untouched.Id);
         Assert.Equal(untouched.Id, failure.LocalId);
-        Assert.Equal("keep failure", failure.Title);
-        var dirty = Assert.Single(diagnostics.DirtyItems);
+        Assert.Equal("(予定内容は診断に記録しません)", failure.Title);
+        var dirty = Assert.Single(diagnostics.DirtyItems, item => item.LocalId == untouched.Id);
         Assert.Equal(untouched.Id, dirty.LocalId);
-        Assert.Equal("insert failed for keep failure", dirty.ErrorMessage);
+        Assert.Contains("Google Event IDのない未同期予定", dirty.FailureReason);
     }
 
     [Fact]
@@ -1670,13 +1653,11 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
 
-        Assert.Equal(1, result.Pushed);
-        Assert.Contains(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
-        Assert.DoesNotContain("update:work:remote-existing", api.Operations);
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(api.Operations);
         var stored = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1))).Single();
-        Assert.False(stored.IsDirty);
-        Assert.NotNull(stored.GoogleEventId);
-        Assert.NotEqual("remote-existing", stored.GoogleEventId);
+        Assert.True(stored.IsDirty);
+        Assert.Null(stored.GoogleEventId);
     }
 
     [Fact]
@@ -1707,14 +1688,12 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
 
-        Assert.Equal(1, result.Pushed);
-        Assert.Contains(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
-        Assert.DoesNotContain("update:work:remote-existing", api.Operations);
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(api.Operations);
         var stored = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1)))
             .Single(item => item.Id == local.Id);
-        Assert.False(stored.IsDirty);
-        Assert.NotNull(stored.GoogleEventId);
-        Assert.NotEqual("remote-existing", stored.GoogleEventId);
+        Assert.True(stored.IsDirty);
+        Assert.Null(stored.GoogleEventId);
     }
 
     [Fact]
@@ -1745,14 +1724,12 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await service.SyncAsync(settings);
 
-        Assert.Equal(1, result.Pushed);
-        Assert.Contains(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
-        Assert.DoesNotContain("update:work:remote-same-shape", api.Operations);
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(api.Operations);
         var stored = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1)))
             .Single(item => item.Id == local.Id);
-        Assert.False(stored.IsDirty);
-        Assert.NotNull(stored.GoogleEventId);
-        Assert.NotEqual("remote-same-shape", stored.GoogleEventId);
+        Assert.True(stored.IsDirty);
+        Assert.Null(stored.GoogleEventId);
     }
 
     [Fact]
@@ -1915,15 +1892,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         await service.SyncAsync(settings);
 
-        var remote = Assert.Single(api.EventsByCalendar["work"].Values);
-        Assert.False(remote.Reminders.UseDefault);
-        Assert.Equal(
-            [("email", 10), ("popup", 10)],
-            remote.Reminders.Overrides
-                .Select(item => (item.Method, item.Minutes.GetValueOrDefault()))
-                .OrderBy(item => item.Method)
-                .ThenBy(item => item.Item2)
-                .ToArray());
+        Assert.Empty(api.Operations);
+        Assert.Single(await repository.LoadDirtyEventsAsync());
     }
 
     [Fact]
@@ -1944,9 +1914,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         await service.SyncAsync(settings);
 
-        var remote = Assert.Single(api.EventsByCalendar["work"].Values);
-        Assert.False(remote.Reminders.UseDefault);
-        Assert.Empty(remote.Reminders.Overrides);
+        Assert.Empty(api.Operations);
+        Assert.Single(await repository.LoadDirtyEventsAsync());
     }
 
     [Fact]
@@ -1970,11 +1939,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         await service.SyncAsync(settings);
 
-        var remote = Assert.Single(api.EventsByCalendar["work"].Values);
-        Assert.False(remote.Reminders.UseDefault);
-        var reminder = Assert.Single(remote.Reminders.Overrides);
-        Assert.Equal("email", reminder.Method);
-        Assert.Equal(30, reminder.Minutes);
+        Assert.Empty(api.Operations);
+        Assert.Single(await repository.LoadDirtyEventsAsync());
     }
 
     [Fact]
@@ -1999,9 +1965,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         await service.SyncAsync(settings);
 
-        var remote = Assert.Single(api.EventsByCalendar["work"].Values);
-        Assert.False(remote.Reminders.UseDefault);
-        Assert.Empty(remote.Reminders.Overrides);
+        Assert.Empty(api.Operations);
+        Assert.Single(await repository.LoadDirtyEventsAsync());
     }
 
     [Fact]
@@ -2470,7 +2435,7 @@ public sealed class GoogleCalendarSyncServiceTests
         var diagnostics = await service.LoadDiagnosticsAsync(settings);
 
         Assert.Contains(preview.Calendars, item => item.CalendarId == "team" && item.DirtyCount == 1);
-        Assert.Contains(preview.PushItems, item => item.CalendarId == "team" && item.Title == "dirty team");
+        Assert.Contains(preview.ErrorItems, item => item.CalendarId == "team" && item.Title == "新規登録の確認待ち");
         Assert.Contains(diagnostics.Calendars, item => item.CalendarId == "team" && item.DirtyCount == 1);
         Assert.Contains(diagnostics.DirtyItems, item => item.CalendarId == "team" && item.Title == "dirty team" && item.Kind == "予定" && item.Operation == "作成");
     }
@@ -2920,7 +2885,8 @@ public sealed class GoogleCalendarSyncServiceTests
             OAuthClientJsonPath = jsonPath,
             VisibleCalendarIds = calendarIds.ToList(),
             ActiveCalendarId = calendarIds.FirstOrDefault() ?? GoogleCalendarDefaults.PrimaryCalendarId,
-            SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty
+            SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty,
+            GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
         };
     }
 
@@ -2935,6 +2901,7 @@ public sealed class GoogleCalendarSyncServiceTests
         private int _nextEtag = 1;
 
         public Dictionary<string, Dictionary<string, Event>> EventsByCalendar { get; } = new(StringComparer.Ordinal);
+        public string PrimaryCalendarId { get; set; } = "owner@example.test";
         public HashSet<string> ChangedRemoteKeys { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, IReadOnlyList<GoogleReminderOverride>> DefaultRemindersByCalendar { get; } = new(StringComparer.Ordinal);
         public List<string> Operations { get; } = [];
@@ -2983,6 +2950,9 @@ public sealed class GoogleCalendarSyncServiceTests
                 .ToArray();
             return Task.FromResult(calendars);
         }
+
+        public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GoogleCalendarInfo(PrimaryCalendarId, "Synthetic primary", IsPrimary: true));
 
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
         {

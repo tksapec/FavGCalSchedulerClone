@@ -255,7 +255,8 @@ public sealed class InitialSyncRecurrenceWindowRegressionTests
             var settings = new AppSettings
             {
                 OAuthClientJsonPath = oauthPath,
-                ActiveCalendarId = GoogleCalendarDefaults.PrimaryCalendarId
+                ActiveCalendarId = GoogleCalendarDefaults.PrimaryCalendarId,
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
             };
             return new SyncFixture(databasePath, oauthPath, repository, client, service, settings);
         }
@@ -299,7 +300,7 @@ public sealed class InitialSyncRecurrenceWindowRegressionTests
         public List<GoogleEventListRequest> Requests { get; } = [];
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([]);
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true)]);
 
         public Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default)
         {
