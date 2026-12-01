@@ -1,5 +1,5 @@
 ﻿path,status,scope,remaining
-.github/workflows/build-test.yml,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+.github/workflows/build-test.yml,監査完了,Windows full-suite/coverage jobとLinux Core.Tests job、setup-dotnet 10.x、artifact pathsを静的確認,GitHub Actions未実行
 .gitignore,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/App.xaml,監査完了,Application entry/resourcesを全体確認。resource dictionaryは空、StartupUriなし。起動順序はApp.xaml.cs,XAML runtime起動・resource lookupはWindows未実行
 FavGCalSchedulerClone.App/App.xaml.cs,部分調査,0G起動/停止、mutex、DI composition、OnExitと通知関連を確認,application lifetime/deactivation/event handlers全メソッド監査残り
@@ -8,7 +8,7 @@ FavGCalSchedulerClone.App/Commands/AsyncRelayCommand.cs,監査完了,CanExecute/
 FavGCalSchedulerClone.App/Commands/RelayCommand.cs,監査完了,ICommandのexecute/canExecute/event通知の全体確認。例外は呼出側へ伝播,全binding/callerとUI dispatcher挙動は未監査
 FavGCalSchedulerClone.App/Controls/MonthEventLayer.cs,監査完了,489行全体確認。DrawingContext描画/clip/ellipsis/hit-test、DP/collection/segment subscriptions、brush cache、tooltip timerとLoaded/Unloaded cleanup。現行DPI scale使用、AutomationPeerなしをI-025へ,Windows描画/hover/DPI/UIA性能は未実測
 FavGCalSchedulerClone.App/Data/JapaneseHolidays.csv,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,監査完了,TFM net9.0-windows、WPF/WinForms、package/content/publish設定を全体確認。net9ターゲット維持とCore参照追加影響を確認,Windows publish artifact/runtime実行は別ゲート
+FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,監査完了,TFM net10.0-windows10.0.17763.0、WPF/WinForms、package/content/ProjectReference/publish設定を全体確認,Windows publish artifact/runtime実機未確認
 FavGCalSchedulerClone.App/GlobalUsings.cs,監査完了,IO global using一件。namespace/project全域への影響を確認,他global usingの有無は各project設定監査に残る
 FavGCalSchedulerClone.App/MainWindow.MonthEventLayer.cs,部分調査,0E month event interactions,Windows mouse/keyboard実操作未検証
 FavGCalSchedulerClone.App/MainWindow.RestoreMaintenance.cs,監査完了,source-initでPropertyChanged購読、dispatcher marshal、window/timer状態capture・restore、closedで解除を全体確認,Windows dispatch/close race未実行
@@ -152,7 +152,7 @@ FavGCalSchedulerClone.Tests/BackupRestoreConcurrencyRegressionTests.cs,部分調
 FavGCalSchedulerClone.Tests/BackupRestorePreflightMigrationTests.cs,部分調査,0C preflight/migration assertions,旧schema全世代/実行未確認
 FavGCalSchedulerClone.Tests/BackupServiceTests.cs,部分調査,0C backup/restore assertions,全cases網羅性/実行未確認
 FavGCalSchedulerClone.Tests/BranchIntegrationRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/BuildWorkflowTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/BuildWorkflowTests.cs,監査完了,workflow source assertionを読み、Linux+Windows jobとSDK10 assertionsへ更新,Windows test runner未実行
 FavGCalSchedulerClone.Tests/BulkEventOperationRegressionTests.cs,部分調査,0C bulk operation assertions,全branches/実行未確認
 FavGCalSchedulerClone.Tests/BulkEventUpdateDialogSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/BulkEventUpdatePreviewFormatterTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -185,7 +185,7 @@ FavGCalSchedulerClone.Tests/EventEditorCalendarIdentityRegressionTests.cs,未調
 FavGCalSchedulerClone.Tests/EventListBulkOperationIntegrationSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/EventListSearchConcurrencyRegressionTests.cs,部分調査,0F search concurrency; some source-text assertions,"string assertions are not runtime behavior, test unexecuted"
 FavGCalSchedulerClone.Tests/FallbackReminderNotifierCancellationTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/FavGCalSchedulerClone.Tests.csproj,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/FavGCalSchedulerClone.Tests.csproj,監査完了,net10 Windows TFM、既存xUnit/test SDK/package refsとApp project refを全体確認,Windows test runtime未実行
 FavGCalSchedulerClone.Tests/FavGCalSchedulerImportAtomicityTests.cs,部分調査,0C import atomicity assertions,legacy all versions/実行未確認
 FavGCalSchedulerClone.Tests/FavGCalSchedulerImportServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/FileAppLoggerTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -210,7 +210,7 @@ FavGCalSchedulerClone.Tests/NewScheduleTimeDefaultsTests.cs,未調査,,Phase 0A�
 FavGCalSchedulerClone.Tests/NoOpEditRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/OAuthSettingsReloadRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/ProtectedFileDataStoreSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/PublishReleaseScriptTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/PublishReleaseScriptTests.cs,監査完了,publish source assertionsを読み、backup/rollback順とartifacts path assertionへ更新,PowerShell構文/動作未実行
 FavGCalSchedulerClone.Tests/QuickSearchConcurrencyRegressionTests.cs,部分調査,0F stale result behavior assertions,DB cancellation/実行未確認
 FavGCalSchedulerClone.Tests/ReadmeTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/RecurrenceExDateTimeZoneRegressionTests.cs,部分調査,0D EXDATE timezone assertions,all provider forms/実行未確認
@@ -271,8 +271,8 @@ FavGCalSchedulerClone.Tests/UiDiscoverabilityRegressionTests.cs,未調査,,Phase
 FavGCalSchedulerClone.Tests/UiWorkflowRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/UndoConsistencyRegressionTests.cs,部分調査,0C Undo behavior assertions,全operations/実行未確認
 FavGCalSchedulerClone.Tests/WindowPlacementServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.sln,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-README.md,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.sln,監査完了,App/Windows.Tests/Core/Core.Testsのproject refsとDebug/Release/arch configurationを全体確認,Windows IDE実読込未確認
+README.md,部分調査,開発要件/restore-build-test-run手順とrelease script説明を確認・SDK10へ更新,README全節の実装との照合は未完了
 docs/TESTING.md,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施
 docs/superpowers/plans/2026-07-18-month-week-and-japanese-holidays.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 docs/superpowers/plans/2026-08-28-reliability-review-remediation.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -280,4 +280,4 @@ docs/superpowers/plans/2026-10-25-responsive-month-navigation.md,未調査,,Phas
 docs/superpowers/specs/2026-07-18-month-week-and-japanese-holidays-design.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 docs/superpowers/specs/2026-08-28-reliability-review-remediation-design.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 docs/superpowers/specs/2026-10-25-responsive-month-navigation-design.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-scripts/publish-release.ps1,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+scripts/publish-release.ps1,部分調査,全体読解・artifacts path一意化、mutex、staging/backup swap/rollback、expected exe checksを静的更新,pwshなし、実スクリプト未実行

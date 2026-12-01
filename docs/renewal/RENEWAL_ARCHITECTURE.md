@@ -10,12 +10,12 @@ MainViewModel/GoogleCalendarSyncService/CalendarRepositoryを単純にpartialへ
 
 ## 推奨境界と参照方向
 
-|Project|責務|参照|TFM候補|Linux実行|
+|Project|責務|参照|TFM|Linux実行|
 |---|---|---|---|---|
 |FavGCalSchedulerClone.Domain|不変モデル、日時/recurrence/競合の純粋規則|外部なしを基本|net10.0|可|
 |FavGCalSchedulerClone.Application|use case、ports、検索/通知判断、同期計画|Domain|net10.0|可|
 |FavGCalSchedulerClone.Infrastructure|SQLite、Google API、file/CSV/backup/settings/log adapters|Application/Domain|net10.0|大半可。DPAPIは別Windows adapter|
-|FavGCalSchedulerClone.App|WPF、Windows tray/notification/DPAPI、composition root|Application/Domain/Infrastructure|net10.0-windows10.0.17763.0候補|実行不可、cross-build可|
+|FavGCalSchedulerClone.App|WPF、Windows tray/notification/DPAPI、composition root|Application/Domain/Infrastructure|net10.0-windows10.0.17763.0|実行不可、cross-build可|
 |FavGCalSchedulerClone.Core.Tests|Domain/Application/HTTP/SQLite合成動作・統合テスト|Domain/Application/Infra実装|net10.0|可|
 |FavGCalSchedulerClone.Windows.Tests|WPF、DPAPI、tray、通知、Windows timezoneの統合|App|net10.0-windows10.0.17763.0|不可|
 

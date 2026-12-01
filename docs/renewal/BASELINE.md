@@ -48,3 +48,10 @@ Phase 0Aの当時記載値は293ファイル（現時点で集計元未確認。
 |`dotnet test`|未実行|現行test projectが`net9.0-windows10.0.17763.0`でApp/WPFを参照し、Windows Desktop runtimeなし。前回と同じWindows依存のため再実行していない。テスト数0として扱う|
 
 SDK 10.0.404の追加は公式dotnet-install scriptから行い、SDK 9.0.318/10.0.101と共存。SDK 10.0.404と10.0.15 runtimeは公式ダウンロードページの2026-12-01時点情報を参照。現在の最新SDKとruntime patchを今後も更新確認する。
+
+
+## Phase 1B 最新開発ブランチベースライン
+
+対象開始HEAD `a5addffba36463a3b070f3e3314e092575a95c9a`、SDK 10.0.404。TFM変更後の状態で、`./scripts/cloud-env.sh restore`成功、Release solution cross-build成功（警告0/エラー0）、`./scripts/cloud-env.sh test`でLinux Core.Tests 3 passed/0 failed/0 skipped。Windows-only suiteはLinuxのWindows Desktop runtimeがないため未実行。
+
+FDDおよびSCDのwin-x64 `dotnet publish`は隔離された一時`--artifacts-path`で成功し、実行ファイル、Core assembly、`e_sqlite3.dll`を確認。これは`publish-release.ps1`の実行ではない（PowerShell不在）。Vulnerability CLIは従来と同じ`Sequence contains no matching element`で一覧取得不能。脆弱性なしとは判定しない。NuGet監査feedの以前の照合値は基準main上の記録であり、この新TFMの依存集合に対するCLI結果ではない。

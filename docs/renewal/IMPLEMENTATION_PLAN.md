@@ -4,7 +4,7 @@
 
 |順|バッチ|主な成果|受入条件/rollback|
 |---|---|---|---|
-|1|基盤と既存契約|net10 SDK pin、Domain/Applicationの空境界、Linux Core.Tests、既存net9検証を並行保持|Linuxでpure tests実行、Windows cross-build、Windows実行ゲート。旧アプリをリリース可能に保持|
+|1|基盤と既存契約|.NET 10 SDK pin、Core.Tests Linux、Windows full suite、publish artifacts isolation|Linuxでpure tests実行、Windows cross-build、Windows実行ゲート。旧アプリをリリース可能に保持|
 |2|pure logic抽出|日時、recurrence、検索、タグ、CSV、reminder判断|旧/新差分比較とgolden fixtures、キャンセル/上限、旧UIへadapterで戻せる|
 |3|repository境界/DB保護|ports、SQLite adapter、schema version、snapshot tests、restore rollback|合成旧DB migration roundtrip、failure injection、backup復元、旧版へrollback可能|
 |4|sync信頼性|account/calendar/event identity、outbox、ETag delete/update、3-way merge、API error policy|fake HTTPでtimeout/response loss/404/410/412/429/paging、dirty concurrent edit保護。実Google書込み前に別承認|

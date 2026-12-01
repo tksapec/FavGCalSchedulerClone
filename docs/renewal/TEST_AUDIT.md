@@ -17,3 +17,8 @@ Phase 1A実装では既存modelソースをnet9.0 Core assemblyへCompile Link�
 ## 現状と再開対象
 
 今のテストプロジェクトは`net9.0-windows10.0.17763.0`でWPF Appを参照するため、Linuxでそのassembly/testhostを実行できない。今回の基盤はpure sourceの小範囲だけをLinuxで実行する。残る監査は`AUDIT_COVERAGE.csv`で状態管理し、未調査のUI/ViewModel/Dialog/App service、残るテストassertions、設定/配布/データ/文書を優先順で続ける。テスト実行、Windows UI/DPAPI、同期・DB障害注入を相互に代替したとは扱わない。
+
+
+## .NET 10統一後（Phase 1B）
+
+SDK `global.json`は10.0.404/latestFeature。App/Windows.Tests TFMsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Core.TestsをSolutionに追加し、Linux通常test scriptはCore.Testsのみ、Windowsはsolution全suiteを実行する。Linux CI jobはCore.Testsのcoverage artifactを別名でuploadし、Windows artifactと衝突しない。1BでCore.Testsの既存3件はLinux Releaseで再実行し3/3成功。Windows suiteはLinux環境にWindows Desktop runtimeがなく未実行。

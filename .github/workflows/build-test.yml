@@ -5,13 +5,13 @@ on:
   pull_request:
 
 jobs:
-  build-test:
+  windows-build-test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
       - name: Restore
         run: dotnet restore FavGCalSchedulerClone.sln
       - name: Build
@@ -23,4 +23,21 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results
+          path: TestResults
+  linux-core-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj
+      - name: Test
+        run: dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj --configuration Release --no-restore --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Upload core test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-core-test-results
           path: TestResults

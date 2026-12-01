@@ -19,3 +19,6 @@
 - D-010: DST overlapで新規日時を確定する仕様は未決。既存offsetの維持を優先し、新規編集では候補を明示する案を提案する。
 - D-011: FTS5は現providerで利用可能と一時確認したが、1語synthetic SQL probeのみ。FTS採用・検索意味変更はまだ決定しない。日本語正規化と1〜2文字fallback、index lifecycleを実データ分布で評価する。
 - D-012: 初期UI刷新はWPF維持案を推奨。OSS README/licenseのfeature referenceは確認したが、OSS実装コード/Windows visual/利用者 usability testは未確認。
+
+- D-018: .NET 10.0.404をroot global.jsonで選び、`rollForward=latestFeature`（同minor内の新しいfeature bandを許す、prerelease無効）とする。App/Windows Testsはnet10.0-windows10.0.17763.0、Core/testsはnet10.0。Windows最低API target 17763を保つ。
+- D-019: Linux workflowはCore.Testsのみ、Windows workflowはSolution全テスト+coverageとする。release scriptはSDK10の`--artifacts-path`、一意temp、排他mutexとrollback可能なpublish directory swapを使う。PowerShell実行環境なしのため同等dotnet publishは確認したがscriptは未実行。

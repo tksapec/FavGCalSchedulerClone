@@ -8,7 +8,7 @@ public sealed class PublishReleaseScriptTests
         "scripts", "publish-release.ps1"));
 
     [Fact]
-    public async Task PublishScript_StagesSuccessfulOutputBeforeReplacingPublishedRelease()
+    public async Task PublishScript_StagesOutputAndRollsBackFailedDirectorySwap()
     {
         var script = await File.ReadAllTextAsync(ScriptPath);
 
@@ -17,20 +17,28 @@ public sealed class PublishReleaseScriptTests
         Assert.Contains("-o $stagingPublishDirectory", script);
         Assert.DoesNotContain("-o $publishDirectory", script);
         Assert.Contains("[System.IO.Directory]::Move($stagingPublishDirectory, $publishDirectory)", script);
+        Assert.Contains("[System.IO.Directory]::Move($publishDirectory, $previousPublishDirectory)", script);
+        Assert.Contains("[System.IO.Directory]::Move($previousPublishDirectory, $publishDirectory)", script);
+        Assert.Contains("--artifacts-path $intermediateDirectory", script);
+        Assert.Contains("[System.Threading.Mutex]::new", script);
 
         var publishExitCheck = script.IndexOf("Publish failed with exit code", StringComparison.Ordinal);
-        var deletePublished = script.IndexOf("[System.IO.Directory]::Delete($publishDirectory, $true)", StringComparison.Ordinal);
+        var movePrevious = script.IndexOf("[System.IO.Directory]::Move($publishDirectory, $previousPublishDirectory)", StringComparison.Ordinal);
         var moveStaged = script.IndexOf("[System.IO.Directory]::Move($stagingPublishDirectory, $publishDirectory)", StringComparison.Ordinal);
+        var deletePrevious = script.IndexOf("[System.IO.Directory]::Delete($previousPublishDirectory, $true)", StringComparison.Ordinal);
         Assert.True(publishExitCheck >= 0);
-        Assert.True(deletePublished > publishExitCheck);
-        Assert.True(moveStaged > deletePublished);
+        Assert.True(movePrevious > publishExitCheck);
+        Assert.True(moveStaged > movePrevious);
+        Assert.True(deletePrevious > moveStaged);
     }
 
     [Fact]
-    public async Task PublishScript_ExcludesProjectBinAndObjWhenIntermediateOutputIsRedirected()
+    public async Task PublishScript_UsesUniqueProjectSeparatedArtifactsDirectory()
     {
         var script = await File.ReadAllTextAsync(ScriptPath);
 
-        Assert.Contains("'-p:DefaultItemExcludes=**/obj/**'", script);
+        Assert.Contains("[Guid]::NewGuid().ToString('N')", script);
+        Assert.DoesNotContain("BaseIntermediateOutputPath", script);
+        Assert.DoesNotContain("BaseOutputPath", script);
     }
 }

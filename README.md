@@ -122,16 +122,27 @@ ToDoタグはGoogle Calendar上では通常の予定タイトルまたは説明�
 ### 必要環境
 
 - Windows
-- .NET 9 SDK
+- .NET 10 SDK（`global.json`で選択）
 
-アプリは `net9.0-windows10.0.17763.0` を対象にしています。
+アプリは `.NET 10 LTS` と `net10.0-windows10.0.17763.0` を対象にしています。SDKはリポジトリルートの`global.json`で選択します。
 
 ### ビルド・テスト・起動
 
+Windowsでは全ソリューションのビルドとテストを実行します。
+
 ```powershell
-dotnet build .\FavGCalSchedulerClone.sln
-dotnet test .\FavGCalSchedulerClone.sln
+dotnet build .\FavGCalSchedulerClone.sln --configuration Release
+dotnet test .\FavGCalSchedulerClone.sln --configuration Release
 dotnet run --project .\FavGCalSchedulerClone.App\FavGCalSchedulerClone.App.csproj
+```
+
+Linux CloudではWPF依存の既存テストを起動せず、純.NETテストだけを実行します。
+
+```bash
+./scripts/bootstrap-cloud.sh
+./scripts/cloud-env.sh restore
+./scripts/cloud-env.sh build
+./scripts/cloud-env.sh test
 ```
 
 詳細な手動確認項目と FavGCalScheduler 実機比較メモは [docs/TESTING.md](docs/TESTING.md) にまとめています。

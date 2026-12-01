@@ -51,3 +51,12 @@ DOTNET_ROOT="$HOME/.dotnet" DOTNET_SDK_VERSION=10.0.101 ./scripts/bootstrap-clou
 - セッション後保持範囲、Cloud構成変更権限、remote desktop/Windows runnerは未確認。環境再作成用SDK導入コマンド、restore/build/testは既存スクリプトに記録済み。新しいスクリプトは追加していない。
 
 公式版情報: [.NET 10.0 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)、[.NET lifecycle](https://learn.microsoft.com/en-us/lifecycle/products/microsoft-net-and-net-core)。
+
+
+## Phase 1B .NET 10環境（2026-12-01）
+
+開発ブランチはroot `global.json`でSDK 10.0.404を選択する。`rollForward=latestFeature`、prerelease無効。再作成時は `DOTNET_ROOT=/home/agent/.dotnet DOTNET_SDK_VERSION=10.0.404 ./scripts/bootstrap-cloud.sh`。SDK導入先は任意ユーザー領域で、環境消失後の再導入が必要。9.0.318は別導入先に残してあるが、global.jsonのため通常のrepoコマンドではSDK 10が選択される。
+
+TFMはApp/Windows testsが`net10.0-windows10.0.17763.0`、Core/Core.Testsが`net10.0`。Windows target cross-buildでは`EnableWindowsTargeting=true`を使用する。`./scripts/cloud-env.sh check|restore|build|test`はrootで実行し、Linuxの`test`はCore.Testsのみ。Windows full suiteは`windows-test`。SDK9で再現する場合はrepoのglobal.json選択を満たす必要があり、同じrootからSDK9を強制する手順は現状用意していない。SDK9既存配布は保持する。
+
+SDK 10.0.404でNuGet復元成功。NuGet cacheは`/home/agent/.nuget/packages`（サイズは環境依存）。PowerShell/pwshは利用できず、`publish-release.ps1`自体は未実行。FDD/SCDの等価`dotnet publish`合成出力は両方成功。GitHub Actionsは変更したが起動していない。環境のセッション後永続性は未確認。
