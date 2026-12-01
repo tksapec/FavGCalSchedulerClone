@@ -8,6 +8,19 @@
 
   <ItemGroup>
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarWeekNumber.cs" Link="Models\CalendarWeekNumber.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarEvent.cs" Link="Models\CalendarEvent.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarDefaults.cs" Link="Models\GoogleCalendarDefaults.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleReminderMetadata.cs" Link="Models\GoogleReminderMetadata.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\TodoMetadata.cs" Link="Models\TodoMetadata.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\CsvCellSanitizer.cs" Link="Services\CsvCellSanitizer.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\DateRangeHelper.cs" Link="Services\DateRangeHelper.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\EventDirtyFieldTracker.cs" Link="Services\EventDirtyFieldTracker.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\GoogleCalendarTimeZone.cs" Link="Services\GoogleCalendarTimeZone.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\NewScheduleTimeDefaults.cs" Link="Services\NewScheduleTimeDefaults.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\TodoMarkerService.cs" Link="Services\TodoMarkerService.cs" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
   </ItemGroup>
 
 </Project>

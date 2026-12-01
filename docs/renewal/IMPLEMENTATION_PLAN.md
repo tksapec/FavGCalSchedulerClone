@@ -18,3 +18,8 @@ Phase 1Aの限定初回実装は上記Batch 1の先行sliceとして`CalendarWee
 ## Phase 0残作業
 
 0A〜0Fは監査成果文書あり。0G/0Hは静的調査成果あり。0Iは基準tree 282ファイルで0完了/92部分/190未調査のため未完了。全ファイル静的監査を完遂し、統合レビューで本計画と追跡台帳を更新するまでPhase 0J確定・実装開始不可。
+
+
+### Phase 1C記録
+
+Coreは現在`net10.0`。WPF非依存のイベントモデルとユーティリティを同一Core assemblyにCompile Linkし、CoreからAppへのproject dependencyを作っていない。assembly friendはApp/旧Windows Tests/Core.Testsに限定。Linux動作test 39/39。機能やschema、NuGet versionは変更していない。

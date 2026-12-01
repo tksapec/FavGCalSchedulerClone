@@ -22,3 +22,8 @@ Phase 1A実装では既存modelソースをnet9.0 Core assemblyへCompile Link�
 ## .NET 10統一後（Phase 1B）
 
 SDK `global.json`は10.0.404/latestFeature。App/Windows.Tests TFMsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Core.TestsをSolutionに追加し、Linux通常test scriptはCore.Testsのみ、Windowsはsolution全suiteを実行する。Linux CI jobはCore.Testsのcoverage artifactを別名でuploadし、Windows artifactと衝突しない。1BでCore.Testsの既存3件はLinux Releaseで再実行し3/3成功。Windows suiteはLinux環境にWindows Desktop runtimeがなく未実行。
+
+
+## Phase 1C Core抽出テスト
+
+既存sourceをCompile LinkでCore.Testsへ移し、コピーは作っていない。NewScheduleTimeDefaults、DateRangeHelper、EventDirtyFieldTracker、CalendarEventのreminder/recurrence normalization、Todo marker、Google Calendar timezone、CSV formula neutralizationを対象にしたLinux net10動作テストを実行した。Phase 1C時点で39件成功、失敗0、skip0。Core.Testsはproduction Core assemblyを参照する。Windows UIを含む既存suiteは未実行。

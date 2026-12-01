@@ -219,7 +219,7 @@ public sealed class CalendarEvent
     public string SummaryDisplayText => IsAllDay
         ? $"{Start:yyyy年MM月dd日(終日)}〜{End.AddDays(-1):yyyy年MM月dd日(終日)}の予定。"
         : $"{Start:yyyy年MM月dd日(HH:mm)}〜{End:HH:mm}の予定。";
-    public TodoMetadata? TodoMetadata => FavGCalSchedulerClone.App.Services.TagService.GetTodoMetadata(this);
+    public TodoMetadata? TodoMetadata => FavGCalSchedulerClone.App.Services.TodoMarkerService.GetTodoMetadata(this);
     public string TodoPriority => TodoMetadata?.Priority ?? "";
     public int TodoProgress => TodoMetadata?.Progress ?? 0;
     public string TodoProgressText => TodoMetadata?.ProgressText ?? "";

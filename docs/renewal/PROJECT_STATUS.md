@@ -4,7 +4,7 @@
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
-Phase 0Iの監査台帳は基準tree 282ファイル中17監査完了、93部分調査、172未調査。Phase 1Bでは追加で対象5ファイルの監査状態を更新した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
+Phase 0Iの監査台帳は基準tree 282ファイル中28監査完了、89部分調査、165未調査。Phase 1B〜1Cで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 |Phase|状態|
 |---|---|
@@ -16,10 +16,10 @@ Phase 0Iの監査台帳は基準tree 282ファイル中17監査完了、93部分
 |0I|継続中。282中12完了/93部分/177未調査|
 |0J|暫定案。実コード監査の進捗に合わせて更新|
 |1B|完了: .NET 10 TFM/SDK/CI/publish調整。PowerShell本体未実行|
-|1C|次: pure helpersとCalendarEvent依存境界抽出|
-|1D|次: recurrence/CSV等のCore動作テスト拡張|
+|1C|完了: CalendarEventとpure helper依存closure抽出|
+|1D|作業中: recurrence/CSVのCore動作テスト拡張|
 
-Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux core tests 3/3、Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1Dは次工程。
+Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux core tests 3/3、Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1Cは完了。Core.TestsはPhase 1C時点39件、Phase 1Dの追加後に68件となり全件成功。1Dの実施結果を別途記録する。
 
 詳細は `LIFECYCLE_REMINDER_AUDIT.md`, `SECURITY_DEPENDENCY_AUDIT.md`, `TEST_CLASSIFICATION.csv`, `TEST_AUDIT.md`, `RENEWAL_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`。今回の限定Phase 1Aを超えるコード変更には別途指示を要する。
 

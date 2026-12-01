@@ -1,0 +1,8 @@
+﻿path,phase,kind,status,notes
+global.json,1B,SDK version pin,complete,.NET SDK 10.0.404 and latestFeature roll-forward
+docs/renewal/PHASE_1_FILES.csv,1B,tracking,complete,Tracks additions outside the fixed Phase 0 base manifest
+FavGCalSchedulerClone.App/Services/TodoMarkerService.cs,1C,platform-independent production helper,complete,Compile-linked into Core and used by CalendarEvent and App TagService wrappers
+FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,1C,Core runtime tests,complete,Exercises production TODO marker parsing and update behavior
+FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,1C,Core runtime tests,complete,Exercises recurrence JSON and reminder normalization
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,1C,Core runtime tests,complete,Exercises DST gap and ambiguous wall-clock behavior on Linux
+FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,1C,Core runtime tests,complete,Exercises spreadsheet formula neutralization and round-trip

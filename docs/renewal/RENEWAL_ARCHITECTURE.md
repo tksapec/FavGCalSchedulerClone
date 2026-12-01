@@ -36,3 +36,8 @@ DomainとApplicationの境界がDTO/mapper過多になる場合はCoreへまと�
 ## 未決事項
 
 全面静的監査、NuGet CLI vulnerability reportの例外原因、依存advisoryの継続取得、実WindowsでのDPAPI/toast/accessibility、DB移行の実データ互換、同期障害時のGoogle実API挙動、FTS日本語性能は未確認。現段階で依存更新、schema変更、機能削除、Framework変更は決定しない。
+
+
+## Phase 1C実装済みのCore境界
+
+既存source pathを維持したまま、CalendarEventとGoogleReminderMetadata/GoogleCalendarDefaults/TodoMetadata、CalendarWeekNumber、NewScheduleTimeDefaults、GoogleCalendarTimeZone、CsvCellSanitizer、DateRangeHelper、EventDirtyFieldTracker、TodoMarkerServiceをCore projectがCompile Linkする。App projectは同じファイルをCompile RemoveしてCoreをProjectReferenceするため、型の重複や名前空間/API変更はない。Todo markerの正規表現/parse/updateは`TodoMarkerService`に配置し、WPF ColorConverterと色表示を持つ`TagService`はApp側に残し、既存static APIから委譲する。CoreがApp assemblyを参照しない一方、現段階では型namespaceを`FavGCalSchedulerClone.App.*`のまま維持している。Ical recurrenceは1DでCore化予定。

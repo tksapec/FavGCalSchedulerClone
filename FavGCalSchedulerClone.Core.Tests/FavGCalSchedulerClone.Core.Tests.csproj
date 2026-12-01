@@ -18,6 +18,10 @@
     <Using Include="Xunit" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarWeekNumberTests.cs" Link="CalendarWeekNumberTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\NewScheduleTimeDefaultsTests.cs" Link="NewScheduleTimeDefaultsTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\DateRangeHelperTests.cs" Link="DateRangeHelperTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\EventDirtyFieldTrackerTests.cs" Link="EventDirtyFieldTrackerTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleReminderMetadataTests.cs" Link="GoogleReminderMetadataTests.cs" />
   </ItemGroup>
 
 </Project>
