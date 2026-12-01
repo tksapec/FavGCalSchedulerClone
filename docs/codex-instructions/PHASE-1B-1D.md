@@ -1,0 +1,41 @@
+# Phase 1B～1D：.NET 10統一・Coreの拡張・監査と実動作テスト
+
+COMMON.mdを適用。原則GPT-6 Luna・軽、必要時のみ中。上位モデルは明示許可なしに使用しない。モデルの選択/確認ができなければユーザー設定に従い、独立確認できない内容を断定しない。今回は3工程を連続実施し、途中確認を求めない。資料作成だけで終わらず、実装と実テストを優先する。
+
+## 1. 基準・進め方
+開発 renewal/develop、直近成果 a5addffba36463a3b070f3e3314e092575a95c9a、基準main ec1ebc34f290ef42844c4c852f7da2057bd3255a。開始時にリモート、作業ツリー、AGENTS.mdを確認。指示書ブランチは参照のみ。
+Phase 1AでApp/Testsはnet9.0-windows、Coreはnet9.0、Core.Testsはnet10.0、週番号3件成功。CoreはApp内のCalendarWeekNumber.csをCompile LinkしApp側Compile Remove、Core.Testsは既存テストをリンク。Core.TestsはSDK9専用workflowとの互換性のためSolution外。SDK10.0.404は前回確認済み。基準282件の静的監査は12完了/93部分/177未調査、課題30件。
+この限定実装は監査と並行して許可する。全体設計とPhase 0の完了判定は未達のまま維持する。各工程前に変更対象と呼出し元、テスト、影響を監査し、実績を台帳へ反映する。必要な検証を省略せず、同じ既知のWindows実行不能やNuGet CLI内部例外を繰り返さない。
+
+## 2. Phase 1B：.NET 10 LTS・ビルドと配布基盤の統一
+- 公式サポート・リリース情報と現行Windows最小対応バージョンを確認し、前回のSDK10.0.404が利用可能なら再利用する。現行パッチより新しいサポート対象パッチが公式情報で確認でき、導入が必要なら合理的な版を選択して根拠を記録。取得できない場合は前回確認済み版を使用する。
+- Appと既存Windows Testsをnet10.0-windows10.0.17763.0候補、Coreをnet10.0、Core.Testsをnet10.0に統一。Windows対象バージョンを不必要に変更しない。依存パッケージは原則据え置き、コンパイル/実行互換性や確かなセキュリティ理由により不可避な変更があれば最小限とし説明する。
+- root global.jsonでSDKを管理（選択版を明示し、rollForwardの意味を正しく記録）。Core.Testsの個別global.jsonは重複が不要なら統合。Core.TestsをSolutionへ追加し、Windows/Cloud両方の開発手順を整合させる。既存SDK9の環境や過去リビジョンの再現性は破壊しない。
+- scripts/bootstrap-cloud.sh/cloud-env.shを必要最小限修正し、repo外から呼んでもroot global.jsonの選択が適用されるようにする。Linuxの通常テストコマンドはCore.Testsのみ対象とし、Windows専用テストを誤って実行しない。Windowsでは全suite実行可能なコマンドを記録する。
+- .github/workflows/build-test.ymlはTFM移行に必要なSDK10対応を行い、Windows全テスト・coverage/artifactを維持。Core.TestsをLinux上で動かすjobも有用なら追加し、重複実行と保守性を考慮する。YAMLを静的検証し、既存source assertionも確認。workflowの編集は今回許可するが、GitHub Actionsを明示起動しない。全コミットに[skip ci]、Pushに可能ならci.skipを指定。mainへのPush・PRマージ・リリースは禁止。
+- scripts/publish-release.ps1は現状、単一BaseIntermediateOutputPath/BaseOutputPathを全プロジェクトに渡す構造であり、Core追加後にproject.assets.jsonなどの衝突が起き得る。現行コマンドの影響を確認し、project別artifacts path等に変更して衝突を防止する。固定共有temp directoryの同時実行リスクも確認。既存publish成果物の置換はI-027を踏まえ、旧版を削除してからMoveする順序を避け、成功後に旧版を掃除するrollback可能な交換を設計・実装する。破壊的テストは隔離された合成ディレクトリのみ。PowerShellが利用不能なら静的レビューと同等dotnet publishを明示し、実スクリプトの成功とは扱わない。
+- SDK10でSolutionのrestore、Release Windows cross-build、Linux Core.Tests、win-x64 framework-dependent/self-contained publishを一時出力先で可能な範囲で検証。publish結果にApp/Core/必要native dependenciesが含まれることを確認する。配布実行/Windows起動は未実施とする。環境制約でpublishできない場合は原因と再現コマンドを記録。新しいビルド出力をコミットしない。
+完了条件：SDK/TFM/solution/script/workflowの整合、Core.TestsがLinuxで成功、solution cross-buildが成功、配布の検証または未実施理由。旧Appを実動作確認済みとはしない。変更は独立コミットにする。
+
+## 3. Phase 1C：純.NETロジック抽出と実テストの拡張
+最初に純.NETで完結するNewScheduleTimeDefaults、GoogleCalendarTimeZone、CsvCellSanitizer等の小型ヘルパー（候補）を実コード・既存テスト・呼出し元を確認してCoreへ組み込む。既存CalendarWeekNumberと同様のCompile Link/Compile Removeも暫定的に可。可能なら物理的な配置も整理するが、既存source path依存テストを無理に壊さない。同一実装の複製は禁止。internalは限定InternalsVisibleTo等で対応し、理由なしのpublic化をしない。
+次にCalendarEvent、GoogleReminderMetadata、GoogleCalendarDefaults、TodoMetadata、DateRangeHelper、EventDirtyFieldTrackerの依存閉包を調査し、Coreへ移せる単位で抽出する。CalendarEventはTagService.GetTodoMetadataに依存、TagServiceはSystem.Windows.Media.ColorConverterによる色処理に依存する。TagService全体をWPF参照ごとCoreに入れてはならない。ToDo marker解析/更新等の純規則をCoreへ分離し、既存TagService APIは委譲wrapperで維持する案を優先。循環依存を禁止し、カラー処理・UI型はAppに残す。既存のタグ/文字列/改行/culture/日時/dirty判定の挙動を勝手に変更しない。
+関連既存テスト（CalendarWeekNumberTests、NewScheduleTimeDefaultsTests、DateRangeHelperTests、EventDirtyFieldTrackerTests、TagServiceTestsの純ロジック部分等）を実際に確認し、Windows依存のないテストをリンクまたは適切に移行する。既存Windowsカバレッジは維持し、テスト専用コピーやmock実装による偽の成功は禁止。
+必要に応じて新規動作テスト：時刻丸め/日付跨ぎ、DST gap/overlap/zone変換（OS差は区別）、CSV式prefix/引用符round-trip、終日区間/UTC ticks、metadata clone/round-trip、dirty field、Todo markerの優先度なし/複数marker/本文保持。現行仕様の固定を優先し、見つけた実バグは台帳へ記録。挙動修正は今回の範囲外（配布対策以外）。
+CalendarEvent依存グループの抽出が大きな設計変更を要する場合は、小型ヘルパーの成果を確実に保存し、次に必要な具体的依存を記録して止める。安全に実施できる範囲で最大限既存テストをLinux実行可能にする。数を稼ぐために意味のないテストを追加しない。
+各抽出sliceでLinux Core.Tests実行と参照方向・型の重複を確認。最終的にSolution cross-buildを確認する。CoreにWPF/WindowsDesktop/DPAPI参照を入れない。移行対象/旧新実行数/結果を記録し、独立コミットにする。
+
+## 4. Phase 1D：繰り返し・CSV・検索・同期のテスト可能化の次の実装slice
+1B/1Cの検証が成功し、十分な余力がある場合に実施する。CalendarEvent依存閉包が成立したら、RecurrenceRuleHelper/RecurrenceSetExpander/RecurrenceExpansionService（既存Ical.Net 5.2.3を維持）、CalendarCsvServiceや純粋な検索/ToDo判定のうち、依存分離が小さく実装を保てるグループを1つ以上Coreへ追加する。依存を確認せず全て移動しない。
+既存テストを利用し、終日/例外/移動/削除/不正ruleの保全、RRULE/RDATE/EXDATE、CSV round-trip等、実際の回帰テストをLinux上で実行する。Google SDK・SQLite・WPF/DPAPIなどの依存を単純に全部Coreへ移さない。必要ならInfrastructure等の次の境界を提案する。
+将来GoogleCalendarSyncServiceとCalendarRepositoryの動作テストをLinuxで実行可能にするための依存グラフ、最小分離順、現行のテストfake/fixtureの再利用方法を特定する。大規模な新同期エンジン、DB schema/移行、実Google接続、UI刷新は今回は禁止。1Dが未完了でも1B/1Cの成功成果を破棄しない。
+
+## 5. 継続監査と管理
+前回の監査台帳の残りは基準282件中177未調査/93部分。変更対象を読む際に監査も進め、基準版の範囲と今回変更版の再レビューを区別する。App配下の未調査（前回80）を優先して関連ファイルを読む。作業余力に応じて未調査/部分調査を10～25件の小バッチ単位で確認し、確認済み観点・残観点を台帳へ記録する。監査だけで実装時間を使い切らない。ファイル数のための浅い完了判定はしない。
+現行282基準の監査分母を保ち、Core等の新規ファイルは変更レビュー一覧で別管理。TEST_CLASSIFICATION.csvは実際に移行・確認したテストを更新し、TEST_AUDIT.mdに不足/次の優先順を反映する。IMPLEMENTATION_PLAN.mdの古い進捗記載0/92/190は現在値と整合させる。BASELINE.md、CLOUD_ENVIRONMENT.md等は過去記録を残しつつ現行の再現コマンドを明確にする。Issue registerは重複させず、I-027等の修正/検証状態を更新する。
+なおChatGPTの確認でCalendarEventのTagService依存、EventDirtyFieldTrackerの比較対象、RecurrenceExpansionServiceの例外照合・反復走査などに追加調査の余地がある。タイムゾーンだけの編集がdirtyになるか、異なるcalendarの系列が混同されないか等を実際の呼出し・既存規約・テストで確認し、確定バグとは仮定しない。
+
+## 6. 検証・保存・報告
+許可範囲はTFM/SDK/solution/CI設定・配布スクリプト、Core抽出・関連テスト・最小限の互換adapter、管理文書。既存ユーザーデータ、DBスキーマ、同期仕様、UI外観、OAuth設定・通知動作を変更しない。実ユーザー情報/実Google書込み禁止。Windows実行は未実施として記録。
+各Phaseごとに検証・差分レビュー・独立コミット。git diff --checkを行い、[skip ci]付きcommit、可能ならci.skip付きPushでrenewal/developへ保存。workflowを変更しても実行は許可しない。リモートSHA確認。失敗したsliceは他の成功成果を壊さず、未完了理由・保全状態を報告。
+報告：1B/1C/1D完了可否、SDK/TFMと変更ファイル、Linux実行テスト数/成功/失敗/skip、既存テストの保持、cross-build/publishの実結果、Coreへ移行した実装と次の依存境界、監査進捗増分と残数、新規課題、未確認、コミット/Push。詳細は管理文書に残し簡潔に。次の本格DB/同期実装には進まない。
