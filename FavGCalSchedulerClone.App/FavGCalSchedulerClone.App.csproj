@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -11,6 +11,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Services\IAppLogger.cs" />
+    <Compile Remove="Services\TodoReminderPolicy.cs" />
+    <Compile Remove="Services\IGoogleCalendarApi.cs" />
+    <Compile Remove="Services\GoogleEventMapper.cs" />
+    <Compile Remove="Models\SyncDiagnostics.cs" />
+    <Compile Remove="Models\GoogleCalendarInfo.cs" />
+    <Compile Remove="Models\EventDisplayColors.cs" />
     <Compile Remove="Models\CalendarWeekNumber.cs" />
     <Compile Remove="Models\CalendarEvent.cs" />
     <Compile Remove="Models\GoogleCalendarDefaults.cs" />
@@ -39,6 +46,7 @@
     <Compile Remove="Services\CalendarRepositoryAtomicWriter.cs" />
     <Compile Remove="Services\CalendarTagAtomicWriter.cs" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+    <ProjectReference Include="..\FavGCalSchedulerClone.Application\FavGCalSchedulerClone.Application.csproj" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Infrastructure\FavGCalSchedulerClone.Infrastructure.csproj" />
   </ItemGroup>
 

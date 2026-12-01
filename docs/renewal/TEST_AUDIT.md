@@ -37,3 +37,8 @@ SDK `global.json`は10.0.404/latestFeature。App/Windows.Tests TFMsはnet10.0-wi
 ## Phase 2A SQLite Linux runtime suite
 
 Core.Testsに本番Infrastructure projectを参照させ、既存のrepository/maintenance/metadata/preflight/atomic-writer test sourceをCompile Linkして106件を実行、106 passed/0 failed/0 skipped。追加の合成testはbackup作成→restore→設定/予定roundtripと明示DB pathのdirectory isolation。Windows suiteはそのまま維持しLinuxでは実行しない。Core.Testsのparallelizationを無効にし、`scripts/cloud-env.sh test`は毎回専用`TMPDIR`/VSTest artifacts rootを使用し全体削除する。
+
+
+## Phase 2B同期動作テスト
+
+`scripts/cloud-env.sh test`で247件成功（失敗0、skip0）。`GoogleCalendarSyncServiceTests` sourceをCompile Linkし、CORE_RUNTIME_TESTSでは同一の同期実装`GoogleCalendarSyncEngine`を直接呼ぶ。DescriptionOnlyEditのViewModel結合1件と、末尾のMainViewModel結合6件は条件付きで除外し、Windows suiteでは維持されSolution cross-buildでコンパイルを確認。既存regression sourceのうちInitialSyncRecurrenceWindow、SyncPullEditRace、SyncEditRace、SyncCalendarMoveRace、SyncConcurrentEditClassification、SyncTodoCleanupEditRace、RecurrenceExceptionRecoveryも実SQLite/fake APIで実行。Google SDK adapterはHTTP fakeでPUT URL/If-Match/bodyを実行時検証。`GoogleCalendarIdentityRegressionTests`はMainViewModel依存のため未移行。

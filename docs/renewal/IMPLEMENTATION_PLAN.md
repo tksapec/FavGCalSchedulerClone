@@ -29,6 +29,11 @@ Coreは現在`net10.0`。WPF非依存のイベントモデルとユーティリ�
 
 本番SQLite実装を`FavGCalSchedulerClone.Infrastructure` (`net10.0`)へ分離し、4 repository interfacesと設定/tag/event modelをCoreへ移した。既存source位置は維持しCompile Link/Removeで二重compileを防止。既存Appの`FavGCalSchedulerClone.App.Services.CalendarRepository` APIはpublic concrete class/nameを保った。SQLite/backup tests 106件成功、solution Release cross-build warning/error 0。明示DB pathのInitializeはdefault AppData/token directoryを作らない。schema/SQL/migrationは変更なし。
 
-2BではこのInfrastructureを再利用し、Applicationの同期engineとGoogle SDK port/clientの依存分離へ進む。2B動作テストが成功する前に2Cデータ同期修正を開始しない。
+2BではInfrastructureを再利用しApplicationの同期engineとGoogle SDK port/clientを分離、247件Linux動作testを確認した。2B gate成功後に2Cの限定データ同期修正を開始する。
 
-現在の実施状況: Phase 2A完了（SQLite Infrastructureと106件Linux tests）。監査台帳は基準282ファイル中30完了/90部分/162未調査。Phase 0Jは暫定扱いを維持。
+現在の実施状況: Phase 2A/2B完了（SQLite Infrastructure、sync Application境界、実SQLite/fake APIを使う247件Linux tests）。監査台帳は基準282ファイル中30完了/90部分/162未調査。Phase 0Jは暫定扱いを維持。
+
+
+## Phase 2B実施記録
+
+新規`FavGCalSchedulerClone.Application` (`net10.0`)に同期engineを分離。Core portsへsync repository contractを追加しInfrastructure SQLite repositoryを接続。Google SDK HTTP adapterはInfrastructure、OAuth/DPAPIと従来service API facadeはAppに保持。既存sync behavior test sourceと関連race/recurrence testをCore.TestsへCompile Linkし、7つのViewModel testsはWindows側に残した。fake SDK HTTP handlerでUpdateのPUT/If-Match/bodyを検証。Linux test 247 passed、Solution Release cross-build 0 warning/0 error。2CのI-001/003/006/008修正は未実施。

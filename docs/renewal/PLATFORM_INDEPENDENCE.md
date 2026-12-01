@@ -1,10 +1,21 @@
-## 現行構成（Phase 2A、2026-12-01）
+## 現行構成（Phase 2B、2026-12-01）
 
-全projectは.NET 10。Coreは`net10.0`で純粋なモデル・業務ロジック・repository portsを保持。Infrastructureは`net10.0`で本番SQLite repository/atomic writers/backup/path handlingを実装し、Coreを参照。AppはWPFを使う`net10.0-windows10.0.17763.0`でUI/composition rootとしてCore/Infrastructureを参照。Core.Testsは`net10.0`でCore+Infrastructureを参照して本番SQLite実装をLinuxから実行。現在のSolutionはApp、Windows.Tests、Core、Core.Tests、Infrastructureの5 project。
+全projectは.NET 10。Coreは`net10.0`でモデル・業務ロジック・repository portsを保持。Applicationは`net10.0`で同期engine、Google API ports/mapper/reminder policyを保持し、CoreおよびGoogle Calendar SDKへ依存するがWPF/Windows依存はない。Infrastructureは`net10.0`で本番SQLite repository/backup/path handlingとGoogle SDK HTTP client adapterを実装し、Core/Applicationへ依存するがWPF参照はない。AppはWPFを使う`net10.0-windows10.0.17763.0`でUI/OAuth/DPAPI compositionを担当し、Core/Application/Infrastructureを参照する。Core.Testsは`net10.0`でCore/Application/Infrastructureを利用しLinuxで動作可能。Windows.TestsはAppを参照しWindows専用。
 
-Dependency direction (Phase 2A): App → Core + Infrastructure → Core. Core.Tests → Core + Infrastructure. Core/InfrastructureのTFMはWindows非依存で、Linux動作可能。Application projectは2B同期境界で追加予定。SQLite package refsはInfrastructureへ移しただけで、Microsoft.Data.Sqlite 10.0.8/SQLitePCLRaw.bundle_e_sqlite3 3.0.5のversionsは変更していない。
+|Project|役割|依存|Linux実行|
+|---|---|---|---|
+|Core|モデル、業務ロジック、repository/API ports|Ical.Net等の純.NET依存|可|
+|Application|同期engine、API port、mapper、同期診断|Core、Google Calendar SDK|可|
+|Infrastructure|本番SQLite/backupとGoogle SDK HTTP adapter|Core、Application、SQLite/Google SDK|可|
+|App|WPF UI、OAuth/DPAPI composition、互換サービスfacade|上記各層|不可（cross-build可）|
+|Core.Tests|SQLite+fake API同期/動作テスト|Core/Application/Infrastructure|可|
+|Windows.Tests|WPF/Windows統合テスト|App|不可|
 
-AppPathsはInfrastructureにCompile Linkされる。既定database pathの場合のみ従来のAppData/token directories作成を維持し、明示pathの場合は既定ユーザーデータ領域に触れない。テストscriptは一意のTMPDIRとVSTest artifacts directoryを作成・終了後削除し、Core.Testsはparallel実行を無効化する。
+依存方向: App → Application/Core/Infrastructure、Infrastructure → Application/Core、Application → Core。InfrastructureはApplication portsを実装するため逆向きのApp参照はない。既存`CalendarRepository`や`GoogleCalendarSyncService`の公開名前空間と主要コンストラクターは維持し、source Compile Link/Removeで同一型の二重コンパイルを避ける。
+
+2B Cloud suiteは実SQLiteとfake APIで247件を実行。Google SDKの実HTTP要求はfake handlerでPUT URI、ETag条件ヘッダー、request bodyを確認。テストはOAuth credentials、外部API、実カレンダーを使用しない。SQLite package versionsはMicrosoft.Data.Sqlite 10.0.8/SQLitePCLRaw.bundle_e_sqlite3 3.0.5、Google Calendar SDKは1.74.0.4073のまま。
+
+AppPathsはInfrastructureにCompile Linkされる。既定database pathの場合のみ従来のAppData/token directories作成を維持し、明示pathの場合は既定ユーザーデータ領域に触れない。test scriptは専用TMPDIRとVSTest artifact rootを作成・終了後削除し、Core.Testsはserial実行。
 
 ## Phase 1A実装結果
 

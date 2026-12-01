@@ -69,3 +69,6 @@ SDK 10.0.404でNuGet復元成功。NuGet cacheは`/home/agent/.nuget/packages`�
 ## Phase 2A test実行時のtemp隔離
 
 `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`はCore.TestsのみをReleaseで実行し、`mktemp`で作成した一時root配下へ`TMPDIR`と`VSTEST_ARTIFACTS_DIRECTORY`を割当て、終了時に削除する。Repository fixtureは合成DB/backupをこのTMPDIR配下で作成。Core.Tests内parallelizationは無効。Phase 2Aの全106件がLinuxで成功した。
+
+
+Phase 2B: `.NET SDK 10.0.404`でNuGet復元成功。`DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh build` Release solution cross-build 0 warning/0 error。`DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh test` 247 passed/0 failed/0 skipped、Core/Application/InfrastructureをLinux上で実行。fake HttpClientFactoryでGoogle SDK HTTP要求をfake handlerへ通した。

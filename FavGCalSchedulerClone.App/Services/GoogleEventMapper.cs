@@ -60,7 +60,7 @@ public static class GoogleEventMapper
             IsGoogleEmailReminderEnabled = emailReminderMinutes.Count > 0,
             GoogleReminderMetadata = reminderMetadata
         };
-        local.IsTodoLike = TagService.IsTodoLike(local);
+        local.IsTodoLike = TodoMarkerService.IsTodoLike(local);
         if (local.IsTodoLike)
         {
             // Preserve the fact that Google has reminders for sync cleanup, while never

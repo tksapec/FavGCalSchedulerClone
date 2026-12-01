@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <DefineConstants>$(DefineConstants);CORE_RUNTIME_TESTS</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +29,14 @@
     <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceRuleRegressionTests.cs" Link="RecurrenceRuleRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceExDateTimeZoneRegressionTests.cs" Link="RecurrenceExDateTimeZoneRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleReminderMetadataTests.cs" Link="GoogleReminderMetadataTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleCalendarSyncServiceTests.cs" Link="GoogleCalendarSyncServiceTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\InitialSyncRecurrenceWindowRegressionTests.cs" Link="InitialSyncRecurrenceWindowRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\SyncPullEditRaceRegressionTests.cs" Link="SyncPullEditRaceRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\SyncEditRaceRegressionTests.cs" Link="SyncEditRaceRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\SyncCalendarMoveRaceRegressionTests.cs" Link="SyncCalendarMoveRaceRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\SyncConcurrentEditClassificationRegressionTests.cs" Link="SyncConcurrentEditClassificationRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\SyncTodoCleanupEditRaceRegressionTests.cs" Link="SyncTodoCleanupEditRaceRegressionTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceExceptionRecoveryRegressionTests.cs" Link="RecurrenceExceptionRecoveryRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarRepositoryTests.cs" Link="CalendarRepositoryTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarRepositoryMaintenanceTests.cs" Link="CalendarRepositoryMaintenanceTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarRepositoryMetadataResilienceTests.cs" Link="CalendarRepositoryMetadataResilienceTests.cs" />

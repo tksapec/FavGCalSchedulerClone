@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+    <PackageReference Include="Google.Apis.Calendar.v3" Version="1.74.0.4073" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\GoogleEventMapper.cs" Link="Services\GoogleEventMapper.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\IGoogleCalendarApi.cs" Link="Services\IGoogleCalendarApi.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\TodoReminderPolicy.cs" Link="Services\TodoReminderPolicy.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\IAppLogger.cs" Link="Services\IAppLogger.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Infrastructure" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
+  </ItemGroup>
+</Project>

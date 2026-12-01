@@ -162,3 +162,11 @@ Fake APIはGoogleサーバーの通信層、認証、quota、切断、ライブ�
 - OAuth実アカウント切替、トークン保管、診断ログの保護/保持はPhase 0Hへ引き継ぐ。
 - Preview/Diagnosticsの操作性とアクセシビリティはPhase 0Eへ引き継ぐ。
 - ファイル単位で全体監査を完了したものではない。`AUDIT_COVERAGE.csv`と`ISSUE_REGISTER.csv`を参照。
+
+## Phase 2B Linux動作検証（2026-12-01）
+
+本番同期実装を`FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs`へ分離し、既存のAppサービス名はApp側の互換facadeで保持した。`ICalendarSyncRepository`をCore portとして定義し、既存SQLite `CalendarRepository`を利用。fake APIおよび本番SQLiteを組み合わせ、既存同期テストと以下のregression sourceをLinuxで実行した: `GoogleCalendarSyncServiceTests`（ViewModelに依存する7件はLinux条件付き除外）、`InitialSyncRecurrenceWindowRegressionTests`、`SyncPullEditRaceRegressionTests`、`SyncEditRaceRegressionTests`、`SyncCalendarMoveRaceRegressionTests`、`SyncConcurrentEditClassificationRegressionTests`、`SyncTodoCleanupEditRaceRegressionTests`、`RecurrenceExceptionRecoveryRegressionTests`。`GoogleCalendarIdentityRegressionTests`はMainViewModelを検証するためWindows側に残した。
+
+`GoogleCalendarClientAdapter`はInfrastructureへ分離し、Google SDK `CalendarService`を実際に使うfake `HttpClientFactory` testを追加。PUT URL、`If-Match`値、gzip圧縮を解いたJSON bodyを確認した。通信先はテストhandlerのみでOAuthやGoogleへの外部通信はない。Linux Core.Testsは247 passed/0 failed/0 skipped。Solution Release cross-buildは0 warning/0 errorで、Windows test assemblyもコンパイルできた。
+
+Phase 2Bは既存挙動を変更せずテスト可能にした段階であり、確認された未修正経路も残る。通常予定UpdateのNotFound時にInsertへ進み、公開テスト`ResolveNotFoundAction_RecreatesRemoteForLocalEdit`もこの挙動を期待している（I-003、2Cで修正対象）。例外UpdateのNotFoundは再作成しないregression testがある。現行API adapterのInstancesはまだ1ページしか取得せず、条件付きDeleteもまだ未実装（2C対象）。Insert曖昧結果/I-002とfield overwrite/I-004は今回の分離では解消していない。

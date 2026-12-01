@@ -1,6 +1,11 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+#if !CORE_RUNTIME_TESTS
 using FavGCalSchedulerClone.App.ViewModels;
+using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncService;
+#else
+using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine;
+#endif
 using Google;
 using Google.Apis.Calendar.v3.Data;
 
@@ -165,7 +170,7 @@ public sealed class GoogleCalendarSyncServiceTests
         await repository.SaveSettingValueAsync(
             "google-event-color-palette",
             """{"5":{"Background":"#123456","Foreground":"#FEDCBA"}}""");
-        var service = new GoogleCalendarSyncService(repository);
+        var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
 
         var palette = await service.LoadCachedEventColorPaletteAsync();
 
@@ -199,7 +204,7 @@ public sealed class GoogleCalendarSyncServiceTests
     {
         var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
-        var service = new GoogleCalendarSyncService(repository);
+        var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
 
         await service.RecordFailedSyncAsync("network failure", keepHistory: false);
         var diagnostics = await service.LoadDiagnosticsAsync(new AppSettings());
@@ -215,7 +220,7 @@ public sealed class GoogleCalendarSyncServiceTests
     {
         var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
-        var service = new GoogleCalendarSyncService(repository);
+        var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
 
         await service.RecordFailedSyncAsync("first", keepHistory: true);
         await service.RecordFailedSyncAsync("second", keepHistory: true);
@@ -270,6 +275,7 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.False(api.EventsByCalendar["work"].ContainsKey(created.GoogleEventId!));
     }
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task DescriptionOnlyEdit_IsDirtyPreviewedAndPushedToGoogle()
     {
@@ -325,6 +331,7 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal("after", api.EventsByCalendar["work"]["remote-description"].Description);
         Assert.DoesNotContain(await repository.LoadDirtyEventsAsync(), item => item.Id == original.Id);
     }
+#endif
 
     [Fact]
     public async Task PreviewAsync_IncludesFieldDiffsForDirtyLocalUpdateAgainstGoogle()
@@ -2478,6 +2485,7 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Contains(diagnostics.DirtyItems, item => item.Title == "delete tombstone" && item.Operation == "削除" && item.GoogleEventId == "remote-delete");
     }
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_RerunsSyncWhenLocalChangeSyncIsRequestedDuringSync()
     {
@@ -2508,7 +2516,9 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.False(stored.IsDirty);
         Assert.NotNull(stored.GoogleEventId);
     }
+#endif
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_SyncUsesSettingsSnapshotWhenCalendarSelectionChangesDuringRemoteCall()
     {
@@ -2554,7 +2564,9 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Contains(api.ListRequests, request => request.CalendarId == "primary");
         Assert.DoesNotContain(api.ListRequests, request => request.CalendarId == "other");
     }
+#endif
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_ShowsCalendarReloadingStatusAfterSyncBeforeRefresh()
     {
@@ -2577,7 +2589,9 @@ public sealed class GoogleCalendarSyncServiceTests
 
         Assert.Equal("カレンダー再読み込み中...", await observedStatus.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
+#endif
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_ManualSyncRefreshesGoogleReminderMetadataAfterSync()
     {
@@ -2609,7 +2623,9 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Contains("Google通知設定再取得", viewModel.Status);
         Assert.Contains("1", viewModel.Status);
     }
+#endif
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_AutomaticSyncDoesNotRefreshGoogleReminderMetadataEveryRun()
     {
@@ -2643,7 +2659,9 @@ public sealed class GoogleCalendarSyncServiceTests
             && request.TimeMax is not null
             && request.ShowDeleted == false);
     }
+#endif
 
+#if !CORE_RUNTIME_TESTS
     [Fact]
     public async Task MainViewModel_ManualSyncRequestedDuringAutomaticSyncRerunsWithReminderRefresh()
     {
@@ -2686,6 +2704,7 @@ public sealed class GoogleCalendarSyncServiceTests
             && request.TimeMax is not null
             && request.ShowDeleted == false);
     }
+#endif
 
     private static async Task<CalendarRepository> CreateRepositoryAsync()
     {
@@ -2745,7 +2764,7 @@ public sealed class GoogleCalendarSyncServiceTests
 
         public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(TagService.DefaultEventColorPalette);
+            return Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(DefaultEventColorPalette.All);
         }
 
         public Task ClearTokensAsync() => Task.CompletedTask;

@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+    <ProjectReference Include="..\FavGCalSchedulerClone.Application\FavGCalSchedulerClone.Application.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.8" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
   </ItemGroup>

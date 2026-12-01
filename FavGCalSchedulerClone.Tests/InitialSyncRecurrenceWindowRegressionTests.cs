@@ -1,6 +1,9 @@
 using System.Net;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+#if CORE_RUNTIME_TESTS
+using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine;
+#endif
 using Google;
 using Google.Apis.Calendar.v3.Data;
 using Microsoft.Data.Sqlite;

@@ -4,7 +4,7 @@
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
-Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Aで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
+Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Bで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 |Phase|状態|
 |---|---|
@@ -19,7 +19,7 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |1C|完了: CalendarEventとpure helper依存closure抽出|
 |1D|完了: recurrenceとCSV sanitizerのCore動作テスト拡張|
 |2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
-|2B|未着手: WPF非依存同期エンジン・fake API動作テスト|
+|2B|完了: Application同期engine分離・fake Google API/実SQLiteでLinux動作テスト247件|
 |2C|未着手: 2A/2B gate後のI-001/I-003/I-006/I-008修正|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。
@@ -62,3 +62,12 @@ Phase 0Bの同期重点監査を実施。開始時のHEADは `a50c24bc19a2a86b27
 指示書SHA `63aef50512a682d5c3cd300fa4664f334dab596a`、開始HEAD `b744817f37b38930ad0b1944c6302bc57044e048`。`FavGCalSchedulerClone.Infrastructure`（net10.0）へ本番CalendarRepository/atomic writers/BackupService/AppPathsをCompile Linkし、Coreにrepo interfaces/設定・tagモデルを配置。Appは互換namespace/APIのままCore/Infrastructureを参照する。明示DB pathはAppData/token directoriesを作らず、指定pathのOpenConnectionが親folderを作る。schema/SQL、DB format、package versionsは未変更。
 
 Linux Release Core.Tests **106 passed, 0 failed, 0 skipped**。旧schema migration、UTC ticks/offset、repository maintenance、metadata resilience、atomic writer、preflight restore、synthetic backup round-tripを本番InfrastructureとSQLiteで実行。Release solution cross-build **0 warning/0 error**。TMPDIR/VSTest outputsをtest専用temp rootに隔離し、全Core.Testsをserial化。App/UI/DPAPI/実DBは使っていない。
+
+
+## Phase 2B（2026-12-01）
+
+`FavGCalSchedulerClone.Application` (`net10.0`)を追加し、既存の同期サービス実装を`GoogleCalendarSyncEngine`として同層へ移動した。App側は従来の`FavGCalSchedulerClone.App.Services.GoogleCalendarSyncService`名と2つの既存コンストラクターを持つ互換ファサードを保持し、OAuth/DPAPIのcompositionはAppに残した。SQLite repositoryはCoreの同期repository portを実装する。Google SDKクライアントはInfrastructureのadapterへ分離し、従来のApp nested client型も互換の薄い派生型で残す。
+
+Linux `scripts/cloud-env.sh test`: **247 passed, 0 failed, 0 skipped**。実SQLiteに対する既存sync service testおよびrecurrence window、pull/push race、calendar move、concurrent edit classification、todo reminder cleanup、recurrence exception recoveryをCompile Linkで実行。ViewModelを使う7 test casesとGoogle Calendar identityのViewModel casesはWindows test suite側に保持しLinux suiteへ含めない。Google SDKの実HTTP adapterはfake HttpClientFactory/handlerでPUT URL、If-Match、gzip bodyを確認し、OAuth・外部通信は行っていない。Solution Release cross-build: 0 warning/0 error。
+
+Phase 2Bは現状仕様のLinux回帰基盤の成立を確認。同期アルゴリズムは2C対象以外変更していない。I-001/003/006/008の対策は2C gate後に実施予定。I-002/I-004は未解決。

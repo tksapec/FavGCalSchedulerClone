@@ -62,3 +62,8 @@ FDDおよびSCDのwin-x64 `dotnet publish`は隔離された一時`--artifacts-p
 基準開始HEAD `b744817f37b38930ad0b1944c6302bc57044e048`、SDK 10.0.404。NuGet restore成功、Release solution cross-build成功（warning 0/error 0）、Linux `scripts/cloud-env.sh test` 106 passed/0 failed/0 skipped。既存Core 68 testsにSQLite/repository/backup系既存テストをCompile Linkし、本番Infrastructureを使用。temp directoryで完全隔離。
 
 Vulnerability CLIの既知internal exceptionは再実行せず、2Aでは脆弱性なしと扱わない。Windows runtime/tests/Actionsは未実行。
+
+
+## Phase 2B baseline
+
+Application同期engine/Infrastructure Google SDK client adapter分離後、Release solution cross-build 0 warning/0 error。Linux Core.Tests 247 passed/0 failed/0 skipped。外部Google API/OAuthなし。従来sync service + SQLite regression testsは現行仕様を記録するもので、2C対象の欠陥を修正済みとする結果ではない。

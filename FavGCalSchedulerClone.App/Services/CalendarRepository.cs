@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.App.Services;
 
-public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository
+public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository, ICalendarSyncRepository
 {
     private readonly string _databasePath;
     private readonly bool _usesDefaultDatabasePath;

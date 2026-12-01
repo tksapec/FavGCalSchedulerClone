@@ -30,10 +30,14 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ISettingsRepository.cs" Link="Repositories\ISettingsRepository.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ITagRepository.cs" Link="Repositories\ITagRepository.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ISyncStateRepository.cs" Link="Repositories\ISyncStateRepository.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\EventDisplayColors.cs" Link="Models\EventDisplayColors.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarInfo.cs" Link="Models\GoogleCalendarInfo.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\SyncDiagnostics.cs" Link="Models\SyncDiagnostics.cs" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Infrastructure" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Application" />
   </ItemGroup>
 
 </Project>

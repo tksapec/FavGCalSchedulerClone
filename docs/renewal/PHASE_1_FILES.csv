@@ -12,3 +12,9 @@ FavGCalSchedulerClone.Core.Tests/AssemblyInfo.cs,2A,test isolation,complete,Disa
 FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,2A,Core runtime tests,complete,Uses synthetic SQLite database and isolated temporary backup/restore round trip
 FavGCalSchedulerClone.Core.Tests/RepositoryPathIsolationTests.cs,2A,Core runtime tests,complete,Verifies explicit DB path does not create absent default app/token directories
 FavGCalSchedulerClone.Core.Tests/RepositoryAtomicityCoreTests.cs,2A,Core runtime tests,complete,Exercises production SQLite CAS stale-snapshot rejection and tag transaction rollback with synthetic fixtures
+FavGCalSchedulerClone.Application/FavGCalSchedulerClone.Application.csproj,2B,project,complete,net10.0 sync application boundary; Core + Google SDK only; no WPF reference
+FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,2B,production source,complete,existing sync logic relocated as injectable non-WPF engine; behavior baseline retained
+FavGCalSchedulerClone.Core/Models/DefaultEventColorPalette.cs,2B,production source,complete,pure event color palette shared by Core/Application and WPF facade
+FavGCalSchedulerClone.Core/Repositories/ICalendarSyncRepository.cs,2B,production source,complete,application sync persistence port implemented by production SQLite repository
+FavGCalSchedulerClone.Infrastructure/GoogleCalendarClientAdapter.cs,2B,production source,complete,Google SDK client adapter extracted from App OAuth composition
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,2B,test source,complete,"fake HTTP handler validates SDK PUT URL, If-Match and request body"

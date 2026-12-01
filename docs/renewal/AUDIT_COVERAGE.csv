@@ -17,7 +17,7 @@ FavGCalSchedulerClone.App/MainWindow.ScheduleEditorReliability.cs,監査完了,3
 FavGCalSchedulerClone.App/MainWindow.TrayCloseNotification.cs,監査完了,初回閉じる案内、表示後のfire-and-forget設定保存、logger経路と例外処理を全体確認,強制終了前のsetting flush未実行
 FavGCalSchedulerClone.App/MainWindow.xaml,部分調査,"0E/0F layout, shortcuts, result lists",実画面/DPI/accessibility未検証
 FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,0G close/hide/tray exit、database maintenance interaction関連呼出しを確認,1731行のmenu/dialog/edit/search/drag-drop/export wiringの全確認残り
-FavGCalSchedulerClone.App/Models/AppSettings.cs,部分調査,Core net10.0へCompile Link。設定JSON modelの既存互換property保持を確認,全setting migration/UI consumerは未監査
+FavGCalSchedulerClone.App/Models/AppSettings.cs,部分調査,Core net10.0へCompile Link。設定JSON modelの既存互換property保持を確認,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Models/BulkEventOperationResult.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/BulkEventUpdateRequest.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/CalendarDay.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -37,7 +37,7 @@ FavGCalSchedulerClone.App/Models/ReminderHistoryItem.cs,未調査,,Phase 0Aの�
 FavGCalSchedulerClone.App/Models/ReminderMonitoringSnapshot.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/ReminderOption.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/ReminderSnoozeState.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,部分調査,同期診断モデルのフィールド確認,同期範囲に限定。ファイル全体の監査は未完了
+FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,部分調査,同期診断モデルのフィールド確認,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Models/TodoMetadata.cs,監査完了,record property/derived stateを全確認,なし
 FavGCalSchedulerClone.App/Models/TodoQuickFilter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Models/UndoOperation.cs,部分調査,0C Undo snapshot model,全operation state未監査
@@ -70,15 +70,15 @@ FavGCalSchedulerClone.App/Services/EventMoveConfirmationFormatter.cs,未調査,,
 FavGCalSchedulerClone.App/Services/FallbackReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査,0C 旧形式import staging,全旧形式互換・巨大/破損fileは未検証
 FavGCalSchedulerClone.App/Services/FileAppLogger.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,部分調査,OAuth/API同期操作・If-Match・一覧/Instancesページング,同期範囲に限定。ファイル全体の監査は未完了
+FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,部分調査,OAuth/API同期操作・If-Match・一覧/Instancesページング,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Services/GoogleCalendarExportCompareService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,部分調査,同期制御・計画・Pull/Push・token/410・競合・診断（SYNC_AUDIT.md）,同期範囲に限定。ファイル全体の監査は未完了
+FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,部分調査,同期制御・計画・Pull/Push・token/410・競合・診断（SYNC_AUDIT.md）,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Services/GoogleCalendarTimeZone.cs,部分調査,Windows/IANA resolution、DST invalid/ambiguous wall clock、offset preference、fallbackを確認。Linux TZ動作testあり,Windows timezone database/OS別変換は未検証
-FavGCalSchedulerClone.App/Services/GoogleEventMapper.cs,部分調査,0D Google event dates/TZ/recurrence mapping,全Google API edge case未監査
+FavGCalSchedulerClone.App/Services/GoogleEventMapper.cs,部分調査,0D Google event dates/TZ/recurrence mapping,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Services/GoogleReminderDisplayFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/IAppLogger.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/IApplicationStartupService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/IGoogleCalendarApi.cs,部分調査,同期API契約の関連部分,同期範囲に限定。ファイル全体の監査は未完了
+FavGCalSchedulerClone.App/Services/IGoogleCalendarApi.cs,部分調査,同期API契約の関連部分,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Services/IReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/JapaneseHolidayService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/MessageBoxReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -92,7 +92,7 @@ FavGCalSchedulerClone.App/Services/ReminderNotificationService.cs,未調査,,Pha
 FavGCalSchedulerClone.App/Services/SoundReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/TagService.cs,部分調査,WPF color handlingとTodo pure logic分離箇所、既存static API delegationを確認,全tag/color/display behavior testは未完了
 FavGCalSchedulerClone.App/Services/TodoDisplayFilter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/TodoReminderPolicy.cs,部分調査,同期時ToDo/通知ポリシーの関連部分,同期範囲に限定。ファイル全体の監査は未完了
+FavGCalSchedulerClone.App/Services/TodoReminderPolicy.cs,部分調査,同期時ToDo/通知ポリシーの関連部分,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
 FavGCalSchedulerClone.App/Services/UndoService.cs,部分調査,0C Undo snapshot,全operation/cross restartは未検証
 FavGCalSchedulerClone.App/Services/WindowPlacementService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/ViewModels/BulkObservableCollection.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施

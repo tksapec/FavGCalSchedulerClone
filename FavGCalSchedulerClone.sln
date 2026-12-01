@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FavGCalSchedulerClone.Core.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FavGCalSchedulerClone.Infrastructure", "FavGCalSchedulerClone.Infrastructure\FavGCalSchedulerClone.Infrastructure.csproj", "{6B680C0D-2073-4261-89D8-90C7FD667EEF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FavGCalSchedulerClone.Application", "FavGCalSchedulerClone.Application\FavGCalSchedulerClone.Application.csproj", "{0D4365B9-5F7B-41E0-8624-2102CA422974}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{6B680C0D-2073-4261-89D8-90C7FD667EEF}.Release|x64.Build.0 = Release|Any CPU
 		{6B680C0D-2073-4261-89D8-90C7FD667EEF}.Release|x86.ActiveCfg = Release|Any CPU
 		{6B680C0D-2073-4261-89D8-90C7FD667EEF}.Release|x86.Build.0 = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|x64.Build.0 = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Debug|x86.Build.0 = Debug|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|x64.ActiveCfg = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|x64.Build.0 = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|x86.ActiveCfg = Release|Any CPU
+		{0D4365B9-5F7B-41E0-8624-2102CA422974}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
