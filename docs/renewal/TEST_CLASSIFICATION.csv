@@ -1,0 +1,2 @@
+test_file,provisional_category,lines,note
+(128 files summarized),A/B 73; D 41; B/C 9; C/E 5,22859,"ファイル名・ソース記述による暫定自動分類。混在あり、A/B等の重複可能。メソッド単位調査はPhase 0I"

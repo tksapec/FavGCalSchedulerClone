@@ -1,0 +1,19 @@
+# ベースライン（Phase 0A、2026-12-01）
+
+対象: `renewal/develop` / `ec1ebc34f290ef42844c4c852f7da2057bd3255a`。Debian 13.6 x64、SDK 9.0.318（/workspace/.dotnet）および追加SDK 10.0.101（/home/agent/.dotnet）。詳細はCLOUD_ENVIRONMENT.md。
+
+|コマンド|終了|結果|
+|---|---:|---|
+|`git ls-remote origin refs/heads/main`|0|ec1ebc34f290ef42844c4c852f7da2057bd3255a|
+|`git fetch --no-tags origin renewal/instructions`|0|指示書SHAをFETCH_HEADへ取得。ブランチはマージせず|
+|`/workspace/.dotnet/dotnet restore FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true --verbosity minimal`|0|mainで両プロジェクト復元|
+|`/home/agent/.dotnet/dotnet restore FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true --verbosity minimal`|0|SDK 10で両プロジェクト復元、TFMは変更なし|
+|`/home/agent/.dotnet/dotnet build FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true --no-restore --verbosity minimal`|0|Windows向けクロスビルド成功、警告0、エラー0、14.25秒|
+|`/home/agent/.dotnet/dotnet test FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true --no-restore --no-build --verbosity minimal`|1|.NET 9.0 runtime不足でテストホスト起動失敗。前回のWindows Desktop不足も既知。テスト実行数0|
+|`dotnet list FavGCalSchedulerClone.sln package --vulnerable --include-transitive`|1|NuGet source表示後 `Sequence contains no matching element`|
+|同調査をSDK10、--no-restore、verbose、NuGetAudit=all復元後に再実施|1|同一例外。project.assets.jsonにrestore errorなし、監査feedはNuGet.org。脆弱性結果なし|
+|NuGet脆弱性probe: classlib + Newtonsoft.Json 13.0.4|0|同じsourceで「no vulnerable packages」正常表示。NuGet通信/監査feed一般は動作。旧SDKのsolution集計/Windows-targetingとのCLI相互作用が候補だが原因未確定|
+
+管理対象ファイル一覧は最新mainで293ファイル（生成物除外、`git ls-files`ベースの監査対象は文書内の付表参照）、C#/XAML 48,647行、テストC# 22,737行、テストファイル128件。`wc -l` は末尾改行の扱いを含む行数。旧リビジョン測定48,549行との差はmain差分と数え方/対象確認が必要。ベースラインにビルド出力はtrackedでない。
+
+テストはLinux上で起動していない。性能評価なし。Windows UI・DPAPI・通知の実動作は未検証。脆弱性有無は判定できない。

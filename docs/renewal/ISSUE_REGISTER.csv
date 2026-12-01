@@ -1,0 +1,16 @@
+ID,分類,重要度,種別,対象ファイル,対象箇所,問題内容,根拠,再現条件,影響,改善案,検証方法,対応状況
+I-001,同期,高,潜在リスク,FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,123,削除がIf-Matchなし,DeleteEventAsyncはETagを受け取らない,計画後にGoogle側で編集されてから削除,リモート変更を消す可能性,条件付き削除と競合処理,モックで更新直後の削除と412を再現,未対応・追加調査必要
+I-002,同期,高,潜在リスク,FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,938,新規登録後の応答喪失でID未保存,InsertEventAsyncの後でMarkSyncedAsync,登録成功後に応答喪失、再同期,重複予定の可能性,安定ID等による冪等化をAPI仕様と共に検討,成功後通信切断を模擬し再試行,未対応・追加調査必要
+I-003,同期,高,確認済み挙動,FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,954,NotFound時に新規登録,IsNotFoundのcatchがInsertEventAsyncを実行,取得や更新時に404,削除やアクセス変更の意味により意図せぬ再作成の可能性,削除・アクセス変更・移動を区別し競合として提示,404をモックし各状態の期待動作を確認,未対応・追加調査必要
+I-004,同期,高,潜在リスク,FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,961,管理対象フィールドを一括代入,ApplyAppOwnedFieldsがdirty fieldsに関係なくSummary等を代入,同期前の変更判定とリモート編集が重なる場合,競合方針次第で他の変更が失われる可能性,フィールドごとの基準値と競合判定を検討,異なるフィールドの同時編集をモック検証,未対応・追加調査必要
+I-005,データ,中,確認済み挙動,FavGCalSchedulerClone.App/Services/CalendarRepository.cs,1193,Google IDは非一意インデックス,CREATE INDEX ix_events_google,同じcalendar_idとgoogle_event_idの複数行が作られた場合,同一予定の曖昧な対応付け,既存重複とNULLを調査後に一意制約を検討,合成DBで重複と移行を検証,未対応・追加調査必要
+I-006,同期,中,確認済み挙動,FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,156,繰り返しインスタンス取得は1ページ,NextPageTokenを処理しない。呼出元は最大20件,対象の前後1日範囲で20件超,該当インスタンスを見逃す可能性,ページを列挙し一致時に停止,21件以上のモックページ,未対応・追加調査必要
+I-007,認証,中,潜在リスク,FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,39,OAuth識別子が固定,personal-userをAuthorizeAsyncに渡す,アカウント切替,資格情報や同期状態の扱いが不明,アカウント識別と切替手順の設計,隔離したモックで切替とデータ分離を確認,未対応・追加調査必要
+I-008,セキュリティ,中,確認済み挙動,FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,937,Debug出力に件名・説明・場所,Debug.WriteLineの補間文字列,DEBUGビルドで同期,デバッガ等へ個人情報露出,機密値を出力しない,DEBUGビルドのログ収集で検証,未対応・追加調査必要
+I-009,検索,中,確認済み挙動,FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,162,取得・繰り返し展開後にメモリで検索,LoadEventsAsync後ExpandForRangeとWhere,大量予定または高頻度繰り返し,応答遅延・メモリ増加の可能性,絞り込みと段階展開を検討,合成データで時間・最大メモリを測定,未対応・追加調査必要
+I-010,検索,中,確認済み挙動,FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,213,全期間が1900年から2100年未満,EventSearchRange.Allの固定範囲,範囲外の予定を検索,全期間でも対象外,範囲を明示又は実データに基づき拡張,境界前後の合成予定を検索,未対応・追加調査必要
+I-011,検索,中,確認済み挙動,FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,162,検索と繰り返し展開にCancellationTokenがない,SearchEventsAsyncとExpandForRangeの引数,長時間検索中に再検索・画面終了,不要計算が継続する可能性,キャンセルを各層に伝播,合成データで途中キャンセルを確認,未対応・追加調査必要
+I-012,保守,中,確認済み挙動,FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,5,.NET 9を対象,net9.0-windows、Microsoft公式リリース一覧は2026-11-10終了,2026-12時点,サポート終了,.NET 10 LTS移行を次段階で設計,Windows実機とCloudでビルド・回帰試験,未対応・追加調査必要
+I-013,設計,中,改善提案,FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,1,同期サービスが2072行,wc -lと同期責務の存在,同期仕様を変更,保守と検証の負荷,API・計画・適用・診断を段階分離,既存動作の契約試験,未対応・追加調査必要
+I-014,設計,中,改善提案,FavGCalSchedulerClone.App/Services/CalendarRepository.cs,1,Repositoryが1295行,wc -lと各種責務,DB実装を変更,保守負荷,移行・検索・保存等を境界整理,移行・永続化回帰試験,未対応・追加調査必要
+I-015,設計,中,改善提案,FavGCalSchedulerClone.App/ViewModels/MainViewModel.cs,13,多数のpartialに責務が集中,MainViewModel partialと複数領域のファイル,画面機能を変更,状態と依存関係の追跡負荷,機能単位で状態とコマンドを整理,UI状態と回帰試験,未対応・追加調査必要
