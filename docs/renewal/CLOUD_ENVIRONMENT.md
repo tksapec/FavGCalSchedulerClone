@@ -1,3 +1,13 @@
+# Phase 1A Linux Core.Tests
+
+`FavGCalSchedulerClone.Core.Tests`は.NET SDK 10.0.404を使用する。project配下の`global.json`が10.0.404（同feature bandの最新featureへroll forward）を選択する。
+
+```bash
+DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh core-test
+```
+
+scriptは一時VSTest artifact folderを用意・削除し、net10 testhostから本番Core net9 assemblyを参照する。初回はNuGet restoreを含む。Core.TestsはSDK 9専用の現行Windows workflowとの互換性を保つためSolution外で、専用コマンドから実行する。`FavGCalSchedulerClone.Core` net9 projectのみSolutionに追加し、WPF Appがそれを参照する。Cloud再作成後のSDKは`DOTNET_SDK_VERSION=10.0.404 scripts/bootstrap-cloud.sh`で再導入する。
+
 # Cloud環境と再現手順（Phase 0A）
 
 確認日: 2026-12-01。Cloud環境の永続性契約は参照できず、セッション終了後のworktree・workspace・ホーム領域の保持範囲は未確認。環境再作成ではローカル導入SDK、NuGetキャッシュ、一時ファイルが失われる前提で、下記スクリプトから再作成できるようにする。

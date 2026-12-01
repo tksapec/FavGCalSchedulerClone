@@ -12,3 +12,8 @@
 - Phase 0J：全監査結果の統合・刷新方針の暫定案あり。0I未完了のため実装開始判定は保留
 
 Phase 0Iの実コード監査を続け、2026-12-01現在は基準tree282ファイル中12完了/93部分/177未調査。Phase 0Iと全体監査は未完了。統合設計は暫定案であり、全ファイル静的監査後に確定する。Windows実機、負荷/障害注入、脆弱性CLIの確認も別ゲート。Phase 1Aの小規模Linux Core.Tests基盤のみ監査と並行して許可された。
+
+
+## Phase 1A先行slice
+
+Cloud Linux上でCalendarWeekNumberのCore.Testsを実行できるnet9 Core/net10 testhost構成を追加（3件成功）。全体のアーキテクチャ刷新やPhase 0監査完了を意味しない。

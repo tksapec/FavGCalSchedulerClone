@@ -2,7 +2,7 @@
 
 対象基準main `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチ`renewal/develop`、開始HEAD `1dc6a5039d2413c5ba7c30a03f08cf99cb248cc2`。指示書 `renewal/instructions` SHA `566202b98999cdb7fdea8bac3212dcdeca96dda6`を参照し、mergeせず。
 
-0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。アプリ/既存テスト/schema/依存/workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。テストはLinuxにWindows Desktop runtimeがないため未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
+0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。Phase 1AではApp project reference、Solution、Core/Core.Tests projectとCloud専用test commandを限定変更した。アプリ本体の機能、既存test source、schema、既存package、workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。旧Windows test suiteはLinux未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
 前回状態を更新し、基準tree 282ファイルの監査台帳は12監査完了、93部分調査、177未調査。今回実際に読んだApp/ViewModel-support/UI/test filesを反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
@@ -15,6 +15,8 @@
 |0H|静的監査・公式advisory feed照合。vulnerability CLI報告未取得|
 |0I|継続中。282中12完了/93部分/177未調査|
 |0J|暫定案。実コード監査の進捗に合わせて更新|
+
+Phase 1A限定基盤: **完了**。実production sourceをCore net9 assemblyへ抽出し、Linux Core.Tests net10から3件実行、3成功。SDK 9.0.318でsolution cross-buildも再確認。実装範囲はweek-number一型のみ。
 
 詳細は `LIFECYCLE_REMINDER_AUDIT.md`, `SECURITY_DEPENDENCY_AUDIT.md`, `TEST_CLASSIFICATION.csv`, `TEST_AUDIT.md`, `RENEWAL_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`。今回の限定Phase 1Aを超えるコード変更には別途指示を要する。
 

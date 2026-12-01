@@ -4,7 +4,7 @@
 - D-014: local DB/backupの暗号化は自動導入しない。鍵回復、旧backup互換、Windows ACLを調査し、必要なら任意backup暗号化から評価する（I-026）。
 - D-015: 現行test sourceはA6/B84/C1/D37/E1に分類。Linux testは純.NET projectをApp/WPF依存から分離した後に限り実行可能とする。
 - D-016: 0G〜0J統合案は監査未完了のため暫定。全面監査前に全体設計を確定しない。限定的な先行実装は個別指示がある場合に限り、その許可範囲内で行う。
-- D-017: Phase 1Aの最初のLinux動作テストはCalendarWeekNumberに限定。同じAppソースをnet9/net10 multi-target CoreへCompile Linkし、Appのnet9 assemblyはCore referenceを使う。既存Windows testsは残し、既存test sourceもCore.Testsからlinkしてコピーしない。正式な純.NET責務抽出は後続バッチ。
+- D-017: Phase 1Aの最初のLinux動作テストはCalendarWeekNumberに限定。同じAppソースをnet9.0 Core assemblyへCompile Linkし、Appはそのassemblyを参照。既存Windows testsは残し、既存test sourceもnet10 Core.Testsからlinkしてコピーしない。Core.Testsは現行SDK9専用workflow互換のためSolution外の専用command。正式な純.NET責務抽出は後続バッチ。
 
 - D-001: 現在の `work` のHEADをまず測定。リモートmainが1コミット先行しているが、ブランチの無断変更は行わない。最新mainの評価は未実施。
 - D-002: アプリ本体・DBスキーマ・依存関係・TFMの変更をせず、管理文書のみ作成。

@@ -11,6 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Models\CalendarWeekNumber.cs" />
+    <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="Data\JapaneseHolidays.csv" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <PackageReference Include="Google.Apis.Calendar.v3" Version="1.74.0.4073" />

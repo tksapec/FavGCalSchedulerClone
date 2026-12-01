@@ -31,7 +31,7 @@ DomainとApplicationの境界がDTO/mapper過多になる場合はCoreへまと�
 
 ## 実装開始ゲート
 
-実装着手前の一般ゲートとして基準main 282ファイルの静的監査を完了する。指示書で許可されたPhase 1Aの先行sliceは`CalendarWeekNumber`に限定し、実production sourceをnet9/net10 multi-target CoreへCompile Link、Appはnet9 Core referenceを使う。既存test sourceもCore.Tests net10.0へCompile Linkして同じテストを実行し、コードを複製しない。これは本番net9 assemblyをLinux実行した証拠ではなく、正式な純.NET責務抽出は後続バッチ。Windows UI、DPAPI、通知、tray、DPI、UI AutomationはWindows実行環境の承認済みゲートとする。
+実装着手前の一般ゲートとして基準main 282ファイルの静的監査を完了する。指示書で許可されたPhase 1Aの先行sliceは`CalendarWeekNumber`に限定し、実production sourceをnet9.0 Core assemblyへCompile Link、Appも同じCoreを参照する。既存test sourceをCore.Tests net10.0へCompile LinkしてLinux testhostからproduction Core net9 assemblyを実際に呼び出す。SDK9専用の既存workflowを維持するためCore.TestsはSolution外の専用commandにした。正式な純.NET責務抽出拡張は後続バッチ。Windows UI、DPAPI、通知、tray、DPI、UI AutomationはWindows実行環境の承認済みゲートとする。
 
 ## 未決事項
 

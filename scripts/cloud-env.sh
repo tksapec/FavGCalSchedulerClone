@@ -25,5 +25,13 @@ case "${1:-check}" in
   test)
     dotnet test "$repo_root/FavGCalSchedulerClone.sln" -p:EnableWindowsTargeting=true --no-restore
     ;;
-  *) echo "usage: $0 {check|restore|build|test}" >&2; exit 2 ;;
+  core-test)
+    (
+      cd "$repo_root/FavGCalSchedulerClone.Core.Tests"
+      artifacts_directory="$(mktemp -d)"
+      trap 'rm -rf "$artifacts_directory"' EXIT
+      VSTEST_ARTIFACTS_DIRECTORY="$artifacts_directory" dotnet test FavGCalSchedulerClone.Core.Tests.csproj
+    )
+    ;;
+  *) echo "usage: $0 {check|restore|build|test|core-test}" >&2; exit 2 ;;
 esac

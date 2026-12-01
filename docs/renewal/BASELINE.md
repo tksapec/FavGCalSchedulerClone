@@ -1,5 +1,11 @@
 # ベースライン（Phase 0A、2026-12-01）
 
+## Phase 0I/1A closure update（2026-12-01）
+
+監査台帳は基準282件中12完了/93部分/177未調査。限定Core.Tests基盤で`./scripts/cloud-env.sh core-test`をSDK 10.0.404から実行し、production `FavGCalSchedulerClone.Core` net9.0 assemblyに対する既存週番号テスト3件が成功、失敗0、skip0。最初の実行ではVSTest artifacts環境変数の警告が出たため、再現scriptで一時artifact directoryを設定し再実行、警告なしで3/3成功。
+
+.NET 9 SDK 9.0.318を明示選択し、更新後SolutionのrestoreとWindows cross-buildも成功。warning 0/error 0。新しいnet10 Core.Testsは既存workflowを壊さないためSolution外の専用test commandで実行する。旧WPFテストsuite、Windows実機/UI、通知、DPAPI、実Calendarは未実行。
+
 ## Phase 0G〜0J再確認（2026-12-01）
 
 基準tree管理対象282件。監査coverageは0完了/92部分/190未調査。テストsourceは129個別分類、A6/B84/C1/D37/E1、Fact/Theory属性800、Assert呼出文字列3042（実行test case数ではない）。Linux Windows Desktop runtime欠落によりtests未実行。SDK10.0.404 restore/build成功、warning/errorなし。Vulnerability CLIは内部例外、NuGet公式feedの33 unique ID/version照合は当日advisory matchなし（脆弱性不存在を意味しない）。詳細は`SECURITY_DEPENDENCY_AUDIT.md`。

@@ -1,3 +1,9 @@
+## Phase 1A実装結果
+
+`FavGCalSchedulerClone.Core`を追加し、既存`App/Models/CalendarWeekNumber.cs`をCompile Linkする。Coreはnet9.0でWindows API/WPF参照なし。Appのsource duplicateを除外してProjectReferenceへ変更し、Appとtestsが同じCore assembly APIを利用する。
+
+`FavGCalSchedulerClone.Core.Tests`はnet10.0、Core net9.0をProjectReference、既存`CalendarWeekNumberTests.cs`をCompile Linkする。SDK 10.0.404をproject-local global.jsonで選び、`./scripts/cloud-env.sh core-test`でLinux実行する。3件実行・3件成功。Core.TestsをSolutionに入れないのは、SDK 9.0.318のみを設定する現行Windows workflowがnet10 projectをrestore/testしないようにするため。solutionにはCore net9.0のみを追加した。これは一型の実績で、純.NET分離完了を意味しない。
+
 # Linuxでのテスト可能化：初期設計調査（Phase 0A）
 
 現状は単一の `FavGCalSchedulerClone.App` が `net9.0-windows10.0.17763.0` とWPFを使うため、モデルや純粋サービスのコードもWindows Desktop参照に連結し、テストdll自体がLinuxでロードできない。Google API、SQLite、DPAPI、WPF通知・UIは別々の境界へ分ける余地がある。

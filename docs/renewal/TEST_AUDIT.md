@@ -8,7 +8,7 @@
 
 `CalendarWeekNumberTests.cs`の3つのFactはproduction methodを呼ぶ。ISO年の跨ぎで週番号/tooltip、日曜開始のISO Monday、6行数を実値にassertしている。mock/stubやソース文字列一致ではない。残るtest不足は全行の7日連続性、ISO week 52/53の境界パターン、month gridとのUI binding。Windows suiteは従来Windows専用として残す。
 
-Phase 1Aでは同一の既存modelソースとtest sourceをCompile Linkし、net10.0 Core.Testsで同じ実装をLinux実行する。Appはmulti-target Coreのnet9.0をproject referenceし、App内compile duplicateを除く。model/testをコピーしない。本番Appのnet9 assembly上でテストしたことにはならず、net10 targetで同一ソースを実行する限定基盤である。
+Phase 1A実装では既存modelソースをnet9.0 Core assemblyへCompile Linkし、Appも同じassemblyを参照する。既存test sourceはCore.Tests net10.0からCompile Linkする。Linuxで.NET10 testhostがproduction Core net9 assemblyを参照して既存3 Factを実行し、3/3成功・失敗0・skip0となった。model/testをコピーしていない。本番WPF Appの実動作を検証したことにはならない。
 
 ## 構造・文字列検査の扱い
 
