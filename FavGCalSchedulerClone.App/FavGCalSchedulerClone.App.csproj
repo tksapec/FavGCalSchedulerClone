@@ -43,6 +43,8 @@
     <Compile Remove="Services\AppPaths.cs" />
     <Compile Remove="Services\BackupService.cs" />
     <Compile Remove="Services\CalendarRepository.cs" />
+    <Compile Remove="Models\SyncPersistenceModels.cs" />
+    <Compile Remove="Repositories\ISyncOperationRepository.cs" />
     <Compile Remove="Services\CalendarRepositoryAtomicWriter.cs" />
     <Compile Remove="Services\CalendarTagAtomicWriter.cs" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />

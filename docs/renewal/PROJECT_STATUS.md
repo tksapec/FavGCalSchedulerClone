@@ -21,6 +21,9 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
 |2B|完了: Application同期engine分離・fake Google API/実SQLiteでLinux動作テスト247件|
 |2C|完了: I-001条件付き削除・412保留、I-003既存IDの404再作成停止、I-006 instancesページング、I-008 Debug出力最小化。Linux 258件成功|
+|3A|部分実装: versioned SQLite migration/create intent/snapshot storage。identity・legacy resolution gate未達。Linux 265件成功|
+|3B|未着手: 3A gate成立までstable-ID production Create/recoveryを有効化しない|
+|3C|未着手: snapshot persistenceのみ。merge engineは未実装・未接続|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。
 

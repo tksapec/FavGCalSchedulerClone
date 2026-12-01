@@ -199,3 +199,20 @@ Google SDK fake HTTPで2ページ目、empty/repeated-token path、filter継続�
 同期Debug outputからtitle/description/location/date-time/Google event ID/calendar ID/local event IDを取り除いた。aggregate request/update countsだけを残す。保存されるユーザー向けsync diagnosticsにはtitle/calendar/ID/error textが引き続き含まれ、アクセス/保持/エクスポート運用の見直しはPhase 0Hに残す。実ログ採取は行っていない。
 
 Phase 2C終了時のLinux suiteは258 passed/0 failed/0 skipped、Solution Release cross-build 0 warning/0 error。SQLite schema/SQL/migrationは変更していない。I-002 ambiguous Insert recovery/outboxとI-004 field-level 3-way mergeは未解決。
+
+
+## Phase 3A〜3C差分（2026-12-01）
+
+### Phase 3A部分基盤
+
+対象開始HEAD `d7447ebd463d47e6d1d006aa47c399f8a3614482`。`FavGCalSchedulerClone.App/Services/CalendarRepository.cs`にschema version checkとv0→v1 transactionを追加。`PRAGMA user_version`が現在versionより大きい時、journal mode/schema変更より前に拒否する。v0では現行legacy migrationに加え、`sync_create_operations`と`sync_event_snapshots`を作りversionを確定する。既存eventsのGoogle ID/ETag/dirty/tombstone/recurrence/time/reminder列を書き換えない。将来version testとmigration failure rollback testを合成SQLiteで確認。
+
+新規`Models/SyncPersistenceModels.cs`、`Repositories/ISyncOperationRepository.cs`がCreate intent/stateおよびschema-version付きremote field snapshotを定義。`SaveNewEventWithCreateOperationAsync`は新規local eventと未binding `PendingBinding` operationを一transactionで保存し、operation marker unique制約エラー時のtransaction rollbackを確認。更新時はoperation ID/marker/local event/revision/created+updated timestampのCASを使い、null bindingは一度埋められるが異なるaccount/calendar値へは差替えられない。operationにはOAuth token/credential fieldを持たない。Snapshot PKはlocal event/account binding/calendar/remote eventのcomposite key。
+
+### 安全ゲート評価
+
+この基盤は未接続。現行UI create call sitesはatomic APIを呼ばず、engineはoperation tableを参照しない。既存DBにbindingを確認させるUI/設定もなく、Google API `calendarList.primary`の実IDを使ったaccount切替・primary alias guardも未実装。旧dirty/unbound rowsをambiguousとして分類・明示解決する導線とGoogle ID重複diagnostics/holdもない。従ってPhase 3Aは**部分完了**であり、Phase 3Bのproduction Create変更およびPhase 3C merge pathを開始しない。3Aのschema migrationだけで既存の行や同期処理を削除/無効化していない。
+
+3Bで必要なstable remote ID/private marker・成功後応答喪失/409/404照合・pull/410/restore対応、3Cのfield-level merge/legacy snapshot bootstrap/unsupported field holdはいずれも未実装。I-002/I-004は未解決。I-005 duplicate mapping、I-007 OAuth固定user keyも未解決。
+
+現行作業tree tests: `./scripts/cloud-env.sh test` 265 passed/0 failed/0 skipped（Phase 2C baseline 258に7追加）。Solution Release cross-build 0 warning/0 error。全テストはsynthetic SQLite、Google API/OAuth/実ユーザーDBなし。

@@ -33,3 +33,12 @@ Cloud Linux上でCalendarWeekNumberのCore.Testsを実行できるnet9 Core/net1
 - 2C（完了）: conditional Delete/Update、404再作成防止、instances pagination、Debug PII削減。全suite 258 tests。
 
 現在も全ファイル監査は282対象中30完了/90部分/162未調査。I-002のInsert曖昧結果とI-004のfield-level merge設計を急いで実装せず、次の指示範囲として保持する。
+
+
+## Phase 3A〜3C実施ゲート
+
+- 3A: 部分実装のみ。SQLite schema version/transactional migration/create intent + snapshot storage foundationは追加。Cloud testsは265件成功。アカウント初回binding・legacy dirty ambiguityの明示解決・duplicate mapping hold・Create call-site/outbox integrationが未達。
+- 3B: 未着手。3Aの安全ゲートが未達のためCreate送信を安定Google ID/operation markerへ切替えない。
+- 3C: 未着手。snapshot persistenceのみ。純merge/sync pathは未接続で既存whole-event policyが残る。
+
+次の優先順: (1) account/calendar bindingの確認導線と不一致時write/token更新停止、(2) legacy dirty/create ambiguityとduplicate Google mappingの明示診断・resolve/hold、(3) new event save/create intentのproduction atomic integration + outbox sync. ここが合成DB/復元/競合テストで通るまで3B/3Cへ進まない。

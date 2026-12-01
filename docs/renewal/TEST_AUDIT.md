@@ -47,3 +47,8 @@ Core.Testsに本番Infrastructure projectを参照させ、既存のrepository/m
 ## Phase 2C同期安全性・ページング動作テスト
 
 `./scripts/cloud-env.sh test`で258 passed/0 failed/0 skipped。追加testは通常予定/繰り返し例外のIf-Match Delete、missing ETag保留、412→競合計上とdirty維持、Delete 404→tombstone/token保持、通常予定Get/Update 404→再Insertしない、conditional Updateのmissing ETag保留。Google Calendar SDK fake HTTP handlerでDELETE method/path/If-Match、Instances 2ページ目・全query維持・繰返しtoken検出を確認。さらに本番SQLite + Application engine + Google SDK adapterを統合し、2ページ目のrecurrence exceptionをID解決して条件付きUpdateするテストを実行。
+
+
+## Phase 3A SQLite永続化テスト
+
+Cloud `./scripts/cloud-env.sh test`: **265 passed/0 failed/0 skipped**（Phase 2C比7件追加）。新規`SyncPersistenceCoreTests`はproduction Infrastructure SQLiteでschema version/idempotent Initialize、未知future schemaの副作用なし拒否、legacy schema migration失敗のtransaction rollback、legacy event/dirty/ETag/recurrence/offset state保持、event+create intent atomic rollback、persisted operation binding CAS、不一致binding拒否、snapshot account/calendar/remote namespaceと再起動後読取を確認。Google実API、OAuth、実データは使用しない。Create intent/snapshotは同期engine未接続で、ambiguous Create回復/3-way mergeのbehavior testとはみなさない。

@@ -72,3 +72,8 @@ Application同期engine/Infrastructure Google SDK client adapter分離後、Rele
 ## Phase 2C current baseline
 
 Release Solution cross-build: 0 warning/0 error。Linux Core.Tests: 258 passed/0 failed/0 skipped。2C合成testはGoogle SDKをfake HTTPへ接続し、実API通信なし。既存Windows test assemblyはcross-buildでコンパイルされるが、Windowsでの実行は未実施。
+
+
+## Phase 3A current verification
+
+開始HEAD `d7447ebd463d47e6d1d006aa47c399f8a3614482`。Cloud `scripts/cloud-env.sh test`: 265 passed/0 failed/0 skipped。Release solution cross-build 0 warning/0 error。追加7 SQLite testsを含み、既存suite 258件維持。NuGet dependency/version変更なし。Windows runtime/UI test、GitHub Actions、Google OAuth/APIは実行なし。

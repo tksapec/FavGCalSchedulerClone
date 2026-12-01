@@ -2,7 +2,7 @@ using FavGCalSchedulerClone.App.Models;
 
 namespace FavGCalSchedulerClone.App.Repositories;
 
-public interface ICalendarSyncRepository : IEventRepository, ISettingsRepository, ISyncStateRepository
+public interface ICalendarSyncRepository : IEventRepository, ISettingsRepository, ISyncStateRepository, ISyncOperationRepository
 {
     Task<CalendarEvent?> FindEventByIdAsync(string? id);
     Task<bool> UpdateGoogleReminderMetadataAsync(string calendarId, string? googleEventId, int? reminderMinutesBeforeStart,

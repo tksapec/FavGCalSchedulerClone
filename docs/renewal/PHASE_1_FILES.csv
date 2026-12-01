@@ -18,3 +18,6 @@ FavGCalSchedulerClone.Core/Models/DefaultEventColorPalette.cs,2B,production sour
 FavGCalSchedulerClone.Core/Repositories/ICalendarSyncRepository.cs,2B,production source,complete,application sync persistence port implemented by production SQLite repository
 FavGCalSchedulerClone.Infrastructure/GoogleCalendarClientAdapter.cs,2B,production source,complete,Google SDK client adapter extracted from App OAuth composition
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,2B,test source,complete,"fake HTTP tests validate PUT/DELETE If-Match, Instances pagination/token loop, and 2-page sync selection with real SQLite"
+FavGCalSchedulerClone.App/Models/SyncPersistenceModels.cs,3A,production model,partial,Defines persisted create operation state and versioned remote event snapshot; not wired to sync engine
+FavGCalSchedulerClone.App/Repositories/ISyncOperationRepository.cs,3A,repository contract,partial,"Atomic local create + intent, operation CAS and snapshot methods; no current UI caller"
+FavGCalSchedulerClone.Core.Tests/SyncPersistenceCoreTests.cs,3A,Cloud runtime tests,complete,"Seven synthetic SQLite migration, rollback, persistence and CAS tests; does not prove network recovery"

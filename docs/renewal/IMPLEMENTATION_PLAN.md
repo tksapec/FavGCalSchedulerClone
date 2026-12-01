@@ -42,3 +42,16 @@ Coreは現在`net10.0`。WPF非依存のイベントモデルとユーティリ�
 ## Phase 2C実施記録
 
 Conditional DELETE/UPDATEはETagなし・conditional client非対応で実行しない。Delete 412/404、update 404はdirty/local tombstoneとsync tokenを保持して失敗診断へ。明示的なremote `cancelled`状態は既削除確認として扱う。通常予定の既存Google IDの404時Insert fallbackは削除し、真の新規予定Insertは保持。Instances adapterは全ページ取得、pageToken loopを防止。Debugの件名/本文/場所/日時/ID出力を除去。Google SDK fake HTTPと本番SQLiteをつなぐ2ページ目recurrence exception sync testを追加。Linux Core.Tests 258 passed、Solution Release cross-build 0 warning/0 error。I-002/I-004は次の設計/実装課題に残す。
+
+
+## Phase 3A〜3C実施状況（2026-12-01）
+
+### 3A: 部分実装・安全ゲート未達
+
+開始HEAD `d7447ebd463d47e6d1d006aa47c399f8a3614482`。`CalendarRepository.InitializeAsync`はSQLite `user_version` 0→1を単一transactionで適用し、既存events/settings/tagsのデータ列・ID・dirty/ETag/recurrence/reminderを変更せず、create operation/snapshot tableを追加する。将来versionはテーブル/列/seed変更前に拒否。atomic event+create intent APIはlocal event挿入とoperation intent挿入を同transactionに置き、intent挿入失敗時は両方rollbackする。operation更新はidentity/operation marker/local revision/current timestampのCASと、既存bindingと異なるbindingを拒否する制約を持つ。snapshot keyはlocal/account binding/calendar/remote IDの組合せ。テストはmigration成功/失敗rollback/未知future version/再初期化/atomic rollback/CAS binding/persistenceを含む7件。
+
+**未達:** 現行local create call sitesはatomic APIを呼ばず、sync engineはoutboxを読まない。明示的account binding UI/state、primary calendar実ID確認、既存dirty行のambiguous分類・利用者解決、duplicate Google ID診断も未実装。新しいmigration自体は既存行を保つが、identityの帰属を決めない。アプリは旧来のsync経路を維持するため運用停止は起きない一方、I-002/I-004が解消したとは扱わない。3A gate未達につき3B/3Cのproduction send/mergeは実装しない。
+
+### 3B/3C: 未着手（gate待ち）
+
+Stable Google ID/extended marker、応答不明時のsame-ID照合、pull/410/restore recovery、field-level merge関数とsync integrationは未実装。3Cに備える同期snapshot storageだけを追加した。今後3A binding・legacy ambiguity resolutionとduplicate holdを完成し合成DB testsで安全を確認するまでproduction syncに接続しない。

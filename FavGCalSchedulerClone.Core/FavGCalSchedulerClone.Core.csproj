@@ -33,6 +33,8 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Models\EventDisplayColors.cs" Link="Models\EventDisplayColors.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarInfo.cs" Link="Models\GoogleCalendarInfo.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\SyncDiagnostics.cs" Link="Models\SyncDiagnostics.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\SyncPersistenceModels.cs" Link="Models\SyncPersistenceModels.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Repositories\ISyncOperationRepository.cs" Link="Repositories\ISyncOperationRepository.cs" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />

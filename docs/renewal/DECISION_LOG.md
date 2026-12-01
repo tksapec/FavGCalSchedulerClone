@@ -22,3 +22,5 @@
 
 - D-018: .NET 10.0.404をroot global.jsonで選び、`rollForward=latestFeature`（同minor内の新しいfeature bandを許す、prerelease無効）とする。App/Windows Testsはnet10.0-windows10.0.17763.0、Core/testsはnet10.0。Windows最低API target 17763を保つ。
 - D-019: Linux workflowはCore.Testsのみ、Windows workflowはSolution全テスト+coverageとする。release scriptはSDK10の`--artifacts-path`、一意temp、排他mutexとrollback可能なpublish directory swapを使う。PowerShell実行環境なしのため同等dotnet publishは確認したがscriptは未実行。
+
+- D-020: Phase 3Aではschema version 0→1とCreate operation/snapshotの永続store APIだけを先行する。初回アカウントbinding、legacy dirty ambiguity、duplicate Google mappingの診断/利用者解決がない状態でoutbox送信経路を有効化しない。3A gate未達のため3B/3C本番経路は停止。旧versionへ戻す場合はbackupをrestoreし、新schema DBを旧binaryで開いて同期安全とはみなさない。

@@ -75,3 +75,6 @@ Phase 2B: `.NET SDK 10.0.404`でNuGet復元成功。`DOTNET_ROOT=/workspace/.dot
 
 
 Phase 2C: `.NET SDK 10.0.404`、NuGet復元成功。`DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh test` 258 passed/0 failed/0 skipped。`DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh build` Release solution cross-build 0 warning/0 error。Google SDK fake HttpClient handlerによるconditional DELETE/Instancesページング/同期実行を含む。外部Google API/OAuth/DPAPIは未使用。
+
+
+Phase 3A追加検証: `.NET SDK 10.0.404`; `DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh test` 265 passed/0 failed/0 skipped; `DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh build --configuration Release` 0 warning/0 error。新しい永続化テストは合成SQLiteを使い、実ユーザーDB/認証/Google外部通信なし。

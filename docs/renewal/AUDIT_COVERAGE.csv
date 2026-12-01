@@ -54,7 +54,7 @@ FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,本番Infrastru
 FavGCalSchedulerClone.App/Services/BulkEventUpdatePreviewFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/CalendarCsvService.cs,部分調査,0C CSV import/export,全文字コード/大量入力/外部sheet試験未実施
 FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,本番Infrastructure assemblyをLinuxから使用。schema migration、UTC ticks/offset、WAL、CAS、settings/event save/load検証,全SQL/全query/境界条件の静的監査と障害注入は未完了
+FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,Phase 3A schema version 0→1 transaction、future-version refusal、create operation/snapshot DDL、atomic save/CAS、legacy row preservation testsを確認,"account binding/UI, duplicate Google mapping guard, all SQL/query/full repository audit, backup restore/recovery safety and full App callers remain unaudited"
 FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,0C transaction/rollback,全caller/障害注入は未検証
 FavGCalSchedulerClone.App/Services/CalendarSegmentLayoutService.cs,部分調査,0E/0F month layout/performance,高密度表示のWindows計測未実施
 FavGCalSchedulerClone.App/Services/CalendarStatusFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
