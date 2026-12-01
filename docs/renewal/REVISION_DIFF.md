@@ -20,3 +20,10 @@
 |Tests/TagServiceTests.cs|marker保持・更新テスト追加|A/B候補。App targetのため現状Linux実行不能|
 
 上記14ファイルは差分を確認。変更されていないファイルの前回カバレッジは前回文書の根拠のまま引継ぎ、最新mainで全監査済みとはしない。
+# Phase 0G〜0J revision recheck
+
+基準main `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、Phase 0A〜0Fで参照した同一SHAとの差分は0ファイル。作業開始HEADは`1dc6a5039d2413c5ba7c30a03f08cf99cb248cc2`。指示書branch SHA `566202b98999cdb7fdea8bac3212dcdeca96dda6`はread-only参照。成果の文書差分は基準アプリコードの監査内容を変えない。
+
+## Phase 0G〜0J対象差分
+
+mainと前回調査対象は同一treeのため、対象アプリファイルの追加/変更/削除はない。Phase 0GでApp.xaml.cs、ApplicationStartupService、ReminderNotificationService、Notifier群、MainWindow終了経路、MonthEventLayer、設定/配置/interaction/async gateの関連コードと既存テストの対象を調査した。0Hはcredential保護、DB/backup/log/CSV/ZIP、配布script/workflow/dependenciesを確認した。0Iで全129テストソースを個別分類した。全282ファイルのその他の残存監査は未達である。

@@ -1,5 +1,7 @@
 # 現行機能一覧（暫定、READMEと一部コードによる）
 
+Phase 0G時点の追加確認: 通知はWPFアプリ内popupが実装され、右下に表示後14秒で閉じる。READMEのWindows通知ON/OFFとToast関連の設定プロパティは実装のアプリ内通知説明と整合するか確認が必要。Google Calendar側popup/email通知とは別管理。詳細は`LIFECYCLE_REMINDER_AUDIT.md`。これは全機能の網羅確認ではない。
+
 - 月・週・日表示、日付移動、ショートカット、ドラッグ＆ドロップ、予定・ToDo編集。
 - Google Calendar双方向同期、手動プレビュー、自動同期、競合処理と診断。
 - SQLite保存、タグ、検索、CSV入出力、FavGCalScheduler取込、ZIPバックアップ・復元。

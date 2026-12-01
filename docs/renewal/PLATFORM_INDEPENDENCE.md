@@ -33,6 +33,6 @@ Phase 0A文書の初期候補表は5プロジェクトと記述する一方、�
 
 DomainとApplicationを分ける場合はDTOとmappingが増えるため、現段階ではCore + Application境界を提案。SQLiteとGoogle APIはInfrastructureに置き、通知実装はplatform adapterへ分割する。依存方向はApp→Application/Core/Infra実装、Infra→Application ports/Core。Domain/ApplicationがWPF/Windows assembliesを参照しないことをビルド検査で保証する。テストプロジェクトを用途別に分けても、同一Windows依存プロジェクト参照が残る構造はLinux runnableにならない。
 
-## テスト分類（128ファイル、暫定）
+## テスト分類（129ソースファイル、ファイル単位確認）
 
-`TEST_CLASSIFICATION.csv` に一覧。ファイル名/文字列ヒューリスティックによる初期分類はA/B候補73、Dを含む構造検証41、B/C境界9、C/E候補5。カテゴリは混在し件数は相互排他的な監査済み判定ではない。Core移行可能テストの確定件数は0。D相当の多くが実ファイルの文字列を検査し、設定・UI wiringの特定を助ける一方、文字列存在は実動作を保証しない。例: `SettingsAtomicSaveSourceTests`、`ProtectedFileDataStoreSourceTests`。挙動テストと同等の回帰証明にはならない。Phase 0Iでメソッド単位に精査し、ソーステストを契約挙動テストに置換可能か判定する。
+`TEST_CLASSIFICATION.csv` に129ファイルを個別記録。主分類はA=6、B=84、C=1、D=37、E=1。AはWindowsアプリから純.NET型を切り出した後に移行候補、Bは依存分離後、CはWPF/Windows型を要する。Dはソース文字列/構造を検査し、設定や配線の検出には使えるが動作の証拠にはならない。37ファイルのうち挙動assertionとの混在はCSV注記を参照。集計は800個のFact/Theory属性と3042個のAssert呼出し文字列（実行ケース数ではない）。現行test projectはWPF Appを参照するnet9.0-windowsであり、Linux上での実行は不可。分類は完了したが、0I全ソース監査の代替ではない。

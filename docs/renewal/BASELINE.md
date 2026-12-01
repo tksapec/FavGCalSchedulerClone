@@ -1,5 +1,9 @@
 # ベースライン（Phase 0A、2026-12-01）
 
+## Phase 0G〜0J再確認（2026-12-01）
+
+基準tree管理対象282件。監査coverageは0完了/92部分/190未調査。テストsourceは129個別分類、A6/B84/C1/D37/E1、Fact/Theory属性800、Assert呼出文字列3042（実行test case数ではない）。Linux Windows Desktop runtime欠落によりtests未実行。SDK10.0.404 restore/build成功、warning/errorなし。Vulnerability CLIは内部例外、NuGet公式feedの33 unique ID/version照合は当日advisory matchなし（脆弱性不存在を意味しない）。詳細は`SECURITY_DEPENDENCY_AUDIT.md`。
+
 対象: `renewal/develop` / `ec1ebc34f290ef42844c4c852f7da2057bd3255a`。Debian 13.6 x64、SDK 9.0.318（/workspace/.dotnet）および追加SDK 10.0.101（/home/agent/.dotnet）。詳細はCLOUD_ENVIRONMENT.md。
 
 |コマンド|終了|結果|
@@ -24,3 +28,17 @@ Phase 0Aの当時記載値は293ファイル（現時点で集計元未確認。
 2026-12-01時点の`git ls-files`は297 path。Phase 0A/ChatGPT参照資料の監査対象blobと`AUDIT_COVERAGE.csv`は282 pathで一致する。差分15 pathは`docs/renewal/`内の管理文書13件と環境スクリプト2件（`scripts/bootstrap-cloud.sh`, `scripts/cloud-env.sh`）であり、コード監査対象manifestには含めない。Phase 0A記載の「管理対象293」はこの現在の297/282集計と一致せず、当時の集計元が保存されていないため差の理由は未確定。過去の値を推測で置換せず、現時点で再現できるgit/manifest値を優先する。
 
 0C〜0Fで確認したprovider synthetic probeは`.NET SDK 10.0.101`, runtime 10.0.1, `Microsoft.Data.Sqlite 10.0.8`, `SQLitePCLRaw.bundle_e_sqlite3 3.0.5`, SQLite 3.53.4。FTS5利用可。検索比較の6回合計(ms)は1k rows: LIKE 1.24 / FTS5 0.20、10k: 11.61 / 0.31、100k: 64.27 / 0.47。EXPLAINはLIKEがSCAN。測定対象は一時console appの単純synthetic SQLで、warmup/median/memory/index-build/write costなし。アプリ性能ベースラインではない。既存テストは再実行していない。
+
+## Phase 0G〜0Jベースライン（2026-12-01）
+
+基準mainは引き続き`ec1ebc34f290ef42844c4c852f7da2057bd3255a`。開発ブランチ`renewal/develop`の開始HEADは`1dc6a5039d2413c5ba7c30a03f08cf99cb248cc2`。ソースコード差分はなく、Phase 0管理文書/Cloud環境スクリプトがmainに追加されている。
+
+|コマンド|終了|結果|
+|---|---:|---|
+|`/home/agent/.dotnet/dotnet restore FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true -p:NuGetAudit=true -p:NuGetAuditMode=all --force --verbosity minimal` (SDK 10.0.404)|0|App/Tests復元成功。警告なし。NuGet sourceはnuget.org。TFM/package referenceは変更なし|
+|`/home/agent/.dotnet/dotnet build FavGCalSchedulerClone.sln -p:EnableWindowsTargeting=true --no-restore --verbosity minimal`|0|Windows向けcross-build成功。0 warnings、0 errors、17.96秒|
+|`dotnet list ... package --vulnerable --include-transitive --no-restore` (SDK 10.0.101/10.0.404、app/test project)|1|各projectで`Sequence contains no matching element`。旧式・新式package listとvulnerableなしlistでも再現。CLI結果を取得できない|
+|NuGet vulnerability feed + `project.assets.json`照合|0|当日更新feedのbase/updateを取得し、復元済み52 project/package行（33 unique ID/version）を範囲照合。該当範囲なし。直接/推移依存・license metadataは`DEPENDENCY_INVENTORY.csv`。フィード照合はCLI audit reportの完全な代替ではない|
+|`dotnet test`|未実行|現行test projectが`net9.0-windows10.0.17763.0`でApp/WPFを参照し、Windows Desktop runtimeなし。前回と同じWindows依存のため再実行していない。テスト数0として扱う|
+
+SDK 10.0.404の追加は公式dotnet-install scriptから行い、SDK 9.0.318/10.0.101と共存。SDK 10.0.404と10.0.15 runtimeは公式ダウンロードページの2026-12-01時点情報を参照。現在の最新SDKとruntime patchを今後も更新確認する。

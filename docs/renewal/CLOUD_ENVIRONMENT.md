@@ -27,3 +27,17 @@ DOTNET_ROOT="$HOME/.dotnet" DOTNET_SDK_VERSION=10.0.101 ./scripts/bootstrap-clou
 ```
 
 再作成時に `/workspace/.dotnet` がなければ、導入SDKを9.0.318、10.0.101の順にユーザー領域へ導入する。セットアップは管理文書とスクリプトがGitに保存される。ユーザー環境自体の永続性は未確認。
+
+## Phase 0G〜0Jでの再確認（2026-12-01）
+
+- Cloud環境のsession後/再作成後の永続性は引き続き未確認。workspace、home、NuGet cache、SDKの永続を前提にしない。
+- OS: Debian GNU/Linux 13、x86_64。workspace overlayは63 GB、確認時2.1 GB使用・約58 GB空き。NuGet package cacheは`/home/agent/.nuget/packages`で417 MB。
+- `/workspace/.dotnet`はSDK 9.0.318のみ、runtime 9.0.20。`/home/agent/.dotnet`にはSDK 9.0.318、10.0.101、10.0.404と.NET/ASP.NET Core runtime 9.0.20、10.0.1、10.0.15を確認。Windows Desktop runtimeはない。
+- 公式.NET 10.0配布ページで2026-12-01時点の最新SDK 10.0.404、runtime patch 10.0.15を確認し、SDK 10.0.404をユーザー領域へ追加。SDK 9.0.318と既存SDK 10.0.101は削除/更新していない。SDKアーカイブ243,138,887 bytes。`scripts/bootstrap-cloud.sh`を2回実行し、2回目に既存SDK検出で終了することを確認。
+- SDK選択は`DOTNET_ROOT`とPATHで行う。SDK9の再現コマンドは`DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh check|restore|build|test`、SDK10は`DOTNET_ROOT=/home/agent/.dotnet ...`。このcheckoutに`global.json`はないため、共有root内では最も高いSDKが選択される。将来global.jsonを導入する場合は9/10両方の再現コマンドも更新する。
+- `dotnet`はlogin PATHには含まれていないため、既存の`scripts/cloud-env.sh`が`DOTNET_ROOT`をPATH先頭へ追加する方法を使用する。NuGet sourceは有効な`https://api.nuget.org/v3/index.json`。環境状態ではネットワークrestricted、GitHubとパッケージ配布に到達可能。`git ls-remote`は成功。restricted allow-listの永続設定、sudo/root、Windows実行環境の権限は確認できない。
+- Linuxで可能: .NET SDKによるWindows target cross-build、NuGet restore/audit、純.NET tests（将来分離後）、SQLite合成fixture、fake HTTP/API。現状のWPF test assemblyはWindows Desktop runtimeを参照し、Linuxで動作不可。
+- Linuxで実行不可/未確認: WPF表示・UI Automation、WinForms `NotifyIcon`、Windows toast、DPAPI、実機マルチモニター/高DPI、PowerShell配布スクリプト。`pwsh`/`powershell`/SQLite CLIは見つからず。Python sqlite3 3.53.1のFTS5は有効だが、app同梱SQLite検証とは別。
+- セッション後保持範囲、Cloud構成変更権限、remote desktop/Windows runnerは未確認。環境再作成用SDK導入コマンド、restore/build/testは既存スクリプトに記録済み。新しいスクリプトは追加していない。
+
+公式版情報: [.NET 10.0 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)、[.NET lifecycle](https://learn.microsoft.com/en-us/lifecycle/products/microsoft-net-and-net-core)。

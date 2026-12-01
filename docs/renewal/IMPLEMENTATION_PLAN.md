@@ -1,0 +1,18 @@
+# 実装ロードマップ案（Phase 0J 暫定）
+
+本計画は監査結果に基づく提案で、Phase 0Iの全ファイル静的監査が未完了のため未承認。各バッチの実装指示と受入確認を待つ。
+
+|順|バッチ|主な成果|受入条件/rollback|
+|---|---|---|---|
+|1|基盤と既存契約|net10 SDK pin、Domain/Applicationの空境界、Linux Core.Tests、既存net9検証を並行保持|Linuxでpure tests実行、Windows cross-build、Windows実行ゲート。旧アプリをリリース可能に保持|
+|2|pure logic抽出|日時、recurrence、検索、タグ、CSV、reminder判断|旧/新差分比較とgolden fixtures、キャンセル/上限、旧UIへadapterで戻せる|
+|3|repository境界/DB保護|ports、SQLite adapter、schema version、snapshot tests、restore rollback|合成旧DB migration roundtrip、failure injection、backup復元、旧版へrollback可能|
+|4|sync信頼性|account/calendar/event identity、outbox、ETag delete/update、3-way merge、API error policy|fake HTTPでtimeout/response loss/404/410/412/429/paging、dirty concurrent edit保護。実Google書込み前に別承認|
+|5|UI/通知|ViewModel use-case adapter、state/accessibility、shutdown drain、notification decision/delivery split|既存操作保持、Windows DPI/IME/keyboard/screen reader/tray/notify/manual acceptance|
+|6|security/distribution|log redaction、input size limits、backup encryption decision、pinned CI dependencies、release swap safety|synthetic hostile inputs、secret scan、license/advisory report、Windows clean install/upgrade/rollback|
+
+依存関係: 1→2/3、3→4、2/3/4→5、横断securityは全バッチ開始前に要件化し、6で配布検証。データ消失・同期重複/意図しない復元、トークン/PII露出を優先リスクとして先送りしない。各バッチは小さく可逆なcommit境界を持つ。GitHub Actionsを許可なく起動しない。
+
+## Phase 0残作業
+
+0A〜0Fは監査成果文書あり。0G/0Hは静的調査成果あり。0Iは基準tree 282ファイルで0完了/92部分/190未調査のため未完了。全ファイル静的監査を完遂し、統合レビューで本計画と追跡台帳を更新するまでPhase 0J確定・実装開始不可。
