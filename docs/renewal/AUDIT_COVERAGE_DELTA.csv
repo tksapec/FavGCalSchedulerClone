@@ -1,0 +1,19 @@
+﻿path,status,scope,remaining
+FavGCalSchedulerClone.Core.Tests/SyncPersistenceCoreTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarBindingGuardTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了
+FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Repositories/ISyncOperationRepository.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.EventEditing.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Core.Tests/ThreeWayTextMergeTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Core/Services/ThreeWayTextMerge.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る

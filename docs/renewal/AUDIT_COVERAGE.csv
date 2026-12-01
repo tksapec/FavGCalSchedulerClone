@@ -281,5 +281,3 @@ docs/superpowers/specs/2026-07-18-month-week-and-japanese-holidays-design.md,未
 docs/superpowers/specs/2026-08-28-reliability-review-remediation-design.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 docs/superpowers/specs/2026-10-25-responsive-month-navigation-design.md,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 scripts/publish-release.ps1,部分調査,全体読解・artifacts path一意化、mutex、staging/backup swap/rollback、expected exe checksを静的更新,pwshなし、実スクリプト未実行
-FavGCalSchedulerClone.Core.Tests/SyncPersistenceCoreTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了
-FavGCalSchedulerClone.Core.Tests/GoogleCalendarBindingGuardTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了

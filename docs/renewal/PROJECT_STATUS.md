@@ -1,4 +1,10 @@
-﻿## Phase 3A-2 / 3B（d2953c10 / 実装継続中）
+## Phase 3B closure / Phase 3C foundation (2026-12-01)
+
+開発ブランチ `renewal/develop`、開始/親SHA `05e3a3162b06e0730b4bc45772171c720b001bb7`。指示書 `renewal/instructions` SHA `269d7d88720a8624cc121af20851908255f971cb` を参照のみで使用し、マージしていない。Aではbackup復元時に未確定Createを保留し、旧token/snapshotを無効化。Ready削除はHTTP前にCAS取消、送信済み削除はGET照合、primary alias両方向の重複検出と台帳起点の回復preflightを追加した。Bではcopy/paste、CSV/FavGCal importの明示新規登録、Recurrenceの新規masterをatomic intent化し、SDK fake HTTPのPOST/GET/409回帰と不一致/404/取消/remote編集ケースを追加した。CではCreate応答のremote snapshot v2を保存し、独立テキスト変更向けの純3-way merge関数を追加したが、pull/updateの基準保存・production merge接続は未実施。
+
+合成SQLite/fake APIのCloud suiteは **300 passed / 0 failed / 0 skipped**。Release solution cross-buildは **0 warning / 0 error**、`git diff --check` 成功。WindowsDesktop runtime/実画面はCloudで未実行。Phase 3Bは未完了扱い: recurrence split exception等の作成入口、全要求race matrix、結果不明の利用者解決導線が残る。I-002は部分実装、I-004は未解決。詳細は `TEST_AUDIT.md` と `ISSUE_REGISTER.csv`。今回影響を確認した対象ファイルは `AUDIT_COVERAGE_DELTA.csv` に記録。
+
+## Phase 3A-2 / 3B（d2953c10 / 実装継続中）
 
 開発ブランチ`renewal/develop`、開始HEAD `a7ebc83e8ffe4aa852cb1954a5eb184d01c1d1ba`。指示SHA `d2953c1052e156ce0a594e2abaf7c80faca7287f`の3文書を参照のみで読み、開発ブランチへmergeしていない。
 
