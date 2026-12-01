@@ -60,3 +60,7 @@ DOTNET_ROOT="$HOME/.dotnet" DOTNET_SDK_VERSION=10.0.101 ./scripts/bootstrap-clou
 TFMはApp/Windows testsが`net10.0-windows10.0.17763.0`、Core/Core.Testsが`net10.0`。Windows target cross-buildでは`EnableWindowsTargeting=true`を使用する。`./scripts/cloud-env.sh check|restore|build|test`はrootで実行し、Linuxの`test`はCore.Testsのみ。Windows full suiteは`windows-test`。SDK9で再現する場合はrepoのglobal.json選択を満たす必要があり、同じrootからSDK9を強制する手順は現状用意していない。SDK9既存配布は保持する。
 
 SDK 10.0.404でNuGet復元成功。NuGet cacheは`/home/agent/.nuget/packages`（サイズは環境依存）。PowerShell/pwshは利用できず、`publish-release.ps1`自体は未実行。FDD/SCDの等価`dotnet publish`合成出力は両方成功。GitHub Actionsは変更したが起動していない。環境のセッション後永続性は未確認。
+
+## Phase 1C〜1D Core動作テスト
+
+再作成後、上記SDK setupの後に `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh restore`, `build`, `test`を順に実行する。ルート`global.json`によりSDK 10.0.404が選択される。Linux test commandはCore.Testsのみを対象とし、現在68 cases passed。CoreはIcal.Net 5.2.3の現行versionでRRULE/RDATE/EXDATE recurrence codeを含む。Windows-only WPF test assemblyはcross-buildするがLinuxで実行しない。PowerShell、実Windows UI、GitHub Actionsは未実行。
