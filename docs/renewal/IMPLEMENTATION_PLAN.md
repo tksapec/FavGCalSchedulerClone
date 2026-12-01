@@ -11,6 +11,8 @@
 |5|UI/通知|ViewModel use-case adapter、state/accessibility、shutdown drain、notification decision/delivery split|既存操作保持、Windows DPI/IME/keyboard/screen reader/tray/notify/manual acceptance|
 |6|security/distribution|log redaction、input size limits、backup encryption decision、pinned CI dependencies、release swap safety|synthetic hostile inputs、secret scan、license/advisory report、Windows clean install/upgrade/rollback|
 
+Phase 1Aの限定初回実装は上記Batch 1の先行sliceとして`CalendarWeekNumber`だけを対象にする。Domain/Application全体や.NET 10のApp移行は含めない。
+
 依存関係: 1→2/3、3→4、2/3/4→5、横断securityは全バッチ開始前に要件化し、6で配布検証。データ消失・同期重複/意図しない復元、トークン/PII露出を優先リスクとして先送りしない。各バッチは小さく可逆なcommit境界を持つ。GitHub Actionsを許可なく起動しない。
 
 ## Phase 0残作業

@@ -4,7 +4,7 @@
 
 0Gの通知・起動終了/常駐監査、0Hのセキュリティ・依存関係監査、0Iの129 test source分類、0Jの暫定アーキテクチャ/実装案を文書化した。アプリ/既存テスト/schema/依存/workflowは変更していない。NuGet復元・Windows cross-buildは成功、warning/errorなし。テストはLinuxにWindows Desktop runtimeがないため未実行。NuGet CLI vulnerability reportはSDK 10.0.404でも内部例外。公式feedに取得時点の33 package unique ID/versionを照合しadvisory matchなしだったが、CLIの障害原因と脆弱性不存在は断定しない。
 
-基準tree 282ファイルの状態は`AUDIT_COVERAGE.csv`: 0監査完了、92部分調査、190未調査。よって依頼の優先項目である全ファイル静的監査は未達、0IおよびPhase 0全体は未完了。129 test sourceはA6/B84/C1/D37/E1に分類したが、それはアプリ全ファイル監査を代替しない。統合案も暫定で、実装開始可とは判定しない。
+前回状態を更新し、基準tree 282ファイルの監査台帳は12監査完了、93部分調査、177未調査。今回実際に読んだApp/ViewModel-support/UI/test filesを反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 |Phase|状態|
 |---|---|
@@ -13,10 +13,10 @@
 |0C〜0F|静的調査成果あり。実機/負荷/異常系検証は未完了|
 |0G|静的監査成果あり。Windows/強制終了/故障注入未実施|
 |0H|静的監査・公式advisory feed照合。vulnerability CLI報告未取得|
-|0I|未完了。282中0完了/92部分/190未調査|
-|0J|暫定案作成。0I完了後に確定要|
+|0I|継続中。282中12完了/93部分/177未調査|
+|0J|暫定案。実コード監査の進捗に合わせて更新|
 
-詳細は `LIFECYCLE_REMINDER_AUDIT.md`, `SECURITY_DEPENDENCY_AUDIT.md`, `TEST_CLASSIFICATION.csv`, `RENEWAL_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`。次段階のコード変更には別途指示を要する。
+詳細は `LIFECYCLE_REMINDER_AUDIT.md`, `SECURITY_DEPENDENCY_AUDIT.md`, `TEST_CLASSIFICATION.csv`, `TEST_AUDIT.md`, `RENEWAL_ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`。今回の限定Phase 1Aを超えるコード変更には別途指示を要する。
 
 ---
 

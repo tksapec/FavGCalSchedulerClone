@@ -4,7 +4,7 @@
 
 通知/常駐/起動終了の静的所見は`LIFECYCLE_REMINDER_AUDIT.md`、データフロー/依存/配布は`SECURITY_DEPENDENCY_AUDIT.md`、テスト個別分類は`TEST_CLASSIFICATION.csv`を参照。新規課題I-022〜I-028を追加。二次起動時の既存window非活性化と通知成功後のfired-state永続化窓、終了時in-flight処理のdrain不在はコード経路で確認した挙動/潜在リスクであり、障害再現ではない。ローカルDB/backup暗号化はコード上見つからずOS ACLは未確認。CLIの脆弱性一覧は内部例外で取得できず、公式feed照合は日時点の限定結果。
 
-test source 129件をA6/B84/C1/D37/E1に分類した。基準mainの全282対象ファイルは0監査完了、92部分調査、190未調査。従って全ファイル静的監査は未完了。`RENEWAL_ARCHITECTURE.md`と`IMPLEMENTATION_PLAN.md`は暫定、実装開始判断を含まない。Phase 0は未完了。
+基準mainの282対象中、実読解したApp entry/resource/command、maintenance UI、schedule-editor state復帰、tray通知、月予定描画、week-number model/tests等を`AUDIT_COVERAGE.csv`へ反映。現在12監査完了、93部分調査、177未調査。test source 129件はA6/B84/C1/D37/E1。`TEST_AUDIT.md`は候補testの実assertionを追記した。全ファイル静的監査未完了のためPhase 0は未完了。統合設計は暫定。
 
 全面監査は未完了。Phase 0Bでは同期領域を重点調査し、対象と進捗は AUDIT_COVERAGE.csv、個別根拠・条件・提案は ISSUE_REGISTER.csv、詳細は SYNC_AUDIT.md。既存I-001～I-008を実装とテストに照合し、追加I-016を登録。ソース/モック根拠であり、通信障害の実環境再現ではない。
 

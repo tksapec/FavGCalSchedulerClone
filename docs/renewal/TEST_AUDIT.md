@@ -1,0 +1,19 @@
+# テスト品質監査（Phase 0I closure 1A）
+
+基準はmain `ec1ebc34f290ef42844c4c852f7da2057bd3255a`。既存記録の129 `.cs` はAssemblyInfo.csを含む。実際のxUnit test sourceは128ファイルで、AssemblyInfoはcollection parallelizationを無効化する設定のみ。`TEST_CLASSIFICATION.csv`は全129行を維持し、確認済み挙動/実assertionの根拠を対象別に更新中。今回、実読解バッチで11ファイルを監査完了、1ファイルを部分調査へ更新。テストファイル全件の詳細監査は未完了。
+
+## Calendar week number: Phase 1A first Linux execution target
+
+`FavGCalSchedulerClone.App/Models/CalendarWeekNumber.cs`は`System.Globalization.ISOWeek`とBCL型だけを使い、WPF/Windows API参照がない。recordのnamespace/public signatureはMainViewModelとMainViewModel.CalendarNavigationの3 callsiteで使用。月グリッド開始日をDateへ正規化し6行生成、日曜開始時は翌月曜をISO参照日とする。
+
+`CalendarWeekNumberTests.cs`の3つのFactはproduction methodを呼ぶ。ISO年の跨ぎで週番号/tooltip、日曜開始のISO Monday、6行数を実値にassertしている。mock/stubやソース文字列一致ではない。残るtest不足は全行の7日連続性、ISO week 52/53の境界パターン、month gridとのUI binding。Windows suiteは従来Windows専用として残す。
+
+Phase 1Aでは同一の既存modelソースとtest sourceをCompile Linkし、net10.0 Core.Testsで同じ実装をLinux実行する。Appはmulti-target Coreのnet9.0をproject referenceし、App内compile duplicateを除く。model/testをコピーしない。本番Appのnet9 assembly上でテストしたことにはならず、net10 targetで同一ソースを実行する限定基盤である。
+
+## 構造・文字列検査の扱い
+
+`D`分類はsource/project/README構造を直接読む検査。欠落した配線、保護句、設定値の存在検出には使えるが、文字列があることはruntime実動作を証明しない。例として`ReliabilityHardeningSourceTests`はSQLite package pin文字列とtransaction call順のsource textを確認する。CalendarWeekNumber testsとは証拠の種類を混同しない。D分類ファイルの全test methodを挙動試験へ置換するかは別途ファイル単位調査が必要。
+
+## 現状と再開対象
+
+今のテストプロジェクトは`net9.0-windows10.0.17763.0`でWPF Appを参照するため、Linuxでそのassembly/testhostを実行できない。今回の基盤はpure sourceの小範囲だけをLinuxで実行する。残る監査は`AUDIT_COVERAGE.csv`で状態管理し、未調査のUI/ViewModel/Dialog/App service、残るテストassertions、設定/配布/データ/文書を優先順で続ける。テスト実行、Windows UI/DPAPI、同期・DB障害注入を相互に代替したとは扱わない。
