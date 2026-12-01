@@ -1,7 +1,7 @@
 # Phase 0ロードマップ
 
-- Phase 0A：最新mainとの整合・Cloud環境の再現性確保（本作業）
-- Phase 0B：Google Calendar同期の徹底監査
+- Phase 0A：最新mainとの整合・Cloud環境の再現性確保（完了）
+- Phase 0B：Google Calendar同期の徹底監査（完了）
 - Phase 0C：DB・データ保護・バックアップの監査
 - Phase 0D：日時・繰り返し予定・ToDoの監査
 - Phase 0E：UI/UX・画面操作の監査

@@ -18,6 +18,8 @@
 
 ## 初期候補構成
 
+Phase 0A文書の初期候補表は5プロジェクトと記述する一方、下表はCore.TestsとWindows.Testsを含む6プロジェクトを列挙している。Phase 0Bでは内容を変更せず、この表記不整合を記録する。責務/TFM/依存方向を統合設計で決めるPhase 0Jまでに整理する。
+
 提案は当面5プロジェクトで、Domain単独の分割を増やしすぎない。純.NETを最初に実現し、責務が育った時点でDomain/Application分離を判断する。
 
 |Project|責務|依存|TFM候補|Linux|
