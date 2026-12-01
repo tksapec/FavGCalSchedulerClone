@@ -162,6 +162,15 @@ public sealed partial class MainViewModel
     private async Task SaveEventWithCalendarMoveAsync(CalendarEvent candidate, CalendarEvent? original)
     {
         NormalizeTimedEventTimeZoneOffsets(candidate);
+        if (original is null && !candidate.IsRecurrenceException)
+        {
+            var payload = JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(candidate));
+            await _repository.SaveNewEventWithCreateOperationAsync(
+                candidate,
+                SyncCreateOperation.CreatePending(candidate, payload));
+            return;
+        }
+
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository,
             PrepareCalendarMoveWrites(candidate, original));

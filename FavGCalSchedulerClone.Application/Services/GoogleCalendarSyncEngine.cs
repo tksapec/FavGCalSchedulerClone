@@ -13,6 +13,7 @@ public class GoogleCalendarSyncEngine
     private const string SyncLastResultKey = "sync:last-result";
     private const string SyncHistoryKey = "sync:history";
     private const string SyncLastFailuresKey = "sync:last-failures";
+    private const string CreateMarkerPropertyKey = "favgcalschedulerclone_operation_marker";
     private const int MaxSyncHistoryCount = 20;
     private readonly ICalendarSyncRepository _repository;
     private readonly IGoogleCalendarApi _googleCalendarApi;
@@ -146,10 +147,25 @@ public class GoogleCalendarSyncEngine
 
         foreach (var calendarId in await ResolveTargetCalendarIdsAsync(settings))
         {
+            if (!await EnsureCalendarIdentityUniqueAsync(calendarId, settings.GoogleCalendarSyncBinding!.PrimaryCalendarId, failures))
+            {
+                failed++;
+                continue;
+            }
+
             var syncToken = await _repository.GetSyncTokenAsync(calendarId);
             var dirtyEvents = (await _repository.LoadDirtyEventsAsync())
                 .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal)).ToArray();
-            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(dirtyEvents);
+            if (!await RecoverUncertainCreatesBeforePullAsync(client, calendarId,
+                    settings.GoogleCalendarSyncBinding!.BindingId, settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
+                    dirtyEvents, failures, cancellationToken))
+            {
+                failed++;
+                continue;
+            }
+            dirtyEvents = (await _repository.LoadDirtyEventsAsync())
+                .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal)).ToArray();
+            var unresolvedCreates = await GetUnlinkedDirtyNormalEventsAsync(dirtyEvents);
             if (unresolvedCreates.Length > 0)
             {
                 failures.AddRange(CreateAmbiguousCreateDiagnostics(calendarId, unresolvedCreates));
@@ -168,6 +184,8 @@ public class GoogleCalendarSyncEngine
             var execution = await ExecuteSyncPlanAsync(
                 client,
                 calendarId,
+                settings.GoogleCalendarSyncBinding!.BindingId,
+                settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
                 resolved.Plan,
                 failures,
                 reminderDefaults,
@@ -274,10 +292,25 @@ public class GoogleCalendarSyncEngine
 
         foreach (var calendarId in targetCalendars)
         {
+            if (!await EnsureCalendarIdentityUniqueAsync(calendarId, settings.GoogleCalendarSyncBinding!.PrimaryCalendarId, failures))
+            {
+                failed++;
+                continue;
+            }
+
             var calendarDirty = dirtyEvents
                 .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal))
                 .ToArray();
-            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(calendarDirty);
+            if (!await RecoverUncertainCreatesBeforePullAsync(client, calendarId,
+                    settings.GoogleCalendarSyncBinding!.BindingId, settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
+                    calendarDirty, failures, cancellationToken))
+            {
+                failed++;
+                continue;
+            }
+            calendarDirty = (await _repository.LoadDirtyEventsAsync())
+                .Where(item => string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal)).ToArray();
+            var unresolvedCreates = await GetUnlinkedDirtyNormalEventsAsync(calendarDirty);
             if (unresolvedCreates.Length > 0)
             {
                 var selectedAmbiguous = unresolvedCreates.Where(item => localIds.Contains(item.Id)).ToArray();
@@ -299,6 +332,8 @@ public class GoogleCalendarSyncEngine
             var execution = await ExecuteSyncPlanAsync(
                 client,
                 calendarId,
+                settings.GoogleCalendarSyncBinding!.BindingId,
+                settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
                 plan,
                 failures,
                 reminderDefaults,
@@ -352,6 +387,14 @@ public class GoogleCalendarSyncEngine
 
             if (string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
             {
+                if ((await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Count > 0)
+                {
+                    failed++;
+                    failures.Add(CreateOperationRecoveryDiagnostic(localEvent.CalendarId, localEvent.Id,
+                        "新規作成intentがある予定は送信済みの可能性があるため、通常のローカル変更破棄では削除しません。同期センターで登録状態を確認してください。"));
+                    continue;
+                }
+
                 if (!localEvent.IsDeleted)
                 {
                     if (await _repository.TryHardDeleteEventAsync(localEvent))
@@ -449,7 +492,13 @@ public class GoogleCalendarSyncEngine
         foreach (var calendarId in targets)
         {
             var failures = new List<SyncFailureDiagnostic>();
-            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(await _repository.LoadDirtyEventsAsync(), calendarId);
+            if (!await EnsureCalendarIdentityUniqueAsync(calendarId, settings.GoogleCalendarSyncBinding!.PrimaryCalendarId, failures))
+            {
+                allFailures.AddRange(failures);
+                continue;
+            }
+
+            var unresolvedCreates = await GetUnlinkedDirtyNormalEventsAsync(await _repository.LoadDirtyEventsAsync(), calendarId);
             if (unresolvedCreates.Length > 0)
             {
                 failures.AddRange(CreateAmbiguousCreateDiagnostics(calendarId, unresolvedCreates));
@@ -510,7 +559,14 @@ public class GoogleCalendarSyncEngine
 
         foreach (var calendarId in await ResolveTargetCalendarIdsAsync(settings))
         {
-            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(dirtyEvents, calendarId);
+            var duplicateFailures = new List<SyncFailureDiagnostic>();
+            if (!await EnsureCalendarIdentityUniqueAsync(calendarId, settings.GoogleCalendarSyncBinding!.PrimaryCalendarId, duplicateFailures))
+            {
+                skipped++;
+                continue;
+            }
+
+            var unresolvedCreates = await GetUnlinkedDirtyNormalEventsAsync(dirtyEvents, calendarId);
             if (unresolvedCreates.Length > 0)
             {
                 skipped += unresolvedCreates.Length;
@@ -591,6 +647,7 @@ public class GoogleCalendarSyncEngine
         var errorItems = new List<SyncPreviewItem>();
         var calendars = new List<SyncCalendarDiagnostic>();
         var dirtyEvents = await _repository.LoadDirtyEventsAsync();
+        var duplicateCheckFailures = new List<SyncFailureDiagnostic>();
 
         foreach (var calendarId in ResolveTargetCalendarIds(settings, dirtyEvents))
         {
@@ -599,7 +656,14 @@ public class GoogleCalendarSyncEngine
             var syncToken = await _repository.GetSyncTokenAsync(calendarId);
             calendars.Add(new SyncCalendarDiagnostic(calendarId, !string.IsNullOrWhiteSpace(syncToken), calendarDirty.Length));
 
-            var unresolvedCreates = GetUnlinkedDirtyNormalEvents(calendarDirty);
+            if (!await EnsureCalendarIdentityUniqueAsync(calendarId, settings.GoogleCalendarSyncBinding!.PrimaryCalendarId, duplicateCheckFailures))
+            {
+                errorItems.Add(new SyncPreviewItem(calendarId, null, null, "重複Google IDの確認待ち", null, "held",
+                    "同じカレンダーに同一Google予定IDを持つローカル行が複数あります。同期・自動削除は行わず、データを保持しました。"));
+                continue;
+            }
+
+            var unresolvedCreates = await GetUnlinkedDirtyNormalEventsAsync(calendarDirty);
             if (unresolvedCreates.Length > 0)
             {
                 errorItems.Add(new SyncPreviewItem(
@@ -1020,12 +1084,19 @@ public class GoogleCalendarSyncEngine
         string calendarId,
         CalendarEvent localEvent,
         CancellationToken cancellationToken,
-        Event? plannedRemoteEvent = null)
+        Event? plannedRemoteEvent = null,
+        string? accountBindingId = null,
+        string? primaryCalendarId = null)
     {
         if (localEvent.IsDeleted)
         {
             if (string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
             {
+                if (accountBindingId is not null && primaryCalendarId is not null)
+                {
+                    return await DeleteUnlinkedCreateAsync(client, calendarId, primaryCalendarId, accountBindingId, localEvent, cancellationToken);
+                }
+
                 await _repository.MarkSyncedAsync(localEvent);
                 return SyncPushOutcome.DeletedEvent;
             }
@@ -1052,9 +1123,13 @@ public class GoogleCalendarSyncEngine
 
         if (string.IsNullOrWhiteSpace(localEvent.GoogleEventId))
         {
-            var inserted = await client.InsertEventAsync(calendarId, localPayload, cancellationToken);
-            await _repository.MarkSyncedAsync(localEvent, inserted.Id, inserted.ETag);
-            return SyncPushOutcome.Pushed;
+            if (accountBindingId is null || primaryCalendarId is null)
+            {
+                throw new InvalidOperationException("A new event requires an explicit bound create intent.");
+            }
+
+            return await PushNewEventWithStableIdAsync(
+                client, calendarId, primaryCalendarId, accountBindingId, localEvent, localPayload, cancellationToken);
         }
 
         var remoteEvent = plannedRemoteEvent ?? await client.GetEventAsync(calendarId, localEvent.GoogleEventId, cancellationToken);
@@ -1063,6 +1138,263 @@ public class GoogleCalendarSyncEngine
         await _repository.MarkSyncedAsync(localEvent, lastSyncedGoogleEtag: updated.ETag);
         Debug.WriteLine("Push update succeeded and marked synced.");
         return SyncPushOutcome.Pushed;
+    }
+
+    private async Task<SyncPushOutcome> DeleteUnlinkedCreateAsync(
+        IGoogleCalendarClient client,
+        string requestedCalendarId,
+        string primaryCalendarId,
+        string accountBindingId,
+        CalendarEvent localEvent,
+        CancellationToken cancellationToken)
+    {
+        var operations = await _repository.LoadSyncCreateOperationsAsync(localEvent.Id);
+        if (operations.Count == 0)
+        {
+            await _repository.MarkSyncedAsync(localEvent);
+            return SyncPushOutcome.DeletedEvent;
+        }
+        if (operations.Count != 1)
+        {
+            throw new InvalidOperationException("削除対象予定のCreate intentが一意でないため、削除を保留しました。");
+        }
+
+        var operation = operations[0];
+        if (operation.State == SyncCreateOperationState.PendingBinding)
+        {
+            if (!await _repository.CancelPendingSyncCreateOperationAsync(operation, operation.UpdatedAtUtcTicks))
+            {
+                throw new InvalidOperationException("新規予定の送信状態が変化したため、削除を次回同期へ保留しました。");
+            }
+
+            await _repository.MarkSyncedAsync(localEvent);
+            return SyncPushOutcome.DeletedEvent;
+        }
+
+        var canonicalCalendarId = string.Equals(requestedCalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+            ? primaryCalendarId
+            : requestedCalendarId;
+        if (!string.Equals(operation.AccountBindingId, accountBindingId, StringComparison.Ordinal)
+            || !string.Equals(operation.CalendarId, canonicalCalendarId, StringComparison.Ordinal)
+            || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("削除対象のCreate intentが現在のアカウント・カレンダーと一致しないため保留しました。");
+        }
+
+        if (operation.State == SyncCreateOperationState.Ready)
+        {
+            var savedPayload = JsonSerializer.Deserialize<Event>(operation.PayloadJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidOperationException("保存済みCreate payloadを復元できないため削除を保留しました。");
+            ValidateCreateResponse(savedPayload, operation);
+            var inFlight = operation with { State = SyncCreateOperationState.InFlight, Diagnostic = null };
+            if (!await _repository.TryUpdateSyncCreateOperationAsync(inFlight, operation.UpdatedAtUtcTicks))
+            {
+                throw new InvalidOperationException("削除対象Createの送信claimを取得できませんでした。");
+            }
+
+            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Single();
+            try
+            {
+                var inserted = await client.InsertEventAsync(operation.CalendarId!, savedPayload, cancellationToken);
+                ValidateCreateResponse(inserted, operation);
+                await CompleteCreateAsync(operation, inserted);
+            }
+            catch (OperationCanceledException)
+            {
+                await MoveCreateToOutcomeUnknownAsync(operation, "削除処理中にGoogle登録がキャンセルされ、結果が不明です。同じ安定IDで再照合します。");
+                throw;
+            }
+            catch (Exception exception)
+            {
+                operation = await MoveCreateToOutcomeUnknownAsync(operation, "削除処理中のGoogle登録結果が不明です。同じ安定IDで再照合します。");
+                await TryRecoverCreateAsync(client, operation.CalendarId!, operation, exception, cancellationToken);
+            }
+        }
+        else if (operation.State is SyncCreateOperationState.InFlight or SyncCreateOperationState.OutcomeUnknown)
+        {
+            await TryRecoverCreateAsync(client, operation.CalendarId!, operation, null, cancellationToken);
+        }
+        else if (operation.State != SyncCreateOperationState.Confirmed)
+        {
+            throw new InvalidOperationException("削除対象Createは安全に照合できない状態です。同期センターで確認してください。");
+        }
+
+        var remote = await client.GetEventAsync(operation.CalendarId!, operation.RemoteEventId!, cancellationToken);
+        ValidateCreateResponse(remote, operation);
+        if (!string.Equals(remote.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            await DeleteEventConditionallyAsync(client, operation.CalendarId!, operation.RemoteEventId!, remote.ETag, cancellationToken);
+        }
+
+        await _repository.MarkSyncedAsync(localEvent);
+        return SyncPushOutcome.DeletedEvent;
+    }
+
+    private async Task<SyncPushOutcome> PushNewEventWithStableIdAsync(
+        IGoogleCalendarClient client,
+        string requestedCalendarId,
+        string primaryCalendarId,
+        string accountBindingId,
+        CalendarEvent localEvent,
+        Event localPayload,
+        CancellationToken cancellationToken)
+    {
+        var operations = await _repository.LoadSyncCreateOperationsAsync(localEvent.Id);
+        if (operations.Count != 1)
+        {
+            throw new InvalidOperationException("新規予定の同期intentが一意に確認できないため保留しました。");
+        }
+
+        var operation = operations[0];
+        if (!string.Equals(operation.LocalCalendarId, localEvent.CalendarId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("新規予定の保存後にローカルカレンダーが移動したため、元カレンダーとの同期結果を確認するまで保留しました。");
+        }
+        var calendarId = string.Equals(requestedCalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+            ? primaryCalendarId
+            : requestedCalendarId;
+        localPayload.Id = operation.OperationId;
+        localPayload.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [CreateMarkerPropertyKey] = operation.Marker
+            }
+        };
+        var payloadJson = JsonSerializer.Serialize(localPayload);
+
+        if (operation.State is SyncCreateOperationState.PendingBinding or SyncCreateOperationState.Ready)
+        {
+            if (operation.State == SyncCreateOperationState.Ready
+                && (!string.Equals(operation.AccountBindingId, accountBindingId, StringComparison.Ordinal)
+                    || !string.Equals(operation.CalendarId, calendarId, StringComparison.Ordinal)
+                    || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException("新規予定の同期intentが別アカウントまたは別カレンダーに結び付いているため保留しました。");
+            }
+
+            var expectedRevision = operation.LocalRevisionUtcTicks;
+            var prepared = operation with
+            {
+                AccountBindingId = accountBindingId,
+                CalendarId = calendarId,
+                RemoteEventId = operation.OperationId,
+                LocalRevisionUtcTicks = localEvent.UpdatedAt.UtcTicks,
+                State = SyncCreateOperationState.Ready,
+                PayloadJson = payloadJson,
+                Diagnostic = null
+            };
+            if (!await _repository.TryPrepareSyncCreateOperationAsync(prepared, operation.UpdatedAtUtcTicks, expectedRevision))
+            {
+                throw new InvalidOperationException("新規予定が同期準備中に変更されたため、次回同期へ保留しました。");
+            }
+
+            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Single();
+            var inFlight = operation with { State = SyncCreateOperationState.InFlight, Diagnostic = null };
+            if (!await _repository.TryUpdateSyncCreateOperationAsync(inFlight, operation.UpdatedAtUtcTicks))
+            {
+                throw new InvalidOperationException("新規予定の送信claimを取得できませんでした。");
+            }
+
+            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Single();
+            try
+            {
+                var inserted = await client.InsertEventAsync(calendarId, localPayload, cancellationToken);
+                ValidateCreateResponse(inserted, operation);
+                await CompleteCreateAsync(operation, inserted);
+                return SyncPushOutcome.Pushed;
+            }
+            catch (OperationCanceledException)
+            {
+                await MoveCreateToOutcomeUnknownAsync(operation, "通信がキャンセルされ、Google側の登録結果が不明です。同じIDを確認してから再開します。");
+                throw;
+            }
+            catch (Exception insertException)
+            {
+                operation = await MoveCreateToOutcomeUnknownAsync(operation, "Googleへの送信結果を確認できません。同じ安定IDを照合します。");
+                return await TryRecoverCreateAsync(client, calendarId, operation, insertException, cancellationToken);
+            }
+        }
+
+        if (operation.State is SyncCreateOperationState.InFlight or SyncCreateOperationState.OutcomeUnknown)
+        {
+            return await TryRecoverCreateAsync(client, calendarId, operation, null, cancellationToken);
+        }
+
+        throw new InvalidOperationException("新規予定のintentは送信可能な状態ではありません。同期センターで確認してください。");
+    }
+
+    private async Task<SyncPushOutcome> TryRecoverCreateAsync(
+        IGoogleCalendarClient client,
+        string calendarId,
+        SyncCreateOperation operation,
+        Exception? previousFailure,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var remote = await client.GetEventAsync(calendarId, operation.OperationId, cancellationToken);
+            ValidateCreateResponse(remote, operation);
+            await CompleteCreateAsync(operation, remote);
+            return SyncPushOutcome.Pushed;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception recoveryException)
+        {
+            if (operation.State == SyncCreateOperationState.InFlight)
+            {
+                operation = await MoveCreateToOutcomeUnknownAsync(operation,
+                    "Googleへの登録結果を同じ安定IDで確認できず保留しています。別IDでの再登録は行いません。");
+            }
+
+            var reason = recoveryException is GoogleApiException { HttpStatusCode: System.Net.HttpStatusCode.NotFound }
+                ? "登録結果不明の予定が同じ安定IDで見つかりません。重複防止のため再登録せず、利用者の確認が必要です。"
+                : "登録結果不明の予定を安定IDとmarkerで確認できません。別IDでの再登録は行いません。";
+            throw new InvalidOperationException(reason, previousFailure is null ? recoveryException : new AggregateException(previousFailure, recoveryException));
+        }
+    }
+
+    private async Task CompleteCreateAsync(SyncCreateOperation operation, Event remote)
+    {
+        if (string.IsNullOrWhiteSpace(remote.ETag))
+        {
+            throw new InvalidOperationException("Googleの作成応答にETagがないためintentを確定できません。");
+        }
+
+        var confirmed = operation with { State = SyncCreateOperationState.Confirmed, Diagnostic = null };
+        if (!await _repository.CompleteSyncCreateOperationAsync(confirmed, operation.UpdatedAtUtcTicks, remote.ETag))
+        {
+            await MoveCreateToOutcomeUnknownAsync(operation,
+                "Google側の作成を確認しましたが、ローカル確定ができませんでした。同じIDで再照合します。");
+            throw new InvalidOperationException("Google側の作成後にローカルの原子的確定ができませんでした。");
+        }
+    }
+
+    private async Task<SyncCreateOperation> MoveCreateToOutcomeUnknownAsync(SyncCreateOperation operation, string diagnostic)
+    {
+        var unknown = operation with { State = SyncCreateOperationState.OutcomeUnknown, Diagnostic = diagnostic };
+        if (!await _repository.TryUpdateSyncCreateOperationAsync(unknown, operation.UpdatedAtUtcTicks))
+        {
+            return (await _repository.LoadSyncCreateOperationsAsync(operation.LocalEventId)).Single();
+        }
+
+        return (await _repository.LoadSyncCreateOperationsAsync(operation.LocalEventId)).Single();
+    }
+
+    private static void ValidateCreateResponse(Event remote, SyncCreateOperation operation)
+    {
+        var privateProperties = remote.ExtendedProperties?.Private__;
+        if (!string.Equals(remote.Id, operation.OperationId, StringComparison.Ordinal)
+            || privateProperties is null
+            || !privateProperties.TryGetValue(CreateMarkerPropertyKey, out var marker)
+            || !string.Equals(marker, operation.Marker, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Googleの予定IDまたは非公開markerがintentと一致しないため保留しました。");
+        }
     }
 
     private static void ApplyAppOwnedFields(Event destination, Event source, bool includeOriginalStartTime, bool includeRecurrence)
@@ -1326,6 +1658,8 @@ public class GoogleCalendarSyncEngine
     private async Task<SyncPlanExecution> ExecuteSyncPlanAsync(
         IGoogleCalendarClient client,
         string calendarId,
+        string accountBindingId,
+        string primaryCalendarId,
         IReadOnlyList<SyncPlanItem> plan,
         ICollection<SyncFailureDiagnostic> failures,
         IReadOnlyDictionary<string, IReadOnlyList<GoogleReminderOverride>> reminderDefaults,
@@ -1468,7 +1802,8 @@ public class GoogleCalendarSyncEngine
                     var operation = GetPushOperation(localEvent);
                     var outcome = await TryPushEventAsync(localEvent, operation, failures, () => localEvent.IsRecurrenceException
                         ? PushRecurrenceExceptionAsync(client, calendarId, localEvent, cancellationToken, executableItem.RemoteEvent)
-                        : PushNormalEventAsync(client, calendarId, localEvent, cancellationToken, executableItem.RemoteEvent), _logger);
+                        : PushNormalEventAsync(client, calendarId, localEvent, cancellationToken, executableItem.RemoteEvent,
+                            accountBindingId, primaryCalendarId), _logger);
                     if (!outcome.Success)
                     {
                         failed++;
@@ -1953,16 +2288,143 @@ public class GoogleCalendarSyncEngine
             exception?.Message);
     }
 
-    private static CalendarEvent[] GetUnlinkedDirtyNormalEvents(
+    private async Task<CalendarEvent[]> GetUnlinkedDirtyNormalEventsAsync(
         IEnumerable<CalendarEvent> events,
-        string? calendarId = null) => events
-        .Where(item => string.IsNullOrWhiteSpace(calendarId)
-            || string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal))
-        .Where(item => item.IsDirty
-            && !item.IsDeleted
-            && !item.IsRecurrenceException
-            && string.IsNullOrWhiteSpace(item.GoogleEventId))
-        .ToArray();
+        string? calendarId = null)
+    {
+        var candidates = events
+            .Where(item => string.IsNullOrWhiteSpace(calendarId)
+                || string.Equals(item.CalendarId, calendarId, StringComparison.Ordinal))
+            .Where(item => item.IsDirty
+                && !item.IsDeleted
+                && !item.IsRecurrenceException
+                && string.IsNullOrWhiteSpace(item.GoogleEventId))
+            .ToArray();
+        if (candidates.Length == 0)
+        {
+            return [];
+        }
+
+        var operationCounts = (await _repository.LoadSyncCreateOperationsAsync())
+            .GroupBy(item => item.LocalEventId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        return candidates
+            .Where(item => !operationCounts.TryGetValue(item.Id, out var count) || count != 1)
+            .ToArray();
+    }
+
+    private async Task<bool> RecoverUncertainCreatesBeforePullAsync(
+        IGoogleCalendarClient client,
+        string requestedCalendarId,
+        string accountBindingId,
+        string primaryCalendarId,
+        IReadOnlyList<CalendarEvent> localEvents,
+        ICollection<SyncFailureDiagnostic> failures,
+        CancellationToken cancellationToken)
+    {
+        var eventIds = localEvents.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        var operations = (await _repository.LoadSyncCreateOperationsAsync())
+            .Where(item => eventIds.Contains(item.LocalEventId))
+            .GroupBy(item => item.LocalEventId, StringComparer.Ordinal)
+            .ToArray();
+        foreach (var group in operations)
+        {
+            if (group.Count() != 1)
+            {
+                failures.Add(CreateOperationRecoveryDiagnostic(requestedCalendarId, group.Key,
+                    "複数の新規同期intentが同じローカル予定を参照するため、カレンダー同期を保留しました。"));
+                return false;
+            }
+
+            var operation = group.Single();
+            if (operation.State is SyncCreateOperationState.PendingBinding or SyncCreateOperationState.Ready)
+            {
+                continue;
+            }
+
+            if (operation.State is not (SyncCreateOperationState.InFlight or SyncCreateOperationState.OutcomeUnknown))
+            {
+                failures.Add(CreateOperationRecoveryDiagnostic(requestedCalendarId, group.Key,
+                    "新規同期intentが送信可能でも確定済みでもないため、このカレンダーを保留しました。"));
+                return false;
+            }
+
+            var expectedCalendarId = string.Equals(requestedCalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+                ? primaryCalendarId
+                : requestedCalendarId;
+            if (!string.Equals(operation.AccountBindingId, accountBindingId, StringComparison.Ordinal)
+                || !string.Equals(operation.CalendarId, expectedCalendarId, StringComparison.Ordinal)
+                || !string.Equals(operation.LocalCalendarId, localEvents.Single(item => item.Id == group.Key).CalendarId, StringComparison.Ordinal)
+                || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal))
+            {
+                failures.Add(CreateOperationRecoveryDiagnostic(requestedCalendarId, group.Key,
+                    "新規同期intentのアカウント・カレンダー・安定IDが現在の同期先と一致しないため保留しました。"));
+                return false;
+            }
+
+            try
+            {
+                var remote = await client.GetEventAsync(operation.CalendarId!, operation.RemoteEventId!, cancellationToken);
+                ValidateCreateResponse(remote, operation);
+                await CompleteCreateAsync(operation, remote);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                failures.Add(CreateOperationRecoveryDiagnostic(requestedCalendarId, group.Key,
+                    exception is GoogleApiException { HttpStatusCode: System.Net.HttpStatusCode.NotFound }
+                        ? "送信結果不明の予定が安定IDで見つかりません。重複防止のため再登録せず、対象カレンダーの同期を保留しました。"
+                        : "送信結果不明の予定を安定IDとmarkerで照合できません。重複防止のため対象カレンダーを保留しました。"));
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static SyncFailureDiagnostic CreateOperationRecoveryDiagnostic(string calendarId, string localEventId, string reason) =>
+        new(DateTimeOffset.UtcNow, "(予定内容は診断に記録しません)", DateTimeOffset.UtcNow, calendarId, localEventId,
+            null, "新規予定の復旧", "CreateRecovery", reason, null, null, null,
+            Direction: "Push", FailureCategory: "CreateRecovery");
+
+    private async Task<bool> EnsureCalendarIdentityUniqueAsync(
+        string requestedCalendarId,
+        string primaryCalendarId,
+        ICollection<SyncFailureDiagnostic> failures)
+    {
+        var canonicalCalendarId = string.Equals(requestedCalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+            ? primaryCalendarId
+            : requestedCalendarId;
+        var identities = string.Equals(requestedCalendarId, canonicalCalendarId, StringComparison.Ordinal)
+            ? new[] { canonicalCalendarId }
+            : new[] { requestedCalendarId, canonicalCalendarId };
+        var duplicateIds = await _repository.LoadDuplicateGoogleEventIdsAsync(identities);
+        if (duplicateIds.Count == 0)
+        {
+            var duplicateOperations = (await _repository.LoadSyncCreateOperationsAsync())
+                .Where(item => string.Equals(item.CalendarId, canonicalCalendarId, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(item.RemoteEventId))
+                .GroupBy(item => item.RemoteEventId, StringComparer.Ordinal)
+                .FirstOrDefault(group => group.Count() > 1);
+            if (duplicateOperations is null)
+            {
+                return true;
+            }
+
+            failures.Add(CreateOperationRecoveryDiagnostic(requestedCalendarId, duplicateOperations.First().LocalEventId,
+                "複数の操作intentが同じGoogle予定IDを参照するため、このカレンダーを保留しました。"));
+            return false;
+        }
+
+        failures.Add(new SyncFailureDiagnostic(DateTimeOffset.UtcNow, "(予定内容は診断に記録しません)", DateTimeOffset.UtcNow,
+            requestedCalendarId, string.Empty, null, "重複Google予定ID", "DataIntegrity",
+            $"同一カレンダー内でGoogle予定IDが重複するローカル行を {duplicateIds.Count} 組検出しました。誤った紐付けを防ぐため、このカレンダーの同期を保留しました。",
+            null, null, null, Direction: "Pull", FailureCategory: "DuplicateGoogleEventId"));
+        return false;
+    }
 
     private static IEnumerable<SyncFailureDiagnostic> CreateAmbiguousCreateDiagnostics(
         string calendarId,

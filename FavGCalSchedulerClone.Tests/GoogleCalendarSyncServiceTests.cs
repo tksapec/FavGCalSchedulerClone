@@ -8,6 +8,7 @@ using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalen
 #endif
 using Google;
 using Google.Apis.Calendar.v3.Data;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
@@ -253,6 +254,158 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Null(created.GoogleEventId);
         Assert.Empty(api.Operations);
         Assert.Empty(api.Operations);
+    }
+
+    [Fact]
+    public async Task SyncAsync_HoldsDuplicateLocalGoogleIdsBeforePullOrTokenChange()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        await repository.SaveEventAsync(new CalendarEvent
+        {
+            Id = "duplicate-local-a", CalendarId = "work", GoogleEventId = "duplicate-remote",
+            Title = "first", Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        });
+        await repository.SaveEventAsync(new CalendarEvent
+        {
+            Id = "duplicate-local-b", CalendarId = "work", GoogleEventId = "duplicate-remote",
+            Title = "second", Start = new DateTimeOffset(2026, 1, 3, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 3, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        });
+        await repository.SaveSyncTokenAsync("work", "retain-duplicate-token");
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(1, result.Failed);
+        Assert.Empty(api.Operations);
+        Assert.Equal("retain-duplicate-token", await repository.GetSyncTokenAsync("work"));
+        Assert.Equal(2, (await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue)).Count);
+    }
+
+    [Fact]
+    public async Task SyncAsync_NewEventWithIntentUsesStableIdAndAtomicallyLinksLocalEvent()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "stable-create-event",
+            CalendarId = "work",
+            Title = "intent backed create",
+            Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+        };
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        var stored = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1))).Single();
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var remote = Assert.Single(api.EventsByCalendar["work"].Values);
+        Assert.Equal(1, result.Pushed);
+        Assert.False(stored.IsDirty);
+        Assert.Equal(operation.OperationId, stored.GoogleEventId);
+        Assert.Equal(operation.OperationId, remote.Id);
+        Assert.Equal(operation.Marker, remote.ExtendedProperties?.Private__?["favgcalschedulerclone_operation_marker"]);
+        Assert.Equal(SyncCreateOperationState.Confirmed, operation.State);
+        Assert.False(string.IsNullOrWhiteSpace(stored.LastSyncedGoogleEtag));
+    }
+
+    [Fact]
+    public async Task SyncAsync_AfterInsertResponseLossRecoversSameStableIdAfterRestart()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowAfterInsertCommit = true, ThrowOnGet = true };
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "lost-response-create",
+            CalendarId = "work",
+            Title = "response lost",
+            Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+        };
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var first = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var uncertain = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(1, first.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown, uncertain.State);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+
+        api.ThrowOnGet = false;
+        api.ThrowAfterInsertCommit = false;
+        var recovered = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        var stored = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1))).Single();
+        var confirmed = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(0, recovered.Failed);
+        Assert.Equal(SyncCreateOperationState.Confirmed, confirmed.State);
+        Assert.Equal(confirmed.OperationId, stored.GoogleEventId);
+        Assert.False(stored.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+        Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SyncAsync_AfterLocalCommitFailureRecoversCreateWithoutSecondInsert()
+    {
+        var databasePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var repository = new CalendarRepository(databasePath);
+        await repository.InitializeAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "db-failure-create",
+            CalendarId = "work",
+            Title = "db failure",
+            Start = new DateTimeOffset(2026, 1, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
+        };
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        await using (var connection = new SqliteConnection($"Data Source={databasePath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER fail_create_link BEFORE UPDATE OF google_event_id ON events
+                WHEN NEW.google_event_id IS NOT NULL
+                BEGIN SELECT RAISE(ABORT, 'synthetic local commit failure'); END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var failed = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var uncertain = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(1, failed.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown, uncertain.State);
+        Assert.Null((await repository.FindEventByIdAsync(local.Id))!.GoogleEventId);
+        Assert.Single(api.EventsByCalendar["work"]);
+
+        await using (var connection = new SqliteConnection($"Data Source={databasePath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DROP TRIGGER fail_create_link;";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var recovered = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var confirmed = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var stored = (await repository.FindEventByIdAsync(local.Id))!;
+        Assert.Equal(0, recovered.Failed);
+        Assert.Equal(SyncCreateOperationState.Confirmed, confirmed.State);
+        Assert.Equal(confirmed.OperationId, stored.GoogleEventId);
+        Assert.False(stored.IsDirty);
+        Assert.Single(api.EventsByCalendar["work"]);
+        Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
     }
 
 #if !CORE_RUNTIME_TESTS
@@ -2908,6 +3061,7 @@ public sealed class GoogleCalendarSyncServiceTests
         public List<GoogleEventListRequest> ListRequests { get; } = [];
         public HashSet<string> FailedInsertTitles { get; } = new(StringComparer.Ordinal);
         public bool ThrowOnInsert { get; set; }
+        public bool ThrowAfterInsertCommit { get; set; }
         public bool ThrowOnUpdate { get; set; }
         public bool ThrowOnUpdateNotFound { get; set; }
         public bool ThrowOnConditionalUpdate { get; set; }
@@ -2967,11 +3121,15 @@ public sealed class GoogleCalendarSyncServiceTests
             }
 
             var copy = Clone(googleEvent);
-            copy.Id = $"fake-{_nextId++}";
+            copy.Id ??= $"fake-{_nextId++}";
             copy.ETag = $"fake-etag-{_nextEtag++}";
             copy.Status ??= "confirmed";
             Calendar(calendarId)[copy.Id] = copy;
             Operations.Add($"insert:{calendarId}:{copy.Id}");
+            if (ThrowAfterInsertCommit)
+            {
+                throw new IOException("synthetic response lost after server commit");
+            }
             return Task.FromResult(Clone(copy));
         }
 

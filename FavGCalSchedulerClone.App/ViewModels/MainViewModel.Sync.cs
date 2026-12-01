@@ -43,6 +43,47 @@ public sealed partial class MainViewModel
         _confirmGoogleCalendarBindingAsync = confirmGoogleCalendarBindingAsync;
     }
 
+    public void SetLegacyCreateConfirmation(Func<CalendarEvent, Task<bool>>? confirmLegacyCreateAsync)
+    {
+        _confirmLegacyCreateAsync = confirmLegacyCreateAsync;
+    }
+
+    public Task<SyncResult> ResolveAmbiguousCreateAsNewAsync(string localEventId) =>
+        RunExclusiveSyncDataOperationAsync(() => ResolveAmbiguousCreateAsNewCoreAsync(localEventId));
+
+    private async Task<SyncResult> ResolveAmbiguousCreateAsNewCoreAsync(string localEventId)
+    {
+        await SaveOAuthPathAsync();
+        if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+        {
+            return SyncResult.Empty("Googleアカウントの確認がキャンセルされました。");
+        }
+
+        var calendarEvent = await _repository.FindEventByIdAsync(localEventId);
+        if (calendarEvent is null || !calendarEvent.IsDirty || calendarEvent.IsDeleted
+            || calendarEvent.IsRecurrenceException || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId))
+        {
+            return SyncResult.Empty("対象予定は旧新規登録確認の条件を満たさないため変更していません。");
+        }
+
+        var existingOperations = await _repository.LoadSyncCreateOperationsAsync(localEventId);
+        if (existingOperations.Count != 0)
+        {
+            return SyncResult.Empty("対象予定には既に同期intentがあります。新規登録intentは追加していません。");
+        }
+
+        if (_confirmLegacyCreateAsync is null || !await _confirmLegacyCreateAsync(calendarEvent))
+        {
+            return SyncResult.Empty("Google側に同じ予定が登録されていないことの確認をキャンセルしました。ローカル予定は保持しています。");
+        }
+
+        var payload = JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(calendarEvent));
+        var operation = SyncCreateOperation.CreatePending(calendarEvent, payload);
+        await _repository.SaveLegacyEventWithCreateOperationAsync(calendarEvent, operation);
+        Status = "新規登録intentを記録しました。安定IDを使って同期します。";
+        return await ResyncDirtyItemsCoreAsync([localEventId]);
+    }
+
     public Task<bool> ConfirmGoogleCalendarBindingAsync() =>
         RunExclusiveSyncDataOperationAsync(() => EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true));
 

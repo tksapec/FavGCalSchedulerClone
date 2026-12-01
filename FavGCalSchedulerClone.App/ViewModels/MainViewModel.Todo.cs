@@ -75,7 +75,10 @@ public sealed partial class MainViewModel
             ColorId = EditorColorId
         };
 
-        await _repository.SaveEventAsync(todoEvent);
+        var payload = JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(todoEvent));
+        await _repository.SaveNewEventWithCreateOperationAsync(
+            todoEvent,
+            SyncCreateOperation.CreatePending(todoEvent, payload));
         CaptureUndo("ToDo追加", [], [todoEvent.Id]);
         await RefreshCalendarAsync();
         Status = "ToDoを保存しました。同期するとGoogleカレンダーへ反映されます。";

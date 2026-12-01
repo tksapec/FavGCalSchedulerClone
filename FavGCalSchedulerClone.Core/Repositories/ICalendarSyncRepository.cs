@@ -9,4 +9,5 @@ public interface ICalendarSyncRepository : IEventRepository, ISettingsRepository
         IReadOnlyList<int> appReminderMinutes, IReadOnlyList<int> googleEmailReminderMinutes, GoogleReminderMetadata? metadata);
     Task<bool> TryUpsertSyncedEventAsync(CalendarEvent calendarEvent, CalendarEvent? plannedLocalEvent);
     Task<bool> TryHardDeleteEventAsync(CalendarEvent plannedEvent);
+    Task<IReadOnlyList<string>> LoadDuplicateGoogleEventIdsAsync(IReadOnlyCollection<string> calendarIds);
 }

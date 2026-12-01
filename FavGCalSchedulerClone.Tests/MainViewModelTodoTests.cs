@@ -9,10 +9,13 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveTodoAsync_SplitsIncompleteAndCompletedTodos()
     {
-        var viewModel = await CreateViewModelAsync();
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
         var dueDate = DateTime.Today;
 
         await viewModel.SaveTodoAsync(dueDate, "A", 56, "未処理ToDo", "本文");
+        var firstIntent = Assert.Single(await repository.LoadSyncCreateOperationsAsync());
         await viewModel.SaveTodoAsync(dueDate, "B", 100, "処理済みToDo", "本文");
 
         Assert.Single(viewModel.TodoEvents);
@@ -20,6 +23,8 @@ public sealed class MainViewModelTodoTests
         Assert.Equal("A", viewModel.TodoEvents[0].TodoPriority);
         Assert.Equal(56, viewModel.TodoEvents[0].TodoProgress);
         Assert.True(viewModel.CompletedTodoEvents[0].IsTodoDone);
+        Assert.Equal(2, (await repository.LoadSyncCreateOperationsAsync()).Count);
+        Assert.Equal(firstIntent.LocalEventId, viewModel.TodoEvents[0].Id);
     }
 
     [Fact]
@@ -93,7 +98,9 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveCurrentEventAsync_PersistsAndUpdatesSelectedEventColor()
     {
-        var viewModel = await CreateViewModelAsync();
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
         viewModel.BeginNewEvent(DateTime.Today);
         viewModel.Title = "Colored schedule";
         viewModel.EditorColorId = "9";
@@ -102,12 +109,15 @@ public sealed class MainViewModelTodoTests
 
         Assert.NotNull(viewModel.SelectedEvent);
         Assert.Equal("9", viewModel.SelectedEvent.ColorId);
+        var createOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(viewModel.SelectedEvent.Id));
+        Assert.Equal(SyncCreateOperationState.PendingBinding, createOperation.State);
 
         viewModel.EditorColorId = "5";
         await viewModel.SaveCurrentEventAsync();
 
         Assert.NotNull(viewModel.SelectedEvent);
         Assert.Equal("5", viewModel.SelectedEvent.ColorId);
+        Assert.Single(await repository.LoadSyncCreateOperationsAsync(viewModel.SelectedEvent.Id));
     }
 
     [Fact]

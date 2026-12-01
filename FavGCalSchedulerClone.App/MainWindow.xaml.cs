@@ -63,6 +63,13 @@ public partial class MainWindow : Window
                 "Googleアカウントの確認",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning) == MessageBoxResult.Yes));
+        _viewModel.SetLegacyCreateConfirmation(calendarEvent => Task.FromResult(
+            MessageBox.Show(
+                this,
+                $"次のローカル予定をGoogleへ新規登録します。Google側に同じ予定が既にないことを確認してください。登録済みの可能性がある場合はキャンセルしてください。\n\n{calendarEvent.Title}\n{calendarEvent.Start:g}\nカレンダー: {calendarEvent.CalendarId}\n\n安定IDと照合用markerを使いますが、Google APIが重複を絶対に防ぐ保証はありません。明示的に新規登録しますか？",
+                "旧予定を新規として登録",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes));
         _viewModel.SetManualSyncPreviewConfirmation(preview => Task.FromResult(
             RunAsOwnedModal(() => SyncDialogs.ShowPreview(this, preview) == true)));
         _viewModel.SetWindowCommandHandlers(
@@ -1563,7 +1570,8 @@ public partial class MainWindow : Window
             async ids => await _viewModel.ResyncDirtyItemsAsync(ids),
             async ids => await _viewModel.MarkDirtyItemsSyncedAsync(ids),
             async ids => await _viewModel.DiscardLocalChangesAsync(ids),
-            _viewModel.RefreshGoogleReminderMetadataAsync);
+            _viewModel.RefreshGoogleReminderMetadataAsync,
+            async id => await _viewModel.ResolveAmbiguousCreateAsNewAsync(id));
     }
 
     private async Task OpenDirtyItemFromDiagnosticsAsync(string localId)

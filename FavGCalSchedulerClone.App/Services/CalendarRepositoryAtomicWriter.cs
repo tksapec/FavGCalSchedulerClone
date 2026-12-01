@@ -48,6 +48,56 @@ internal static class CalendarRepositoryAtomicWriter
 
                 foreach (var id in deleteIds)
                 {
+                    string? operationState;
+                    await using (var operation = connection.CreateCommand())
+                    {
+                        operation.Transaction = transaction;
+                        operation.CommandText = "SELECT state FROM sync_create_operations WHERE local_event_id = $id ORDER BY created_at_utc_ticks LIMIT 2";
+                        operation.Parameters.AddWithValue("$id", id);
+                        await using var reader = await operation.ExecuteReaderAsync(cancellationToken);
+                        operationState = await reader.ReadAsync(cancellationToken) ? reader.GetString(0) : null;
+                        if (operationState is not null && await reader.ReadAsync(cancellationToken))
+                        {
+                            throw new InvalidOperationException("この予定に複数の同期intentがあるため、取り消しを保留しました。同期センターで確認してください。");
+                        }
+                    }
+
+                    if (operationState is not null && operationState != nameof(SyncCreateOperationState.PendingBinding))
+                    {
+                        if (operationState is not (nameof(SyncCreateOperationState.Ready)
+                            or nameof(SyncCreateOperationState.InFlight)
+                            or nameof(SyncCreateOperationState.OutcomeUnknown)
+                            or nameof(SyncCreateOperationState.Confirmed)))
+                        {
+                            throw new InvalidOperationException("新規登録結果が確定していない予定を削除できません。同期センターで登録状態を確認してください。");
+                        }
+
+                        var deletedAt = CalendarRepository.CreateNextUpdatedAt(DateTimeOffset.UtcNow);
+                        await using var markDeleted = connection.CreateCommand();
+                        markDeleted.Transaction = transaction;
+                        markDeleted.CommandText = """
+                            UPDATE events
+                            SET is_deleted = 1, is_dirty = 1, updated_at = $updated_at,
+                                updated_at_utc_ticks = $updated_at_ticks,
+                                dirty_fields = CASE WHEN dirty_fields IS NULL OR dirty_fields = '' THEN 'Deleted' ELSE dirty_fields END
+                            WHERE id = $id
+                            """;
+                        markDeleted.Parameters.AddWithValue("$updated_at", deletedAt.ToString("O"));
+                        markDeleted.Parameters.AddWithValue("$updated_at_ticks", deletedAt.UtcTicks);
+                        markDeleted.Parameters.AddWithValue("$id", id);
+                        await markDeleted.ExecuteNonQueryAsync(cancellationToken);
+                        continue;
+                    }
+
+                    if (operationState == nameof(SyncCreateOperationState.PendingBinding))
+                    {
+                        await using var deleteOperation = connection.CreateCommand();
+                        deleteOperation.Transaction = transaction;
+                        deleteOperation.CommandText = "DELETE FROM sync_create_operations WHERE local_event_id = $id AND state = 'PendingBinding'";
+                        deleteOperation.Parameters.AddWithValue("$id", id);
+                        await deleteOperation.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
                     await using var command = connection.CreateCommand();
                     command.Transaction = transaction;
                     command.CommandText = "DELETE FROM events WHERE id = $id";

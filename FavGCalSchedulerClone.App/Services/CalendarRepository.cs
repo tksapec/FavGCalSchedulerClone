@@ -9,7 +9,7 @@ namespace FavGCalSchedulerClone.App.Services;
 
 public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository, ICalendarSyncRepository
 {
-    private const int CurrentSchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
     private readonly string _databasePath;
     private readonly bool _usesDefaultDatabasePath;
     private readonly object _maintenanceLock = new();
@@ -168,6 +168,8 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                 await ExecuteAsync(connection, transaction, "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);");
                 await ExecuteAsync(connection, transaction, "CREATE TABLE IF NOT EXISTS tags (name TEXT PRIMARY KEY, color TEXT NOT NULL, is_visible INTEGER NOT NULL, priority INTEGER NOT NULL);");
                 await CreateSyncOperationTablesAsync(connection, transaction);
+                await EnsureSyncOperationColumnsAsync(connection, transaction);
+                await ExecuteAsync(connection, transaction, "UPDATE sync_create_operations SET local_calendar_id = (SELECT calendar_id FROM events WHERE events.id = sync_create_operations.local_event_id) WHERE local_calendar_id IS NULL;");
                 await ExecuteAsync(connection, transaction, $"PRAGMA user_version = {CurrentSchemaVersion};");
                 await transaction.CommitAsync();
             }
@@ -195,6 +197,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                 marker TEXT NOT NULL UNIQUE,
                 account_binding_id TEXT,
                 calendar_id TEXT,
+                local_calendar_id TEXT,
                 local_event_id TEXT NOT NULL,
                 local_revision_utc_ticks INTEGER NOT NULL,
                 remote_event_id TEXT,
@@ -222,6 +225,30 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                 PRIMARY KEY(local_event_id, account_binding_id, calendar_id, remote_event_id)
             );
             """);
+    }
+
+    private static async Task EnsureSyncOperationColumnsAsync(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var hasLocalCalendarId = false;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "PRAGMA table_info(sync_create_operations);";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                if (string.Equals(reader.GetString(1), "local_calendar_id", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasLocalCalendarId = true;
+                    break;
+                }
+            }
+        }
+
+        if (!hasLocalCalendarId)
+        {
+            await ExecuteAsync(connection, transaction, "ALTER TABLE sync_create_operations ADD COLUMN local_calendar_id TEXT;");
+        }
     }
 
     public async Task<AppSettings> LoadSettingsAsync()
@@ -604,6 +631,10 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             throw new ArgumentException("A create intent must be stable, unbound, and belong to a new local event.", nameof(operation));
         }
 
+        var originalUpdatedAt = calendarEvent.UpdatedAt;
+        var originalDirtyFields = calendarEvent.DirtyFields;
+        var originalIsDirty = calendarEvent.IsDirty;
+        var originalIsTodoLike = calendarEvent.IsTodoLike;
         await EnterEventMutationAsync();
         try
         {
@@ -615,6 +646,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             var persistedOperation = operation with
             {
                 LocalRevisionUtcTicks = calendarEvent.UpdatedAt.UtcTicks,
+                LocalCalendarId = calendarEvent.CalendarId,
                 CreatedAtUtcTicks = operation.CreatedAtUtcTicks == 0 ? nowTicks : operation.CreatedAtUtcTicks,
                 UpdatedAtUtcTicks = nowTicks
             };
@@ -641,6 +673,93 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             catch
             {
                 await transaction.RollbackAsync();
+                calendarEvent.UpdatedAt = originalUpdatedAt;
+                calendarEvent.DirtyFields = originalDirtyFields;
+                calendarEvent.IsDirty = originalIsDirty;
+                calendarEvent.IsTodoLike = originalIsTodoLike;
+                throw;
+            }
+        }
+        finally
+        {
+            ExitEventMutation();
+        }
+    }
+
+    public async Task SaveLegacyEventWithCreateOperationAsync(CalendarEvent calendarEvent, SyncCreateOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(calendarEvent);
+        ArgumentNullException.ThrowIfNull(operation);
+        if (string.IsNullOrWhiteSpace(operation.OperationId)
+            || string.IsNullOrWhiteSpace(operation.Marker)
+            || !Guid.TryParseExact(operation.OperationId, "N", out _)
+            || !Guid.TryParseExact(operation.Marker, "N", out _)
+            || string.IsNullOrWhiteSpace(operation.PayloadJson)
+            || !string.Equals(operation.LocalEventId, calendarEvent.Id, StringComparison.Ordinal)
+            || operation.State != SyncCreateOperationState.PendingBinding
+            || operation.AccountBindingId is not null
+            || operation.CalendarId is not null
+            || operation.RemoteEventId is not null
+            || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
+            || !calendarEvent.IsDirty
+            || calendarEvent.IsDeleted
+            || calendarEvent.IsRecurrenceException)
+        {
+            throw new ArgumentException("Only an explicitly approved live dirty local event without a remote ID can be resolved as new.", nameof(operation));
+        }
+
+        await EnterEventMutationAsync();
+        try
+        {
+            await using var connection = OpenConnection();
+            await using var transaction = connection.BeginTransaction();
+            try
+            {
+                await using (var check = connection.CreateCommand())
+                {
+                    check.Transaction = transaction;
+                    check.CommandText = """
+                        SELECT updated_at_utc_ticks, google_event_id, is_dirty, is_deleted, is_recurrence_exception
+                        FROM events WHERE id = $id AND calendar_id = $calendar_id
+                        """;
+                    check.Parameters.AddWithValue("$id", calendarEvent.Id);
+                    check.Parameters.AddWithValue("$calendar_id", calendarEvent.CalendarId);
+                    await using var reader = await check.ExecuteReaderAsync();
+                    if (!await reader.ReadAsync()
+                        || reader.GetInt64(0) != operation.LocalRevisionUtcTicks
+                        || !reader.IsDBNull(1)
+                        || reader.GetInt32(2) != 1
+                        || reader.GetInt32(3) != 0
+                        || reader.GetInt32(4) != 0)
+                    {
+                        throw new InvalidOperationException("旧予定が確認中に変更されたため、新規登録intentを作成しませんでした。");
+                    }
+                }
+
+                await using (var exists = connection.CreateCommand())
+                {
+                    exists.Transaction = transaction;
+                    exists.CommandText = "SELECT 1 FROM sync_create_operations WHERE local_event_id = $local_event_id LIMIT 1";
+                    exists.Parameters.AddWithValue("$local_event_id", calendarEvent.Id);
+                    if (await exists.ExecuteScalarAsync() is not null)
+                    {
+                        throw new InvalidOperationException("この予定には既に同期intentがあるため、新規登録intentを重ねて作成できません。");
+                    }
+                }
+
+                var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+                await InsertSyncCreateOperationAsync(connection, transaction, operation with
+                {
+                    LocalRevisionUtcTicks = calendarEvent.UpdatedAt.UtcTicks,
+                    LocalCalendarId = calendarEvent.CalendarId,
+                    CreatedAtUtcTicks = operation.CreatedAtUtcTicks == 0 ? nowTicks : operation.CreatedAtUtcTicks,
+                    UpdatedAtUtcTicks = nowTicks
+                });
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
                 throw;
             }
         }
@@ -655,7 +774,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         await using var connection = OpenConnection();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT operation_id, marker, account_binding_id, calendar_id, local_event_id, local_revision_utc_ticks,
+            SELECT operation_id, marker, account_binding_id, calendar_id, local_calendar_id, local_event_id, local_revision_utc_ticks,
                    remote_event_id, state, payload_json, diagnostic, created_at_utc_ticks, updated_at_utc_ticks
             FROM sync_create_operations
             WHERE $local_event_id IS NULL OR local_event_id = $local_event_id
@@ -668,27 +787,108 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         {
             operations.Add(new SyncCreateOperation(
                 reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
-                reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), reader.GetInt64(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6), Enum.Parse<SyncCreateOperationState>(reader.GetString(7), ignoreCase: false),
-                reader.GetString(8), reader.IsDBNull(9) ? null : reader.GetString(9), reader.GetInt64(10), reader.GetInt64(11)));
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(5), reader.GetInt64(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7), Enum.Parse<SyncCreateOperationState>(reader.GetString(8), ignoreCase: false),
+                reader.GetString(9), reader.IsDBNull(10) ? null : reader.GetString(10), reader.GetInt64(11), reader.GetInt64(12))
+            {
+                LocalCalendarId = reader.IsDBNull(4) ? null : reader.GetString(4)
+            });
         }
 
         return operations;
+    }
+
+    public async Task<bool> TryPrepareSyncCreateOperationAsync(
+        SyncCreateOperation operation,
+        long expectedUpdatedAtUtcTicks,
+        long expectedLocalRevisionUtcTicks)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (operation.State != SyncCreateOperationState.Ready
+            || string.IsNullOrWhiteSpace(operation.AccountBindingId)
+            || string.IsNullOrWhiteSpace(operation.CalendarId)
+            || string.IsNullOrWhiteSpace(operation.LocalCalendarId)
+            || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(operation.PayloadJson))
+        {
+            throw new ArgumentException("A prepared create must have an immutable remote identity and account/calendar binding.", nameof(operation));
+        }
+
+        await using var connection = OpenConnection();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE sync_create_operations
+            SET account_binding_id = COALESCE(account_binding_id, $account_binding_id),
+                calendar_id = COALESCE(calendar_id, $calendar_id),
+                remote_event_id = COALESCE(remote_event_id, $remote_event_id),
+                local_revision_utc_ticks = $local_revision_utc_ticks,
+                state = 'Ready',
+                payload_json = $payload_json,
+                diagnostic = NULL,
+                updated_at_utc_ticks = $updated_at_utc_ticks
+            WHERE operation_id = $operation_id
+              AND marker = $marker
+              AND local_event_id = $local_event_id
+              AND local_calendar_id = $local_calendar_id
+              AND created_at_utc_ticks = $created_at_utc_ticks
+              AND updated_at_utc_ticks = $expected_updated_at_utc_ticks
+              AND local_revision_utc_ticks = $expected_local_revision_utc_ticks
+              AND state IN ('PendingBinding', 'Ready')
+              AND (account_binding_id IS NULL OR account_binding_id = $account_binding_id)
+              AND (calendar_id IS NULL OR calendar_id = $calendar_id)
+              AND (remote_event_id IS NULL OR remote_event_id = $remote_event_id)
+            """;
+        command.Parameters.AddWithValue("$account_binding_id", operation.AccountBindingId!);
+        command.Parameters.AddWithValue("$calendar_id", operation.CalendarId!);
+        command.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
+        command.Parameters.AddWithValue("$local_revision_utc_ticks", operation.LocalRevisionUtcTicks);
+        command.Parameters.AddWithValue("$payload_json", operation.PayloadJson);
+        command.Parameters.AddWithValue("$updated_at_utc_ticks", Math.Max(DateTimeOffset.UtcNow.UtcTicks, expectedUpdatedAtUtcTicks + 1));
+        command.Parameters.AddWithValue("$operation_id", operation.OperationId);
+        command.Parameters.AddWithValue("$marker", operation.Marker);
+        command.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+        command.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
+        command.Parameters.AddWithValue("$created_at_utc_ticks", operation.CreatedAtUtcTicks);
+        command.Parameters.AddWithValue("$expected_updated_at_utc_ticks", expectedUpdatedAtUtcTicks);
+        command.Parameters.AddWithValue("$expected_local_revision_utc_ticks", expectedLocalRevisionUtcTicks);
+        return await command.ExecuteNonQueryAsync() == 1;
+    }
+
+    public async Task<bool> CancelPendingSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        await using var connection = OpenConnection();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM sync_create_operations
+            WHERE operation_id = $operation_id
+              AND marker = $marker
+              AND local_event_id = $local_event_id
+              AND state = 'PendingBinding'
+              AND updated_at_utc_ticks = $expected_updated_at
+            """;
+        command.Parameters.AddWithValue("$operation_id", operation.OperationId);
+        command.Parameters.AddWithValue("$marker", operation.Marker);
+        command.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+        command.Parameters.AddWithValue("$expected_updated_at", expectedUpdatedAtUtcTicks);
+        return await command.ExecuteNonQueryAsync() == 1;
     }
 
     public async Task<bool> TryUpdateSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks)
     {
         ArgumentNullException.ThrowIfNull(operation);
         if (operation.State == SyncCreateOperationState.PendingBinding
-            && (operation.AccountBindingId is not null || operation.CalendarId is not null))
+            && (operation.AccountBindingId is not null || operation.CalendarId is not null || operation.RemoteEventId is not null))
         {
             throw new ArgumentException("A pending operation cannot have an account/calendar binding.", nameof(operation));
         }
         if ((operation.State is SyncCreateOperationState.Ready or SyncCreateOperationState.InFlight
             or SyncCreateOperationState.OutcomeUnknown or SyncCreateOperationState.Confirmed)
-            && (string.IsNullOrWhiteSpace(operation.AccountBindingId) || string.IsNullOrWhiteSpace(operation.CalendarId)))
+            && (string.IsNullOrWhiteSpace(operation.AccountBindingId) || string.IsNullOrWhiteSpace(operation.CalendarId)
+                || string.IsNullOrWhiteSpace(operation.LocalCalendarId)
+                || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal)))
         {
-            throw new ArgumentException("An active create operation requires an explicitly bound account and calendar.", nameof(operation));
+            throw new ArgumentException("An active create operation requires its immutable remote ID and explicit account/calendar binding.", nameof(operation));
         }
 
         await using var connection = OpenConnection();
@@ -705,6 +905,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             WHERE operation_id = $operation_id
               AND marker = $marker
               AND local_event_id = $local_event_id
+              AND local_calendar_id = $local_calendar_id
               AND local_revision_utc_ticks = $local_revision_utc_ticks
               AND created_at_utc_ticks = $created_at_utc_ticks
               AND updated_at_utc_ticks = $expected_updated_at_utc_ticks
@@ -714,14 +915,15 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
               AND (state = $state
                    OR (state = 'PendingBinding' AND $state IN ('Ready', 'Held', 'Orphaned'))
                    OR (state = 'Ready' AND $state IN ('InFlight', 'Held', 'Orphaned'))
-                   OR (state = 'InFlight' AND $state IN ('OutcomeUnknown', 'Confirmed', 'Held', 'Orphaned'))
-                   OR (state = 'OutcomeUnknown' AND $state IN ('InFlight', 'Confirmed', 'Held', 'Orphaned'))
-                   OR (state = 'Held' AND $state IN ('Ready', 'Orphaned'))
+                   OR (state = 'InFlight' AND $state IN ('OutcomeUnknown', 'Held', 'Orphaned'))
+                   OR (state = 'OutcomeUnknown' AND $state IN ('Held', 'Orphaned'))
+                   OR (state = 'Held' AND $state = 'Orphaned')
                    OR (state = 'Orphaned' AND $state = 'Held'))
             """;
         command.Parameters.AddWithValue("$operation_id", operation.OperationId);
         command.Parameters.AddWithValue("$marker", operation.Marker);
         command.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+        command.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
         command.Parameters.AddWithValue("$local_revision_utc_ticks", operation.LocalRevisionUtcTicks);
         command.Parameters.AddWithValue("$created_at_utc_ticks", operation.CreatedAtUtcTicks);
         command.Parameters.AddWithValue("$expected_updated_at_utc_ticks", expectedUpdatedAtUtcTicks);
@@ -731,8 +933,130 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         command.Parameters.AddWithValue("$state", operation.State.ToString());
         command.Parameters.AddWithValue("$payload_json", operation.PayloadJson);
         command.Parameters.AddWithValue("$diagnostic", (object?)operation.Diagnostic ?? DBNull.Value);
-        command.Parameters.AddWithValue("$updated_at_utc_ticks", DateTimeOffset.UtcNow.UtcTicks);
+        command.Parameters.AddWithValue("$updated_at_utc_ticks", Math.Max(DateTimeOffset.UtcNow.UtcTicks, expectedUpdatedAtUtcTicks + 1));
         return await command.ExecuteNonQueryAsync() == 1;
+    }
+
+    public async Task<bool> CompleteSyncCreateOperationAsync(
+        SyncCreateOperation operation,
+        long expectedUpdatedAtUtcTicks,
+        string etag)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (operation.State != SyncCreateOperationState.Confirmed
+            || string.IsNullOrWhiteSpace(operation.AccountBindingId)
+            || string.IsNullOrWhiteSpace(operation.CalendarId)
+            || string.IsNullOrWhiteSpace(operation.LocalCalendarId)
+            || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(etag))
+        {
+            throw new ArgumentException("A confirmed create requires its bound identity, stable remote ID, and ETag.", nameof(operation));
+        }
+
+        await EnterEventMutationAsync();
+        try
+        {
+            await using var connection = OpenConnection();
+            await using var transaction = connection.BeginTransaction();
+            try
+            {
+                var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+                await using (var updateEvent = connection.CreateCommand())
+                {
+                    updateEvent.Transaction = transaction;
+                    updateEvent.CommandText = """
+                        UPDATE events
+                        SET google_event_id = COALESCE(google_event_id, $remote_event_id),
+                            last_synced_google_etag = $etag,
+                            last_synced_at = $synced_at,
+                            last_synced_at_utc_ticks = $synced_at_ticks,
+                            is_dirty = CASE WHEN updated_at_utc_ticks = $local_revision THEN 0 ELSE is_dirty END,
+                            dirty_fields = CASE WHEN updated_at_utc_ticks = $local_revision THEN NULL ELSE dirty_fields END
+                        WHERE id = $local_event_id
+                          AND calendar_id = $local_calendar_id
+                          AND (google_event_id IS NULL OR google_event_id = $remote_event_id)
+                        """;
+                    updateEvent.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
+                    updateEvent.Parameters.AddWithValue("$etag", etag);
+                    updateEvent.Parameters.AddWithValue("$synced_at", new DateTimeOffset(nowTicks, TimeSpan.Zero).ToString("O"));
+                    updateEvent.Parameters.AddWithValue("$synced_at_ticks", nowTicks);
+                    updateEvent.Parameters.AddWithValue("$local_revision", operation.LocalRevisionUtcTicks);
+                    updateEvent.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+                    updateEvent.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
+                    if (await updateEvent.ExecuteNonQueryAsync() != 1)
+                    {
+                        await transaction.RollbackAsync();
+                        return false;
+                    }
+                }
+
+                await using (var updateOperation = connection.CreateCommand())
+                {
+                    updateOperation.Transaction = transaction;
+                    updateOperation.CommandText = """
+                        UPDATE sync_create_operations
+                        SET state = 'Confirmed', diagnostic = NULL, updated_at_utc_ticks = $updated_at
+                        WHERE operation_id = $operation_id
+                          AND local_event_id = $local_event_id
+                          AND local_calendar_id = $local_calendar_id
+                          AND remote_event_id = $remote_event_id
+                          AND account_binding_id = $account_binding_id
+                          AND calendar_id = $calendar_id
+                          AND updated_at_utc_ticks = $expected_updated_at
+                          AND state IN ('InFlight', 'OutcomeUnknown')
+                        """;
+                    updateOperation.Parameters.AddWithValue("$updated_at", Math.Max(nowTicks, expectedUpdatedAtUtcTicks + 1));
+                    updateOperation.Parameters.AddWithValue("$operation_id", operation.OperationId);
+                    updateOperation.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+                    updateOperation.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
+                    updateOperation.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
+                    updateOperation.Parameters.AddWithValue("$account_binding_id", operation.AccountBindingId!);
+                    updateOperation.Parameters.AddWithValue("$calendar_id", operation.CalendarId!);
+                    updateOperation.Parameters.AddWithValue("$expected_updated_at", expectedUpdatedAtUtcTicks);
+                    if (await updateOperation.ExecuteNonQueryAsync() != 1)
+                    {
+                        await transaction.RollbackAsync();
+                        return false;
+                    }
+                }
+
+                await using (var snapshot = connection.CreateCommand())
+                {
+                    snapshot.Transaction = transaction;
+                    snapshot.CommandText = """
+                        INSERT INTO sync_event_snapshots(
+                            local_event_id, account_binding_id, calendar_id, remote_event_id, etag,
+                            snapshot_schema_version, fields_json, captured_at_utc_ticks)
+                        VALUES($local_event_id, $account_binding_id, $calendar_id, $remote_event_id, $etag, 1, $fields_json, $captured_at)
+                        ON CONFLICT(local_event_id, account_binding_id, calendar_id, remote_event_id) DO UPDATE SET
+                            etag = excluded.etag,
+                            snapshot_schema_version = excluded.snapshot_schema_version,
+                            fields_json = excluded.fields_json,
+                            captured_at_utc_ticks = excluded.captured_at_utc_ticks
+                        """;
+                    snapshot.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+                    snapshot.Parameters.AddWithValue("$account_binding_id", operation.AccountBindingId!);
+                    snapshot.Parameters.AddWithValue("$calendar_id", operation.CalendarId!);
+                    snapshot.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
+                    snapshot.Parameters.AddWithValue("$etag", etag);
+                    snapshot.Parameters.AddWithValue("$fields_json", operation.PayloadJson);
+                    snapshot.Parameters.AddWithValue("$captured_at", nowTicks);
+                    await snapshot.ExecuteNonQueryAsync();
+                }
+
+                await transaction.CommitAsync();
+                return true;
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                throw;
+            }
+        }
+        finally
+        {
+            ExitEventMutation();
+        }
     }
 
     public async Task SaveSyncEventSnapshotAsync(SyncEventSnapshot snapshot)
@@ -1024,6 +1348,38 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         }
     }
 
+    public async Task<IReadOnlyList<string>> LoadDuplicateGoogleEventIdsAsync(IReadOnlyCollection<string> calendarIds)
+    {
+        var ids = calendarIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        await using var connection = OpenConnection();
+        await using var command = connection.CreateCommand();
+        var parameters = ids.Select((_, index) => $"$calendar{index}").ToArray();
+        command.CommandText = $"""
+            SELECT google_event_id
+            FROM events
+            WHERE google_event_id IS NOT NULL AND calendar_id IN ({string.Join(", ", parameters)})
+            GROUP BY google_event_id
+            HAVING COUNT(*) > 1
+            """;
+        for (var index = 0; index < ids.Length; index++)
+        {
+            command.Parameters.AddWithValue(parameters[index], ids[index]);
+        }
+
+        var duplicates = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            duplicates.Add(reader.GetString(0));
+        }
+        return duplicates;
+    }
+
     public async Task DeleteEventAsync(CalendarEvent calendarEvent)
     {
         calendarEvent.IsDeleted = true;
@@ -1189,9 +1545,9 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO sync_create_operations(
-                operation_id, marker, account_binding_id, calendar_id, local_event_id, local_revision_utc_ticks,
+                operation_id, marker, account_binding_id, calendar_id, local_calendar_id, local_event_id, local_revision_utc_ticks,
                 remote_event_id, operation_type, state, payload_json, diagnostic, created_at_utc_ticks, updated_at_utc_ticks)
-            VALUES($operation_id, $marker, $account_binding_id, $calendar_id, $local_event_id, $local_revision_utc_ticks,
+            VALUES($operation_id, $marker, $account_binding_id, $calendar_id, $local_calendar_id, $local_event_id, $local_revision_utc_ticks,
                    $remote_event_id, 'Create', $state, $payload_json, $diagnostic, $created_at_utc_ticks, $updated_at_utc_ticks)
             """;
         command.Parameters.AddWithValue("$operation_id", operation.OperationId);
@@ -1199,6 +1555,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         command.Parameters.AddWithValue("$account_binding_id", (object?)operation.AccountBindingId ?? DBNull.Value);
         command.Parameters.AddWithValue("$calendar_id", (object?)operation.CalendarId ?? DBNull.Value);
         command.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+        command.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
         command.Parameters.AddWithValue("$local_revision_utc_ticks", operation.LocalRevisionUtcTicks);
         command.Parameters.AddWithValue("$remote_event_id", (object?)operation.RemoteEventId ?? DBNull.Value);
         command.Parameters.AddWithValue("$state", operation.State.ToString());

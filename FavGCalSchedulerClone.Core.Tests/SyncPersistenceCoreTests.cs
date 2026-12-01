@@ -19,9 +19,40 @@ public sealed class SyncPersistenceCoreTests
             await using var connection = OpenConnection(databasePath);
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+            Assert.Equal(2L, (long)(await command.ExecuteScalarAsync())!);
             Assert.Equal("preserved", (await repository.FindEventByIdAsync("preserved"))!.Id);
             Assert.Empty(await repository.LoadSyncCreateOperationsAsync());
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task InitializeAsync_MigratesVersionOneCreateOperationsWithLocalCalendarIdentity()
+    {
+        var (directory, databasePath, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var local = CreateEvent("v1-operation");
+            local.CalendarId = "local-calendar-alias";
+            var pending = CreateOperation(local.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(local, pending);
+            SqliteConnection.ClearAllPools();
+            await using (var connection = OpenConnection(databasePath))
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "ALTER TABLE sync_create_operations DROP COLUMN local_calendar_id; PRAGMA user_version = 1;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var reopened = new CalendarRepository(databasePath);
+            await reopened.InitializeAsync();
+            var migrated = Assert.Single(await reopened.LoadSyncCreateOperationsAsync(local.Id));
+            Assert.Equal("local-calendar-alias", migrated.LocalCalendarId);
+            Assert.Equal(SyncCreateOperationState.PendingBinding, migrated.State);
         }
         finally
         {
@@ -154,14 +185,149 @@ public sealed class SyncPersistenceCoreTests
             await repository.SaveNewEventWithCreateOperationAsync(CreateEvent("event-a"), first);
 
             var duplicateMarkerOperation = CreateOperation("event-b", first.Marker);
+            var duplicateEvent = CreateEvent("event-b");
+            var originalUpdatedAt = duplicateEvent.UpdatedAt;
+            var originalDirtyFields = duplicateEvent.DirtyFields;
             await Assert.ThrowsAsync<SqliteException>(() => repository.SaveNewEventWithCreateOperationAsync(
-                CreateEvent("event-b"), duplicateMarkerOperation));
+                duplicateEvent, duplicateMarkerOperation));
 
             Assert.Null(await repository.FindEventByIdAsync("event-b"));
+            Assert.Equal(originalUpdatedAt, duplicateEvent.UpdatedAt);
+            Assert.Equal(originalDirtyFields, duplicateEvent.DirtyFields);
+            Assert.True(duplicateEvent.IsDirty);
             var storedOperations = await repository.LoadSyncCreateOperationsAsync();
             var stored = Assert.Single(storedOperations);
             Assert.Equal("event-a", stored.LocalEventId);
             Assert.Equal(first.OperationId, stored.OperationId);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task SaveLegacyEventWithCreateOperationAsync_RequiresUnchangedDirtyRowAndCreatesOneIntent()
+    {
+        var (directory, _, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var legacy = CreateEvent("legacy-approved");
+            await repository.SaveEventAsync(legacy);
+            var snapshot = await repository.FindEventByIdAsync(legacy.Id);
+            var payload = System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(snapshot!));
+            var intent = SyncCreateOperation.CreatePending(snapshot!, payload);
+
+            await repository.SaveLegacyEventWithCreateOperationAsync(snapshot!, intent);
+
+            var durable = Assert.Single(await repository.LoadSyncCreateOperationsAsync(legacy.Id));
+            var unchanged = await repository.FindEventByIdAsync(legacy.Id);
+            Assert.Equal(SyncCreateOperationState.PendingBinding, durable.State);
+            Assert.Null(durable.AccountBindingId);
+            Assert.Null(unchanged!.GoogleEventId);
+            Assert.True(unchanged.IsDirty);
+            Assert.Equal(legacy.Title, unchanged.Title);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.SaveLegacyEventWithCreateOperationAsync(snapshot!, intent));
+
+            var changedLegacy = CreateEvent("legacy-changed-during-confirmation");
+            await repository.SaveEventAsync(changedLegacy);
+            var staleSnapshot = await repository.FindEventByIdAsync(changedLegacy.Id);
+            var staleIntent = SyncCreateOperation.CreatePending(staleSnapshot!,
+                System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(staleSnapshot!)));
+            staleSnapshot!.Title = "changed after confirmation began";
+            await repository.SaveEventAsync(staleSnapshot);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.SaveLegacyEventWithCreateOperationAsync(
+                staleSnapshot, staleIntent));
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync(changedLegacy.Id));
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task AtomicUndo_CancelsOnlyUnsentIntentAndKeepsPossiblySentEventAsTombstone()
+    {
+        var (directory, _, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var unsent = CreateEvent("unsent-undo");
+            var unsentOperation = CreateOperation(unsent.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(unsent, unsentOperation);
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [], [unsent.Id]);
+            Assert.Null(await repository.FindEventByIdAsync(unsent.Id));
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync(unsent.Id));
+
+            var possiblySent = CreateEvent("sent-undo");
+            var pending = CreateOperation(possiblySent.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(possiblySent, pending);
+            var stored = Assert.Single(await repository.LoadSyncCreateOperationsAsync(possiblySent.Id));
+            var ready = stored with
+            {
+                AccountBindingId = "account-binding",
+                CalendarId = "calendar-id",
+                RemoteEventId = stored.OperationId,
+                State = SyncCreateOperationState.Ready
+            };
+            Assert.True(await repository.TryPrepareSyncCreateOperationAsync(ready, stored.UpdatedAtUtcTicks, stored.LocalRevisionUtcTicks));
+            stored = Assert.Single(await repository.LoadSyncCreateOperationsAsync(possiblySent.Id));
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(stored with { State = SyncCreateOperationState.InFlight }, stored.UpdatedAtUtcTicks));
+
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [], [possiblySent.Id]);
+
+            var tombstone = await repository.FindEventByIdAsync(possiblySent.Id);
+            Assert.NotNull(tombstone);
+            Assert.True(tombstone!.IsDeleted);
+            Assert.True(tombstone.IsDirty);
+            Assert.Equal(SyncCreateOperationState.InFlight,
+                Assert.Single(await repository.LoadSyncCreateOperationsAsync(possiblySent.Id)).State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task TryUpdateSyncCreateOperationAsync_DoesNotResetAnOutcomeUnknownCreateToReady()
+    {
+        var (directory, _, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var pending = CreateOperation("event-outcome", Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(CreateEvent("event-outcome"), pending);
+            var loaded = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+            var ready = loaded with
+            {
+                AccountBindingId = "account-binding",
+                CalendarId = "calendar-id",
+                RemoteEventId = loaded.OperationId,
+                State = SyncCreateOperationState.Ready
+            };
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(ready, loaded.UpdatedAtUtcTicks));
+            loaded = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+            var inFlight = loaded with { State = SyncCreateOperationState.InFlight };
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(inFlight, loaded.UpdatedAtUtcTicks));
+            loaded = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+            var unknown = loaded with { State = SyncCreateOperationState.OutcomeUnknown };
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(unknown, loaded.UpdatedAtUtcTicks));
+            loaded = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+            var held = loaded with { State = SyncCreateOperationState.Held, Diagnostic = "outcome unknown" };
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(held, loaded.UpdatedAtUtcTicks));
+            loaded = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+
+            Assert.False(await repository.TryUpdateSyncCreateOperationAsync(
+                loaded with { State = SyncCreateOperationState.Ready, PayloadJson = "changed" },
+                loaded.UpdatedAtUtcTicks));
+
+            var durable = Assert.Single(await repository.LoadSyncCreateOperationsAsync("event-outcome"));
+            Assert.Equal(SyncCreateOperationState.Held, durable.State);
+            Assert.Equal(loaded.PayloadJson, durable.PayloadJson);
+            Assert.Equal(loaded.OperationId, durable.RemoteEventId);
         }
         finally
         {
@@ -187,9 +353,10 @@ public sealed class SyncPersistenceCoreTests
             {
                 AccountBindingId = "synthetic-account-binding",
                 CalendarId = "calendar@example.test",
+                RemoteEventId = loaded.OperationId,
                 State = SyncCreateOperationState.Ready
             };
-            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(bound, loaded.UpdatedAtUtcTicks));
+            Assert.True(await repository.TryPrepareSyncCreateOperationAsync(bound, loaded.UpdatedAtUtcTicks, loaded.LocalRevisionUtcTicks));
             Assert.False(await repository.TryUpdateSyncCreateOperationAsync(bound with { Diagnostic = "stale" }, loaded.UpdatedAtUtcTicks));
 
             var reopened = new CalendarRepository(databasePath);

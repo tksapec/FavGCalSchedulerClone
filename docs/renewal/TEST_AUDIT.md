@@ -1,4 +1,4 @@
-# テスト品質監査（Phase 0I closure 1A）
+﻿# テスト品質監査（Phase 0I closure 1A）
 
 基準はmain `ec1ebc34f290ef42844c4c852f7da2057bd3255a`。既存記録の129 `.cs` はAssemblyInfo.csを含む。実際のxUnit test sourceは128ファイルで、AssemblyInfoはcollection parallelizationを無効化する設定のみ。`TEST_CLASSIFICATION.csv`は全129行を維持し、確認済み挙動/実assertionの根拠を対象別に更新中。今回、実読解バッチで11ファイルを監査完了、1ファイルを部分調査へ更新。テストファイル全件の詳細監査は未完了。
 
@@ -52,3 +52,8 @@ Core.Testsに本番Infrastructure projectを参照させ、既存のrepository/m
 ## Phase 3A SQLite永続化テスト
 
 Cloud `./scripts/cloud-env.sh test`: **265 passed/0 failed/0 skipped**（Phase 2C比7件追加）。新規`SyncPersistenceCoreTests`はproduction Infrastructure SQLiteでschema version/idempotent Initialize、未知future schemaの副作用なし拒否、legacy schema migration失敗のtransaction rollback、legacy event/dirty/ETag/recurrence/offset state保持、event+create intent atomic rollback、persisted operation binding CAS、不一致binding拒否、snapshot account/calendar/remote namespaceと再起動後読取を確認。Google実API、OAuth、実データは使用しない。Create intent/snapshotは同期engine未接続で、ambiguous Create回復/3-way mergeのbehavior testとはみなさない。
+
+
+## Phase 3A-2 / 3B regression update
+
+2026-12-01: `FavGCalSchedulerClone.Core.Tests` **282 passed / 0 failed / 0 skipped**. Added production SQLite/fake API behavior for stable remote ID + private marker create and atomic local link/ETag/snapshot/Confirmed, server commit followed by lost response with a new engine recovering through GET and no second insert, SQLite local-link failure followed by restart recovery, old dirty row explicit-intent CAS, duplicate local remote-ID hold/token preservation, operation-safe undo/tombstone, and schema v1→v2 local calendar identity migration. Existing ambiguous idless-row hold and binding tests remain. The same `GoogleCalendarSyncServiceTests.cs` source is linked into Core.Tests, while `MainViewModelTodoTests.cs` now asserts normal schedule/ToDo intent persistence and compiles in the Windows project. Cloud Linux cannot execute the WPF/WindowsDesktop test host, so those ViewModel tests are build-checked only. Google SDK POST is still tested through fake API rather than a fake HTTP request; 409 mismatch, 404 unknown, move/delete race, parallel claim, and backup restore matrix remain unverified.

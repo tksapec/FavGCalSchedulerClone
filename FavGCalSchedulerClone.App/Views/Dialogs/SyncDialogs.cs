@@ -107,7 +107,8 @@ internal static class SyncDialogs
         Func<IReadOnlyList<string>, Task<SyncResult>>? retryDirtyItemsAsync = null,
         Func<IReadOnlyList<string>, Task<int>>? markDirtyItemsSyncedAsync = null,
         Func<IReadOnlyList<string>, Task<SyncResult>>? discardDirtyItemsAsync = null,
-        Func<Task<int>>? refreshGoogleRemindersAsync = null)
+        Func<Task<int>>? refreshGoogleRemindersAsync = null,
+        Func<string, Task<SyncResult>>? resolveAmbiguousCreateAsync = null)
     {
         var currentDiagnostics = diagnostics;
         var window = CreateOwnedDialog(owner, "Google同期センター", 820, 540);
@@ -291,10 +292,12 @@ internal static class SyncDialogs
         var retryDirty = new Button { Content = "選択行を再同期", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = retryDirtyItemsAsync is not null };
         var markSynced = new Button { Content = "同期済み扱い", MinWidth = 110, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = markDirtyItemsSyncedAsync is not null };
         var discardLocal = new Button { Content = "ローカル変更破棄", MinWidth = 120, Height = 28, IsEnabled = discardDirtyItemsAsync is not null };
+        var resolveCreate = new Button { Content = "新規として登録...", MinWidth = 126, Height = 28, IsEnabled = resolveAmbiguousCreateAsync is not null };
         openDirty.IsEnabled = false;
         retryDirty.IsEnabled = false;
         markSynced.IsEnabled = false;
         discardLocal.IsEnabled = false;
+        resolveCreate.IsEnabled = false;
 
         void UpdateDirtyActionState()
         {
@@ -303,6 +306,12 @@ internal static class SyncDialogs
             retryDirty.IsEnabled = !syncOperationInProgress && hasSelection && retryDirtyItemsAsync is not null;
             markSynced.IsEnabled = !syncOperationInProgress && hasSelection && markDirtyItemsSyncedAsync is not null;
             discardLocal.IsEnabled = !syncOperationInProgress && hasSelection && discardDirtyItemsAsync is not null;
+            var selectedRows = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().ToArray();
+            resolveCreate.IsEnabled = !syncOperationInProgress
+                && resolveAmbiguousCreateAsync is not null
+                && selectedRows.Length == 1
+                && string.IsNullOrWhiteSpace(selectedRows[0].GoogleEventId)
+                && selectedRows[0].FailureReason?.Contains("Google Event IDのない未同期予定", StringComparison.Ordinal) == true;
         }
 
         updateDirtyActionState = UpdateDirtyActionState;
@@ -350,10 +359,24 @@ internal static class SyncDialogs
                     () => BuildSyncResultStatus("選択したローカル変更の破棄が完了しました。", result, null));
             }
         };
+        resolveCreate.Click += async (_, _) =>
+        {
+            var selected = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().SingleOrDefault();
+            if (selected is null || resolveAmbiguousCreateAsync is null)
+            {
+                return;
+            }
+
+            SyncResult? result = null;
+            await RunAndRefreshAsync(
+                async () => { result = await resolveAmbiguousCreateAsync(selected.LocalId); },
+                () => BuildSyncResultStatus("明示確認した予定の新規登録を実行しました。", result, currentDiagnostics.DirtyCount));
+        };
         dirtyButtons.Children.Add(openDirty);
         dirtyButtons.Children.Add(retryDirty);
         dirtyButtons.Children.Add(markSynced);
         dirtyButtons.Children.Add(discardLocal);
+        dirtyButtons.Children.Add(resolveCreate);
         DockPanel.SetDock(dirtyButtons, Dock.Top);
         dirtyPanel.Children.Add(dirtyButtons);
         dirtyPanel.Children.Add(dirtyGrid);

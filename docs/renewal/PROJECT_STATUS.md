@@ -1,4 +1,16 @@
-﻿# Phase 0G〜0J 状況
+﻿## Phase 3A-2 / 3B（d2953c10 / 実装継続中）
+
+開発ブランチ`renewal/develop`、開始HEAD `a7ebc83e8ffe4aa852cb1954a5eb184d01c1d1ba`。指示SHA `d2953c1052e156ce0a594e2abaf7c80faca7287f`の3文書を参照のみで読み、開発ブランチへmergeしていない。
+
+通常の予定編集で新規作成した予定と通常ToDoの保存は、event行と`PendingBinding` Create intentを同一SQLite transactionで保存する。同期engineはintentのIDをGoogle event IDとして送信し、private extended propertyにopaque markerを付ける。送信前にlocal revision・binding・remote ID・payloadをCASで確定し、InFlightを一度だけclaimする。Google応答のID/markerを照合し、local link/ETag/snapshot/Confirmed stateを同一transactionで確定する。schemaはv1→v2へ非破壊移行し、保存時のlocal calendar identityをremote target calendar identityと別に記録する。
+
+同期センターに旧dirty予定の「新規として登録...」確認を追加。明示Yes後だけrevision/calendar条件付きtransactionでintentを作る。重複するlocal Google IDは同一calendar（primary alias含む）単位で検出し、イベント同期とtoken進行を保留する。送信結果不明なoperationを通常破棄や新IDで再送せず、安定ID+marker GET照合へ回す。intent付きイベントのUndo/hard-deleteは未送信なら同一transactionでintentと行を取り消し、送信開始済みまたは確定済みならdirty tombstoneを残す。
+
+synthetic SQLite/fake APIで通常stable-ID create、remote作成後応答喪失→新engine recovery、local DB確定trigger失敗→復旧、legacy row CAS、duplicate local ID hold、hard-delete cancellation/tombstone、v1→v2 migrationを追加検証。Linux Core.Tests **282 passed / 0 failed / 0 skipped**。App/ViewModelテストを含むRelease cross-buildは **0 warning / 0 error**。WindowsDesktop runtimeがCloudにないためViewModel/UI testとWindows実画面は未実行。実Google API/OAuth/ユーザーDBは不使用。
+
+未完了: CSV/FavGCalScheduler importやpaste等の全create入口はintent化しておらず、legacy/duplicate holdもあります。409 mismatch、result-unknown 404、cancel・concurrent claim、move/delete race、backup restoreでの古いReady/Pending operation、SDK adapterのPOST HTTP fake、全Cloud sync entryの行列テストは未完了。Google APIのstable ID uniquenessだけでexactly-onceを保証しない。I-002は部分実装のまま、3A-2/3Bは完了扱いにしない。I-004は未解決、I-007の固定OAuth token user key/immutable account subjectも残る。
+
+# Phase 0G〜0J 状況
 
 対象基準main `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチ`renewal/develop`、開始HEAD `1dc6a5039d2413c5ba7c30a03f08cf99cb248cc2`。指示書 `renewal/instructions` SHA `566202b98999cdb7fdea8bac3212dcdeca96dda6`を参照し、mergeせず。
 
@@ -7,13 +19,13 @@
 Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分調査、162未調査。Phase 1B〜2Cで追加確認した対象を台帳へ反映した。全ファイル静的監査は未達のため0IおよびPhase 0は未完了。129 test sourceはA6/B84/C1/D37/E1に分類、CalendarWeekNumberTestsは本番実装呼出しを確認。全テスト詳細監査は未完了。Phase 1Aに限りCloudテスト基盤を並行実装する許可が指示書で与えられている。
 
 
-## Phase 3A-1（f1b8150b / 進行中）
+## Phase 3A-1（前回報告時点: f1b8150b）
 
 `renewal/instructions` の指定SHA `f1b8150b6404f1813c31a43d1359ece8e3a1f0f9`を参照し、開発ブランチ`renewal/develop`上で3A-1の単一DB・単一アカウントガードを実装中。CalendarList.get("primary")から同じ同期clientで取得した具体的primary IDを設定内bindingと比較し、未確認・不一致・再確認要求・照合不能では同期engineのイベント操作前に停止する。初回bindingは手動UIの明示Yes/No確認後に永続化し、binding確認だけでは旧dirty行の作成許可にならないことをUIで説明する。OAuthパス変更、token clear、restoreで再確認状態を要求する。
 
 合成SQLite/SDK HTTP binding testsと既存sync fakeのprimary/binding fixtureを追加。3A-2の安全側部分として、Google IDがないdirty通常予定が1件でもあるcalendarはSync/Pull/Preview/metadata refresh/targeted retryのイベント操作を止め、sync tokenとローカル行を保持してdiagnostic/previewの「新規登録確認待ち」に表示する。通常/対象同期のこの保留動作を含むLinux Core.Tests **274 passed, 0 failed, 0 skipped**。Release solution cross-build **0 warning, 0 error**。
 
-この変更は3A-2の完了ではない。新規保存とintentを同transactionで作る全入口、legacy行へのユーザー確認付き新規intent、Google ID重複/孤児操作の検出・解決UIは未完了。既存の同期センターには説明/再同期/破棄等があるが「新規として登録」承認操作は未提供で、保留を解除できる完全な導線ではない。stable-ID Createとrecoveryはこのため未実装/無効のまま。Windows runtime、WPF prompt、実Google API/OAuthは未実施。Phase 3A/3B完了扱いにしない。
+当時は3A-2未完了としていた。後続作業は上記「Phase 3A-2 / 3B」報告を参照。Windows runtime、WPF prompt、実Google API/OAuthは未実施。
 
 
 |Phase|状態|
@@ -31,8 +43,8 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |2A|完了: SQLite Infrastructure分離・本番Repository/BackupのLinux動作テスト106件|
 |2B|完了: Application同期engine分離・fake Google API/実SQLiteでLinux動作テスト247件|
 |2C|完了: I-001条件付き削除・412保留、I-003既存IDの404再作成停止、I-006 instancesページング、I-008 Debug出力最小化。Linux 258件成功|
-|3A|部分実装: schema v1/create intent/snapshot基盤、3A-1 primary binding guard、3A-2 ambiguous dirty calendar hold。fresh-create intent、利用者resolve導線、duplicate/orphan診断未達。今回Linux 274件成功|
-|3B|未着手: 3A-2 gate不成立のためstable-ID production Create/recoveryを有効化しない|
+|3A|部分実装: primary binding、通常schedule/ToDo atomic intent、旧行の明示「新規として登録」、duplicate ID detection/hold。全create入口・backup/move lifecycle未達。|
+|3B|部分実装: 本番engine stable-ID/private-marker Create、CAS、atomic success commit、response-loss/DB-failure fake recoveryを実装。受入れ行列とrestore/adapter HTTPを未完了。|
 |3C|未着手: snapshot persistenceのみ。merge engineは未実装・未接続|
 
 Phase 1A: 完了（週番号Coreテスト3件）。Phase 1B: 完了。App/Testsはnet10.0-windows10.0.17763.0、Core/Core.Testsはnet10.0。Linux Core.TestsはPhase 1Bで3件、Phase 1Cで39件、Phase 1Dで68件が全て成功。Release solution cross-build warning/error 0、FDD/SCD win-x64 publish合成出力確認。実Windows app実行、Actions、PowerShellスクリプト本体は未実行。Phase 1C/1D完了。68件中、recurrence regressionは29件。

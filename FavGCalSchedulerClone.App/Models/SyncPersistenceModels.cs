@@ -25,6 +25,8 @@ public sealed record SyncCreateOperation(
     long CreatedAtUtcTicks,
     long UpdatedAtUtcTicks)
 {
+    public string? LocalCalendarId { get; init; }
+
     public static SyncCreateOperation CreatePending(CalendarEvent localEvent, string payloadJson, DateTimeOffset? createdAt = null)
     {
         ArgumentNullException.ThrowIfNull(localEvent);
@@ -37,7 +39,10 @@ public sealed record SyncCreateOperation(
         var now = createdAt ?? DateTimeOffset.UtcNow;
         return new SyncCreateOperation(Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), null, null,
             localEvent.Id, localEvent.UpdatedAt.UtcTicks, null, SyncCreateOperationState.PendingBinding,
-            payloadJson, null, now.UtcTicks, now.UtcTicks);
+            payloadJson, null, now.UtcTicks, now.UtcTicks)
+        {
+            LocalCalendarId = localEvent.CalendarId
+        };
     }
 }
 

@@ -1,4 +1,4 @@
-# 判断記録（暫定）
+﻿# 判断記録（暫定）
 
 - D-013: 通知の外部配信とローカル永続記録は原子的にできないためexactly-onceを要件にしない。永続intent/outbox、起動後回復/診断、有限retryポリシーを設計する（I-024）。
 - D-014: local DB/backupの暗号化は自動導入しない。鍵回復、旧backup互換、Windows ACLを調査し、必要なら任意backup暗号化から評価する（I-026）。
@@ -28,3 +28,7 @@
 - D-021: 3A-1の単一DB account guardはCalendarList.get("primary")が返す具体IDを照合用bindingとして扱う。不変Google account subjectとはみなさない。同じevent-sync clientの取得値が永続bindingと異なる/取得不能/再確認中なら、event APIと同期token/local applyを実行しない。初回UI確認はaccount associationだけであり、3A-2の未解決legacy createを承認しない。OAuth path変更・token clear・restoreで再確認を要求し、別account移行は別DB/明示移行手順に保留する。
 
 - D-022: 3A-2のgateが成立するまでは、Google IDのないdirty通常予定を含むcalendar全体を同期対象から保留する。Insert fallback、title/date推測、remote pullによる重複local生成を避けるため、Sync/Pull/Preview/metadata refresh/targeted retryではevent API操作・local apply・sync token更新を進めずdirty行を保持する。3A-2のuser-visible intent resolutionが未提供なので、このholdを完了とせず3Bを無効のままとする。
+
+- D-023: Phase 3A2の安全保留は「intentのない旧dirty row」に限定する。通常schedule/ToDoのユーザー明示新規保存はatomic PendingBinding intentを作り、sync engineはstable ID+private markerで送る。未対応import/pasteはintentを推測で付けず従来保留にする。
+- D-024: 3B Createは送信前にstable remote ID、payload/revision、account binding、remote calendarをCAS確定し、送信済み/結果不明からReadyへ戻さない。結果不明時は同ID GET+marker照合のみ。Create成功時のlocal link/ETag/snapshot/ConfirmedはSQLite一transaction。移動中のlocal calendar不一致は誤紐付けず保留する。Google APIの絶対exactly-onceは主張しない。
+- D-025: schema v1→v2ではCreate operationにlocal calendar identityを追加し、remote target calendarとは別に保存する。primary alias等のlocal値を勝手に書換えず、遅延Create完了が移動後の行へ誤結合することを防ぐ。
