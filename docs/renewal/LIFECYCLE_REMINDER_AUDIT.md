@@ -77,3 +77,8 @@ WPF event handlerと`DispatcherTimer.Tick`にasync voidがあるが、主要なe
 OutcomeUnknownのpreview失敗時、複数operationを`SingleOrDefault`で再例外にせず、複数件を明示して確定不可にする。Preview/confirmation両方で現在binding・予定/operation/remoteを再読込し、Google ID重複mappingを確認する。最終SQLite transactionでも別local行へのmappingが存在する場合に確定拒否する。通常Pullが未確定Create intentの安定IDを別ローカル行として先に作る回帰をfake API+SQLiteテストで再現し、intent所有IDはPull適用から除外、marker検証/既存作成処理へ委ねた。失敗時404の自動別ID再送は行わない。
 
 本PhaseのCloud Core.Testsは339 passed / 0 failed / 0 skipped。Release solution Windows cross-buildは0 warning / 0 error。Windows test assemblyはcompileのみで動作未実行。Cloud環境にWindows Desktop runtimeがなく、Google/OAuth実データも使用していない。
+
+
+## Phase 7A backup/restore通知状態の補足（2026-12-02）
+
+復元前の現在DBが存在するとき、restore準備段階に限り通知stateを復元DBへ保守的に引き継ぐ。fired/snoozeはOccurrenceKey単位。delivery attemptは同じsource event ID・calendar・revisionが復元DBに存在する場合のみ採用し、同じOccurrenceKeyに対してevent/calendar/todo/revision identityを照合して `Delivered` / uncertain系を `RetryScheduled` より優先。破損・null JSONは空dictへ無害化せず復元前にエラーとし、現DBを置換しない。テストは同一予定revisionの合成ケース。時刻変更、古いbackup、異なるrevision/no-event、履歴UIの全行列やWindows通知実機は未検証。通知機能自体を恒久停止していない。

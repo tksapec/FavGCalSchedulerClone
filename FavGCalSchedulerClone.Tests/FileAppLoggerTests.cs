@@ -5,21 +5,35 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class FileAppLoggerTests
 {
     [Fact]
-    public void LogError_WritesExceptionDetailsToDatedLogFile()
+    public void LogError_WritesSafeTypeAndContextWithoutExceptionDetailsOrLineInjection()
     {
         var logDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var logger = new FileAppLogger(
             logDirectory,
             () => new DateTimeOffset(2026, 7, 4, 12, 0, 0, TimeSpan.FromHours(9)));
 
-        logger.LogError(new InvalidOperationException("boom"), "unit test context");
+        logger.LogError(new InvalidOperationException("access_token=synthetic-secret\nforged log entry"), "unit test context\r\nforged context");
 
         var logPath = Path.Combine(logDirectory, "app-2026-07-04.log");
         Assert.True(File.Exists(logPath));
         var text = File.ReadAllText(logPath);
         Assert.Contains("unit test context", text);
+        Assert.DoesNotContain("synthetic-secret", text);
         Assert.Contains("InvalidOperationException", text);
-        Assert.Contains("boom", text);
+        Assert.Equal(2, text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
+    public void LogInfo_RotatesAtMaximumFileSize()
+    {
+        var logDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var logger = new FileAppLogger(logDirectory, () => new DateTimeOffset(2026, 7, 4, 12, 0, 0, TimeSpan.Zero));
+        var largeMessage = new string('x', 16 * 1024);
+        for (var index = 0; index < 400; index++) logger.LogInfo(largeMessage);
+
+        var logs = Directory.GetFiles(logDirectory, "app-*.log");
+        Assert.InRange(logs.Length, 2, 5);
+        Assert.All(logs, path => Assert.InRange(new FileInfo(path).Length, 1, 5 * 1024 * 1024));
     }
 
     [Fact]

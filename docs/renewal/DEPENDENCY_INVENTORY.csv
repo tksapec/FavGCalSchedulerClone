@@ -1,53 +1,122 @@
-project,package_id,resolved_version,direct_or_transitive,target,nuget_vulnerability_feed_match,license_metadata
-FavGCalSchedulerClone.App,Google.Apis.Auth,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,Google.Apis.Calendar.v3,1.74.0.4073,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,Google.Apis.Core,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,Google.Apis,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,Ical.Net,5.2.3,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,Microsoft.Data.Sqlite,10.0.8,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,Microsoft.Extensions.DependencyInjection.Abstractions,10.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,Microsoft.Extensions.DependencyInjection,10.0.0,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,Newtonsoft.Json,13.0.4,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,NodaTime,3.2.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,SQLite,3.53.4,transitive,net9.0-windows10.0.17763.0,no range match in feed,file: LICENSE.txt
-FavGCalSchedulerClone.App,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,SQLitePCLRaw.core,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.App,System.CodeDom,7.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,System.Management,7.0.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.App,System.Security.Cryptography.ProtectedData,10.0.0,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Google.Apis.Auth,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,Google.Apis.Calendar.v3,1.74.0.4073,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,Google.Apis.Core,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,Google.Apis,1.74.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,Ical.Net,5.2.3,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.CodeCoverage,17.12.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.Data.Sqlite,10.0.8,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.Extensions.DependencyInjection.Abstractions,10.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.Extensions.DependencyInjection,10.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.NET.Test.Sdk,17.12.0,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.TestPlatform.ObjectModel,17.12.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Microsoft.TestPlatform.TestHost,17.12.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,Newtonsoft.Json,13.0.4,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,NodaTime,3.2.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,SQLite,3.53.4,transitive,net9.0-windows10.0.17763.0,no range match in feed,file: LICENSE.txt
-FavGCalSchedulerClone.Tests,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,SQLitePCLRaw.core,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,System.CodeDom,7.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,System.Management,7.0.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,System.Reflection.Metadata,1.6.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,url: https://github.com/dotnet/corefx/blob/master/LICENSE.TXT
-FavGCalSchedulerClone.Tests,System.Security.Cryptography.ProtectedData,10.0.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,coverlet.collector,6.0.2,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: MIT
-FavGCalSchedulerClone.Tests,xunit.abstractions,2.0.3,transitive,net9.0-windows10.0.17763.0,no range match in feed,url: https://raw.githubusercontent.com/xunit/xunit/master/license.txt
-FavGCalSchedulerClone.Tests,xunit.analyzers,1.16.0,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit.assert,2.9.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit.core,2.9.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit.extensibility.core,2.9.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit.extensibility.execution,2.9.2,transitive,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit.runner.visualstudio,2.8.2,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
-FavGCalSchedulerClone.Tests,xunit,2.9.2,direct,net9.0-windows10.0.17763.0,no range match in feed,expression: Apache-2.0
+﻿project,package_id,resolved_version,direct_or_transitive,target,nuget_vulnerability_feed_match,license_metadata
+FavGCalSchedulerClone.App,Google.Apis,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,Google.Apis.Auth,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,Google.Apis.Calendar.v3,1.74.0.4073,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,Google.Apis.Core,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,Ical.Net,5.2.3,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,Microsoft.Data.Sqlite,10.0.8,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,Microsoft.Extensions.DependencyInjection,10.0.0,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,Microsoft.Extensions.DependencyInjection.Abstractions,10.0.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,Newtonsoft.Json,13.0.4,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,NodaTime,3.2.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,SQLite,3.53.4,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: file:LICENSE.txt
+FavGCalSchedulerClone.App,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,SQLitePCLRaw.core,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.App,System.Management,7.0.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.App,System.Security.Cryptography.ProtectedData,10.0.0,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Application,Google.Apis,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Application,Google.Apis.Auth,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Application,Google.Apis.Calendar.v3,1.74.0.4073,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Application,Google.Apis.Core,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Application,Ical.Net,5.2.3,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Application,Newtonsoft.Json,13.0.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Application,NodaTime,3.2.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Application,System.CodeDom,7.0.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Application,System.Management,7.0.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Google.Apis,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,Google.Apis.Auth,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,Google.Apis.Calendar.v3,1.74.0.4073,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,Google.Apis.Core,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,Ical.Net,5.2.3,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.CodeCoverage,17.12.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.Data.Sqlite,10.0.8,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.NET.Test.Sdk,17.12.0,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.TestPlatform.ObjectModel,17.12.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Microsoft.TestPlatform.TestHost,17.12.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,Newtonsoft.Json,13.0.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,NodaTime,3.2.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,SQLite,3.53.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: file:LICENSE.txt
+FavGCalSchedulerClone.Core.Tests,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,SQLitePCLRaw.core,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,System.CodeDom,7.0.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,System.Management,7.0.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core.Tests,xunit,2.9.2,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.abstractions,2.0.3,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: url:https://raw.githubusercontent.com/xunit/xunit/master/license.txt
+FavGCalSchedulerClone.Core.Tests,xunit.analyzers,1.16.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.assert,2.9.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.core,2.9.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.extensibility.core,2.9.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.extensibility.execution,2.9.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core.Tests,xunit.runner.visualstudio,2.8.2,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Core,Ical.Net,5.2.3,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Core,NodaTime,3.2.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,Google.Apis,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,Google.Apis.Auth,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,Google.Apis.Calendar.v3,1.74.0.4073,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,Google.Apis.Core,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,Ical.Net,5.2.3,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Infrastructure,Microsoft.Data.Sqlite,10.0.8,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Infrastructure,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Infrastructure,Newtonsoft.Json,13.0.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Infrastructure,NodaTime,3.2.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,SQLite,3.53.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: file:LICENSE.txt
+FavGCalSchedulerClone.Infrastructure,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,SQLitePCLRaw.core,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Infrastructure,System.CodeDom,7.0.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Infrastructure,System.Management,7.0.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,Google.Apis,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,Google.Apis.Auth,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,Google.Apis.Calendar.v3,1.74.0.4073,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,Google.Apis.Core,1.74.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,Ical.Net,5.2.3,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,Microsoft.Data.Sqlite,10.0.8,direct,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,Newtonsoft.Json,13.0.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,NodaTime,3.2.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,SQLite,3.53.4,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: file:LICENSE.txt
+FavGCalSchedulerClone.SearchBenchmarks,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,SQLitePCLRaw.core,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.SearchBenchmarks,System.CodeDom,7.0.0,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.SearchBenchmarks,System.Management,7.0.2,transitive,net10.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,coverlet.collector,6.0.2,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Google.Apis,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,Google.Apis.Auth,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,Google.Apis.Calendar.v3,1.74.0.4073,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,Google.Apis.Core,1.74.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,Ical.Net,5.2.3,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.CodeCoverage,17.12.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.Data.Sqlite,10.0.8,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.Data.Sqlite.Core,10.0.8,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.Extensions.DependencyInjection,10.0.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.Extensions.DependencyInjection.Abstractions,10.0.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.NET.Test.Sdk,17.12.0,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.TestPlatform.ObjectModel,17.12.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Microsoft.TestPlatform.TestHost,17.12.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,Newtonsoft.Json,13.0.4,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,NodaTime,3.2.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,SQLite,3.53.4,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: file:LICENSE.txt
+FavGCalSchedulerClone.Tests,SQLitePCLRaw.bundle_e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,SQLitePCLRaw.config.e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,SQLitePCLRaw.core,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,SQLitePCLRaw.provider.e_sqlite3,3.0.5,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,System.CodeDom,7.0.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,System.Management,7.0.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,System.Security.Cryptography.ProtectedData,10.0.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:MIT
+FavGCalSchedulerClone.Tests,xunit,2.9.2,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.abstractions,2.0.3,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: url:https://raw.githubusercontent.com/xunit/xunit/master/license.txt
+FavGCalSchedulerClone.Tests,xunit.analyzers,1.16.0,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.assert,2.9.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.core,2.9.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.extensibility.core,2.9.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.extensibility.execution,2.9.2,transitive,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0
+FavGCalSchedulerClone.Tests,xunit.runner.visualstudio,2.8.2,direct,net10.0-windows10.0.17763.0,No range match reported by NuGet.org feed (2026-12-02),license metadata: expression:Apache-2.0

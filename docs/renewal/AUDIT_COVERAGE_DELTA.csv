@@ -1,9 +1,9 @@
 ﻿path,status,scope,remaining
 FavGCalSchedulerClone.Core.Tests/SyncPersistenceCoreTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarBindingGuardTests.cs,部分調査,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行,全競合/異常系/SDK HTTP test matrix未完了
-FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,toolbar callbacks、pane reflow、同期再照合のdialog callbackを確認。,Windows UI操作・accessibility未検証
+FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,Backup warning dialog implementation and surrounding flow read.,Windows WPF runtime/accessibility not tested
 FavGCalSchedulerClone.App/Repositories/ISyncOperationRepository.cs,部分調査,sync create completion expected revision optional contractを確認。,全implementation/caller audit未完
-FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,Phase 7A review of production backup/restore and newly merged notification delivery state; bounded archive and real SQLite synthetic restore tests run.,Windows filesystem/ACL/forced termination paths not tested
 FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,sync create completionにlocal revision CAS predicateを追加したSQL/bindingsを確認。,競合transaction/failure matrixは新テスト一部のみ
 FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
@@ -11,7 +11,7 @@ FavGCalSchedulerClone.App/ViewModels/MainViewModel.EventEditing.cs,部分調査,
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,"split creates future master, retires old exceptions, stages moved local exceptions; engine order now master→moved exception→old master",Cross-operation partial success/restart/undo/DST matrix and Windows behavior not executed
 FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,Create preview failure cardinality、binding/operation/latest mapping revalidation、Pull reserved IDs、sync plan integrationを確認しCore suiteで実行。,同期全体・全race/recurrence・実Google APIは別監査未完了
-FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,監査完了,"Round-trip, create archive cap preserves existing file, restore injected cap/duplicate manifest/cancellation preserves current DB, and same-revision delivered reminder preservation synthetic SQLite tests executed.",Exhaustive cancellation/I/O failure/WAL recovery matrix not run
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,"same stable ID approval, local revision changed after preview rejection, atomic confirm tests added.",full sync UI/account/remote race matrix remains
@@ -73,3 +73,7 @@ FavGCalSchedulerClone.Core/Services/ReminderDeliveryLedger.cs,監査完了,通�
 FavGCalSchedulerClone.Core.Tests/ReminderDeliveryLedgerTests.cs,監査完了,ledger state recovery/retry block assertionsを確認しLinuxで実行。,WPF notifier/SQLite production dispatch integrationはWindows test compileのみ
 FavGCalSchedulerClone.Core/Services/ReminderSchedulePolicy.cs,監査完了,時間帯/終日/期限日/zero-minute grace pure calculationを全体読解。,Clock change/DST zone matrixは未完了
 FavGCalSchedulerClone.Core.Tests/ReminderSchedulePolicyTests.cs,監査完了,"3 pure timing tests (timed/all-day, Tokyo 08:15, grace/end boundary) Linux実行。",Production WPF TimeProvider injection behaviorはWindows tests未実行
+FavGCalSchedulerClone.App/Services/FileAppLogger.cs,監査完了,Phase 7B full source review and synthetic PII/CRLF/rotation tests run on Linux.,Windows ACL/process-shared locking not tested
+FavGCalSchedulerClone.Tests/FileAppLoggerTests.cs,監査完了,"Secret/CRLF, retention and log size rotation test assertions reviewed and executed via Core.Tests link.",Other WPF-only test files remain outside this delta review
+FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj,部分調査,Test link additions for production logger source and tests reviewed; Core suite executes.,Full project test inventory remains separately tracked
+scripts/publish-release.ps1,部分調査,"Manifest/checksum generation, abandoned mutex and previous-output recovery code statically reviewed.",pwsh unavailable; no script execution

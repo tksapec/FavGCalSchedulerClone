@@ -75,3 +75,12 @@ FavGCalScheduler形式importは分析/previewとstaged writeを持ち、一括�
 2026-12-01、既存の`CalendarRepositoryTests`、`CalendarRepositoryMaintenanceTests`、`CalendarRepositoryMetadataResilienceTests`、`BackupRestorePreflightMigrationTests`、`AtomicWriterCallerMutationRegressionTests`とsynthetic backup/isolation testsをLinux .NET 10から本番Infrastructure assemblyに対して実行。旧timestamp schema移行とoffset保持、rollback、mixed-offset query、WAL、CAS/dirty、maintenance connection drain、metadata corruption isolation、atomic caller object rollback、backup restore前migration/旧DB保持を含む。全Core.Tests 106/106 passed。各DBはテスト専用TMPDIR配下。Google実データ/user databaseを使っていない。
 
 この検証でschema/SQL/migration本文の変更はなく、2AはRepository分離と再現可能な動作試験基盤。既存テストの全failure modeを網羅した証明ではなく、容量・kill/ACL/Windows SQLite runtime等は未検証。
+
+
+## Phase 7A Cloud補足（2026-12-02）
+
+`BackupService`は既存FormatVersion 1の2-entry ZIPを引き続き扱い、archive全体4 GiB+64 MiB、16 entries、manifest展開64 KiB、DB展開4 GiBで境界化した。manifest/DBはZIP `Length`だけに依存せず64 KiB bufferで実byte数を数えて上限、declared長一致を検査。重複manifest/database entryを拒否。復元は一時DB/SQLite integrity/schema migration後に同一volumeのprepared DBへcopyし、稼働DBを移す前に現在DBの通知状態を照合する。空き容量は復元先volumeで宣言DBサイズ×2+64 MiBを要求する。旧DB rollback/WAL/SHM moveは従来方式を維持するが、プロセス強制停止時の完全原子性は保証しない。
+
+復元時はcurrent `reminder:fired`をOccurrenceKey union、snoozeは同じkeyのより遅い時刻を維持。配送attemptはcurrent attemptのsource event ID/calendar/revisionをrestored eventsと一致確認してから引継ぎ、同じOccurrenceKeyの復元attemptとはidentity一致かつ安全状態優位の場合に限りmergeする。破損JSON/未定義stateはswap前に拒否する。異なるrevision・復元先にeventがないattemptは混ぜない。テストはsynthetic SQLite/ZIPのみで、すべての通知履歴・古いrevision・kill/WAL faultを網羅せず、復元後の重複を完全保証するものではない。
+
+Backup create UIは予定/ToDo/settingsを含む暗号化されないZIPであり、信頼できる保存先を使う旨を明示し、Yes選択時のみ作成へ進む。OS profile ACL、外部同期ドライブ、物理媒体、ユーザー共有設定は未調査。

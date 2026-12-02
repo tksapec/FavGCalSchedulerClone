@@ -87,3 +87,11 @@ Cloud Linux behavior tests added: custom date range high-frequency RRULE budget 
 - `TZ=Asia/Tokyo DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH ./scripts/cloud-env.sh test`: 326 passed, 0 failed, 0 skipped. Added paging boundary behavior and stable-ID create-reconciliation approval/revision-race tests.
 - `dotnet build FavGCalSchedulerClone.sln --configuration Release -p:EnableWindowsTargeting=true`: succeeded, 0 warnings, 0 errors; this confirms WPF compilation only, not execution.
 - Windows-targeted test assembly compiles as part of the solution, but the Windows desktop test suite was not run on Linux.
+
+
+## Phase 6C～7B実行結果（2026-12-02）
+
+- `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`: **347 passed / 0 failed / 0 skipped**。synthetic archive cap/duplicate manifest/live DB unchanged, same-revision notification ledger preservation; logger secret/CRLF/retention/size rotationを含む。失敗した初期duplicate ZIP fixtureとrotation assertionはfixture条件を修正し、最終run成功。
+- Linux→Windows solution Release cross-build: 実装途中の旧差分では0 warning/0 error。FileAppLoggerとrestore merge追加後の最終buildはまだ再実行が必要。
+- Vulnerability check: NuGet.org current advisory feedに対し6 projectすべてno vulnerable packages。Google/OAuth/user DB/Actions未使用。
+- 未実行: Windows test runtime/UI/DPAPI/ACL、PowerShell release、actual FDD/SCD publish, fault injection/power loss/disk full.

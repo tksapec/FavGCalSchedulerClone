@@ -54,3 +54,13 @@
 ## Static review conclusion
 
 Dependencies were restored and advisory-feed-matched, but the normal CLI vulnerability report remains unavailable. No vulnerability-free guarantee is made. The major remaining implementation risks are sync PII diagnostics (I-008), identity/account isolation (I-007), archive size limits (I-017), and unencrypted user-controlled local backups (I-026). Further changes require a separate implementation instruction.
+
+
+## Phase 7B更新（2026-12-02）
+
+FileAppLoggerの現在実装は例外型と呼出しcontextのみ記録し、例外本文/stack traceは書かない。context/infoはCR/LFを空白へ置換し、controlを除外、最大16 KiBに抑える。日次5ファイル、各5 MiBの上限に達した場合はその日の追記を捨て、30日より古い `app-*.log` を日次write時に削除する。アプリのログACL、複数プロセス排他、異常終了時のflushはWindows実測未確認。同期診断/Debugの内容・保存期限は別途残る。synthetic secret/CRLF/rotation testsをCore suiteで実行した。
+
+バックアップ形式/暗号化なしは継続。UIに保存前の平文注意を追加。OAuth CurrentUser DPAPI/固定 `personal-user` key/scopes/token filesは今回変更していない。配布scriptはpackage license metadata (取得できないものはUNKNOWN表示)、win-x64 RID/deployment/runtime要件/SDK version/file hash manifestとSHA256SUMSをstagingに生成する実装を追加。PowerShell未導入につき構文・動作・FDD/SCD成果物の実行検証は未実施。
+
+`dotnet list FavGCalSchedulerClone.sln package --vulnerable --include-transitive --no-restore` はLinuxのWindows targeting要件でNETSDK1100。`-p`をCLI optionに渡した試行はunsupported argumentで終了。`EnableWindowsTargeting=true`環境変数を付けた再実行はNuGet.orgを利用し、6 projectすべて「no vulnerable packages」を返した (2026-12-02)。これは取得時のNuGet advisory feedに対する照合であり、feed障害/未知advisory/将来脆弱性の不存在は保証しない。依存更新なし。
+Restore後の全7 project assetsを再集計し、`DEPENDENCY_INVENTORY.csv`を2026-12-02時点で更新: 121 project/package/target行、32 unique package ID/version。各行のlicense metadataは復元済みglobal package nuspecから採取可能な値を記録し、不明値はUNKNOWN。NuGet.org vulnerability checkで報告対象なしとされたfeed/dateを各行へ記載した。これは法的license判定ではない。

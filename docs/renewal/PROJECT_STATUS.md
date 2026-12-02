@@ -1,3 +1,15 @@
+## Phase 6C～7B Cloud更新（指示SHA 199908ff、2026-12-02）
+
+開始HEAD `282f4390c617b7721003932351a4f11998a4ea70`、作業ブランチ `renewal/develop`。指示branchは完全SHAで参照し、開発branchへmergeしていない。
+
+7Aでは既存backup v1を維持しつつ、復元ZIP 4 GiB+64 MiB、16 entry、manifest 64 KiB、DB 4 GiBの上限、必須entry重複拒否、manifest/DBの実stream bounded copy、declared/actual byte一致、復元先空き容量（DBの2倍+64 MiB）を追加。SQLite integrity/migrationを通すまで稼働DBを移動しない。復元DBの通知fired/snoozeを同じoccurrence keyで保守的に維持し、配送attemptは予定ID・revision・calendar等のidentity一致時のみmerge。平文ZIPであることを作成前に確認させる。暗号化は独自実装せず未導入。
+
+7BではFileAppLoggerから例外本文・stack traceを除き、CRLF/control文字を整形、recordを16 KiB以下、日次5ファイル×5 MiB以下、30日保持に制限。release scriptへabandoned mutex handling、停止後にpublishが欠ける場合のprevious出力回復、SDK/RID/deployment/package license/file SHA-256 manifestとSHA256SUMS生成を追加。OAuth key/DPAPI設定、scope、token移行は変更していない。
+
+Cloud Core.Tests: **347 passed / 0 failed / 0 skipped**。Windows Release solution cross-build: 最新変更後に成功、0 warning / 0 error。Windows/WPF UI/DPAPI、pwsh release script実行はCloudで未検証。NuGet.org feedで現復元package advisory照合は各project「no vulnerable packages」(2026-12-02実行)。`DEPENDENCY_INVENTORY.csv`は7 projects/121 project-package-target rows/32 unique package versionsへ更新した。feed時点外の脆弱性を否定しない。実Google/OAuth/user DBとGitHub Actionsは未使用。
+
+本Phaseは7A/7Bの重要な実装slice完了。通知stateの異なるrevisionや復元DBにイベントがないattemptはmergeしないため、それらの重複配送防止導線は未解決。force-kill/各move故障、ディスクfull実測、Windows ACL、PowerShell/FDD/SCD実走、同期診断PII、I-007 immutable account subject、6C IPC/lifecycle残課題と全監査は継続。開始時監査282 paths (31 complete / 115 partial / 136 untouched)。今回変更版は `AUDIT_COVERAGE_DELTA.csv` に記録する。
+
 ## Phase 5C継続・6A～6B（指示SHA ae18fa37、2026-12-02）
 
 開始HEAD `c4b02852fb1304389dd8cb9b5d4139b3a6bffc0d`、開発ブランチ `renewal/develop`。`renewal/instructions`のCOMMON/前Phase/Phase 5C-6A-6Bを指示SHA `ae18fa376053cd56eeff675f31ebe30a66ab00c2`から参照し、mergeしていない。起動・終了をasync drain化し、終了中の操作受付停止、startup/automatic sync/reminder/search/refresh/task persistence drain、15秒後の明示的終了/待機選択、初期化失敗後の再試行を接続。reminder serviceにin-flight attempt ledgerを加え、終了前InFlight記録、配送結果unknownの自動再送抑止、通知センターからの明示再通知と予定revision検査を行う。時刻処理をTimeProvider注入可能にし、予定/終日/ToDoの純スケジュール計算をCoreへ抽出した。Google Calendar同期再照合で複数operation時の例外再発を防ぎ、安定ID重複mappingをpreview/最終transactionで保護し、intent予約IDを通常Pullで二重取り込みしない。READMEの通知方式記述を実装に合わせた。

@@ -41,6 +41,8 @@
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarRepositoryMaintenanceTests.cs" Link="CalendarRepositoryMaintenanceTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarRepositoryMetadataResilienceTests.cs" Link="CalendarRepositoryMetadataResilienceTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\BackupRestorePreflightMigrationTests.cs" Link="BackupRestorePreflightMigrationTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\FileAppLoggerTests.cs" Link="FileAppLoggerTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\FileAppLogger.cs" Link="FileAppLogger.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\AtomicWriterCallerMutationRegressionTests.cs" Link="AtomicWriterCallerMutationRegressionTests.cs" />
   </ItemGroup>
 

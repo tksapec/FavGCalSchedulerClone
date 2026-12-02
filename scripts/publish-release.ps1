@@ -19,13 +19,32 @@ $repositoryLocationPushed = $false
 
 try
 {
-    $publishLockAcquired = $publishMutex.WaitOne(0)
+    try
+    {
+        $publishLockAcquired = $publishMutex.WaitOne(0)
+    }
+    catch [System.Threading.AbandonedMutexException]
+    {
+        # WaitOne acquires an abandoned mutex; continue under the acquired lock.
+        $publishLockAcquired = $true
+        Write-Warning 'Recovered an abandoned publish lock; checking preserved output directories.'
+    }
     if (-not $publishLockAcquired)
     {
         throw 'Another release publish is already running.'
     }
     Push-Location $repositoryRoot
     $repositoryLocationPushed = $true
+
+    if (-not (Test-Path -LiteralPath $publishDirectory))
+    {
+        $recoverablePrevious = @(Get-ChildItem -LiteralPath $repositoryRoot -Directory -Filter 'publish.previous.*' | Sort-Object LastWriteTime -Descending)
+        if ($recoverablePrevious.Count -gt 0)
+        {
+            [System.IO.Directory]::Move($recoverablePrevious[0].FullName, $publishDirectory)
+            Write-Warning "Restored the most recent preserved publish output: $publishDirectory"
+        }
+    }
 
     dotnet restore $projectPath -r win-x64 --artifacts-path $intermediateDirectory
     if ($LASTEXITCODE -ne 0)
@@ -51,6 +70,70 @@ try
     {
         throw "Published executable was not found: $expectedExecutable"
     }
+
+    $assetsPath = $null
+    foreach ($candidate in Get-ChildItem -LiteralPath $intermediateDirectory -Filter 'project.assets.json' -File -Recurse)
+    {
+        try
+        {
+            $candidateAssets = Get-Content -LiteralPath $candidate.FullName -Raw | ConvertFrom-Json
+            if ([System.IO.Path]::GetFullPath($candidateAssets.project.restore.projectPath) -eq [System.IO.Path]::GetFullPath($projectPath))
+            {
+                $assetsPath = $candidate.FullName
+                $assets = $candidateAssets
+                break
+            }
+        }
+        catch { }
+    }
+    if (-not $assetsPath) { throw 'Restored dependency inventory for the App project is missing.' }
+    $globalPackages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+    $dependencyLicenses = @(
+        foreach ($library in $assets.libraries.PSObject.Properties)
+        {
+            if ($library.Value.type -ne 'package') { continue }
+            $parts = $library.Name.Split('/', 2)
+            if ($parts.Count -ne 2) { continue }
+            $nuspecPath = Join-Path (Join-Path (Join-Path $globalPackages $parts[0].ToLowerInvariant()) $parts[1].ToLowerInvariant()) "$($parts[0]).nuspec"
+            $license = 'UNKNOWN - review package license before redistribution'
+            if (Test-Path -LiteralPath $nuspecPath -PathType Leaf)
+            {
+                [xml]$nuspec = Get-Content -LiteralPath $nuspecPath -Raw
+                $licenseNode = $nuspec.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='license']")
+                $licenseUrlNode = $nuspec.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='licenseUrl']")
+                if ($licenseNode) { $license = $licenseNode.InnerText }
+                elseif ($licenseUrlNode) { $license = $licenseUrlNode.InnerText }
+            }
+            [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $license }
+        }
+    )
+    $payloadFiles = @(Get-ChildItem -LiteralPath $stagingPublishDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {
+        [pscustomobject]@{
+            path = [System.IO.Path]::GetRelativePath($stagingPublishDirectory, $_.FullName).Replace('\', '/')
+            sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    })
+    $sdkVersion = (& dotnet --version).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the .NET SDK version for the release manifest.' }
+    $releaseManifest = [pscustomobject]@{
+        formatVersion = 1
+        application = 'FavGCalSchedulerClone'
+        applicationVersion = [System.Reflection.AssemblyName]::GetAssemblyName($expectedExecutable).Version.ToString()
+        runtimeIdentifier = 'win-x64'
+        deployment = if ($SelfContained) { 'self-contained' } else { 'framework-dependent; requires .NET 10 Windows Desktop Runtime x64' }
+        sdkVersion = $sdkVersion
+        createdUtc = [DateTime]::UtcNow.ToString('O')
+        packageLicenses = $dependencyLicenses
+        files = $payloadFiles
+    }
+    $manifestPath = Join-Path $stagingPublishDirectory 'release-manifest.json'
+    $releaseManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+    $checksumLines = @(Get-ChildItem -LiteralPath $stagingPublishDirectory -File -Recurse |
+        Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object FullName | ForEach-Object {
+            $relativePath = [System.IO.Path]::GetRelativePath($stagingPublishDirectory, $_.FullName).Replace('\', '/')
+            "$(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $relativePath"
+        })
+    $checksumLines | Set-Content -LiteralPath (Join-Path $stagingPublishDirectory 'SHA256SUMS.txt') -Encoding utf8
 
     if (Test-Path -LiteralPath $publishDirectory)
     {
