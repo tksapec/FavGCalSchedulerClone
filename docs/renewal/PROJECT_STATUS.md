@@ -1,4 +1,17 @@
-﻿# Phase 8Q–8R A1 静的監査クローズ（2026-12-02）
+﻿# Phase 8Q–8R A2 static audit, distribution and UI closure (2026-12-02)
+
+作業は指定開始SHA `31faf64da8aa3bf4676d72d92a1994263ce9d559`、`renewal/develop`を基準に継続。指示書SHA `cfa6dc6986564120ffe9454fcd413b3c52745d23` を読み取り専用で参照しmergeしていない。A1 independent commit `9300651cde439a03cc232dcb9688af451a37f4eb`で初めに22/40 (Windows test 19 + documents 3)を完了。今回さらに残production 18/18を全読解し、開始時40 filesの静的監査は40/40完了。Windows実機検証とは別状態。current ledgerは新規3 filesを含む369 pathsすべて静的完了/0 partial/0 uninspected。新規追加3件（release metadata helper/PowerShell fixture/MonthEventLayer UIA test）は元40件と別集計。
+
+- **B manifest** commit `1477439`。`project.assets.json`のpackageFoldersとlibrary.pathから実復元nuspecを照合するresolverを追加。path traversalとDTD拒否、id/version一致、license expression/file/url/legacy URL、file存在、個別UNKNOWN理由をsynthetic fixturesで確認。現行FDD/SCDで各18依存・UNKNOWN 0、file licenseをfile型/実ファイル存在として記録。FDDは29 payload/30 checksum entries、SCDは483/484。全manifest payload/hashを検証。法務適合/notice十分性の保証ではない。
+- **C UI回帰** commit `0936804`。`IsQuickSearchRunning` setterが終了・開始時に`CanPrevious/CanNextQuickSearchPage`を通知する。201件のsynthetic SQLite ViewModel regression source追加。MonthEventLayerはsegment objectごとにAutomationPeerをcacheしtreeとselectionで同一peerを使い、削除済みpeerの操作を抑止、正しいChildrenInvalidated/selection UIA eventを送る。UIA peer identity regression source追加。Windows-targeted tests compileしたがCloud LinuxはWindowsDesktop runtimeがないため実行不可。
+- **C3 recurrence measurement** 実Repository + SearchEventsPageAsync + expansion pathを合成SQLite上で計測。100 Japanese daily RRULE series/10 moved exceptions/RDATE/EXDATE/EXRULE、35,788 occurrences。5回後、first page median 190.79ms / p95 522.15ms / allocation平均246,937,633 bytes、next page 183.19ms / 289.14ms / 246,931,795 bytes。性能懸念あり。CRUD/sync/import/bulk/restoreを覆うcache invalidation epochなしと判断しcacheを追加せず、既存50,000 work limitと正確な再展開を維持。詳細`SEARCH_PERFORMANCE_AUDIT.md`。
+- **プライバシー** Fav import debug出力の予定名/日時と、同期済みIDが欠落する同期エラーの例示予定名/日時を除去。合成sentinel testを追加。share-safe診断formatterはallowlist outputを維持。
+- **Cloud検証** Core.Tests 433/433 passed。Windows Release cross-build succeeded 0 warning / 0 error。PowerShell license fixtures pass。FDD/SCD manifest/hash pass。Windows-only test runtime attempted but aborted because `Microsoft.WindowsDesktop.App 10.0.0` is not installed on Linux; no UIA/button binding runtime claim. No Google/OAuth/user DB/GitHub Actions.
+- **未完了境界** recurrences caching/optimization not implemented; Windows UIA/NVDA/dispatcher/button behavior and app launch not tested. Remote `renewal/develop` has unrelated/divergent history at last inspection; non-FF push will be attempted without force and may be rejected.
+
+Phase 8Q–8R: A1, A2 static audit, B and C code/test-source slices complete; release gate is partial until Windows runtime acceptance and recurrence optimization decision.
+
+# Phase 8Q–8R A1 静的監査クローズ（2026-12-02）
 
 作業基準は指定開始SHA `31faf64da8aa3bf4676d72d92a1994263ce9d559`、branch `renewal/develop`。Phase 8Q–8R指示書SHA `cfa6dc6986564120ffe9454fcd413b3c52745d23` と親指示を `renewal/instructions` から読み取り参照し、mergeしていない。ローカル開始HEADは指定SHAと一致、作業treeはcleanだった。取得したGitHub `origin/renewal/develop` は別履歴の `42b934bd7d5661d2d22f7020377d1902cc2000bc` で、指定SHAを祖先とせず、同期センターの5-file変更を含む。内容を調査し、既存先行変更は保護する。non-fast-forward/履歴上書き禁止のため、push可否は最終段階でも別途評価する。
 

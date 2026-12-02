@@ -36,7 +36,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
                 CalendarId = "work",
                 GoogleEventId = null,
                 LastSyncedAt = DateTimeOffset.Now.AddDays(-1),
-                Title = "Edited existing event",
+                Title = "PRIVATE_TITLE_SENTINEL",
                 Start = new DateTimeOffset(2026, 8, 20, 9, 0, 0, TimeSpan.FromHours(9)),
                 End = new DateTimeOffset(2026, 8, 20, 10, 0, 0, TimeSpan.FromHours(9)),
                 IsDirty = true,
@@ -49,6 +49,8 @@ public sealed class GoogleCalendarIdentityRegressionTests
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.SynchronizeDirtyOnlyAsync());
 
             Assert.Contains("Google Event ID", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("PRIVATE_TITLE_SENTINEL", error.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(local.Start.ToString("g"), error.Message, StringComparison.Ordinal);
             Assert.Equal(0, api.InsertCount);
             var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
             Assert.True(stored.IsDirty);

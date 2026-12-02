@@ -1,4 +1,12 @@
-﻿# Phase 8I current audit status (2026-12-02)
+﻿# Phase 8Q–8R latest static audit closure (2026-12-02)
+
+`AUDIT_COVERAGE_CURRENT.csv`現行369対象path: **369監査完了 / 0部分調査 / 0未調査**。指定開始時の残40件の内訳は、A1でWindows-targeted tests 19 + 管理docs 3 = 22完了、A2で本番コード18 = 18完了。よって開始時40件は**40/40静的監査完了**。今回新規追加ファイル3件（license resolver、license fixtures、MonthEventLayer AutomationPeer regression test）は元40件と別に数え、3件とも監査完了。静的監査はWindows実機検証を意味しない。
+
+A2ではcurrent sourceの全method/責務群、直接caller、保存/失敗/取消/並行/復元の境界と既存test assertionsを再確認。巨大GoogleCalendarSyncEngine (3,643行) と CalendarRepository (2,539行) は責務別範囲で全読了。変更・追加ファイルも監査台帳へ記録した。`ISSUE_REGISTER.csv`はlicense extraction、QuickSearch pager notification、AutomationPeer identity/UIA event、PII debug/exception findingsを更新。Cloud実行可能テスト・ビルド結果とWindows runtime未実施を分離している。
+
+再帰予定検索の実Repository/production search path測定では合成35,788 occurrenceでfirst/next page medianが約191/183ms、managed allocationが約247MB/page。性能懸念はあるがevent mutation/sync/import/bulk/restoreを通じたinvalidating epochを証明できないためcacheを追加していない。Windows UIA/button binding、DPAPI/notification OS、filesystem power-loss、実Google/OAuthはWindows/別受入のままであり、静的監査完了扱いと混同しない。
+
+# Phase 8I current audit status (2026-12-02)
 
 最新 `AUDIT_COVERAGE_CURRENT.csv`: 現行候補359 paths、監査完了290、部分調査69、未調査0。基準282 pathsは193完了/89部分/0未調査。前回Phase 8Gの358/265/93から、本回の全読解対象を完了へ移し、新規復元journalを追加した。残る部分調査はファイルごとの関数/呼出側/異常系/テストassertionの不足があり、Windows専用だからという理由で静的完了を妨げてはいない。詳細は各台帳の`audit_note`。
 

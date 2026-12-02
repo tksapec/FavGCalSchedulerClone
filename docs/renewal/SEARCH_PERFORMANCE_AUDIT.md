@@ -128,3 +128,14 @@ EventListDialogは安定順序 (Start, Title, Id) の検索結果を200件ごと
 ## Phase 8K one-pass snapshot benchmark (2026-12-02)
 
 `CalendarRepository.SearchEventsPageAsync` now increments result count while computing the ordered fingerprint in the existing matched-row scan; the separate `COUNT(*)` query is removed. Results are from the production query path on synthetic SQLite, Debian 13, SQLite 3.53.4, .NET 10.0.15, 1 warmup + 4 measured runs. All tested result IDs/order matched. At 100k total / 50k selected-calendar rows, first-page median was 160.47ms / 52,431,372 allocated bytes before vs 152.05ms / 32,624,208 after (~5.2% faster, ~37.8% fewer managed allocations). Next page was 151.88ms vs 156.19ms (~2.8% slower) with ~37.8% fewer allocations. At 1k, the new route was slower; at 10k first-page time was also slightly slower. These synthetic results support the allocation reduction but do not establish consistent latency improvement. Search culture/Japanese corpus, recurrence density, cancellation under load, Windows UI, and larger datasets were not covered. Existing full recurrence fallback remains.
+
+## Phase 8Q C3: 再帰検索の本番経路測定（2026-12-02）
+
+`/tmp/phase8qr-bench` の一時.NET 10 console probeを用い、アプリと同じ`FavGCalSchedulerClone.Infrastructure.CalendarRepository`、`CalendarEventSearchService.SearchPageAsync`、再帰展開器を合成SQLite DB上で実行した。100件の日本語日次RRULE series（各COUNT=365）、10件の移動例外、各seriesのRDATE/EXDATE/EXRULEを投入。`Year=2026`, calendar `work`, query `日本語`でfirst pageとsnapshot token付きnext pageを連続照会し、warm-up 1回後5回計測した。各first/next pageのfull recurrence snapshotは一致、35,788件、truncated=false。SQLite fileは終了時に削除した。
+
+| 経路 | median | p95 (5回の最大) | 平均managed allocation |
+|---|---:|---:|---:|
+| first page | 190.79 ms | 522.15 ms | 246,937,633 bytes |
+| next page | 183.19 ms | 289.14 ms | 246,931,795 bytes |
+
+この測定はLinux Debian 13 / .NET runtime 10.0.15、合成データだけの単一環境であり、ユーザーDBの性能保証ではない。大きなallocationと一部遅延が見られるため、再帰検索は実用性能の改善対象とする。ただし検索間の安全なcache invalidation epochが全CRUD/sync/import/bulk/restore writerに存在することは確認できない。古い結果を返す危険のあるcacheは導入せず、50,000 work budget、結果の正確な再展開、cancellation、snapshot比較を維持する。次の最適化は、同一read snapshotの中でexpanded resultsを再利用できる境界を設計し、ID順/例外/TZ/culture一致の測定で検証する必要がある。

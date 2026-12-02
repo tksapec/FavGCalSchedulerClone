@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -34,12 +33,6 @@ public sealed class FavGCalSchedulerImportService
             try
             {
                 var parsed = await ParseFavCalAsync(calendar, cancellationToken);
-                foreach (var item in parsed)
-                {
-                    Debug.WriteLine(
-                        $"FavGCal label color: rawColorIndex={item.RawColorIndex}, ColorId={item.Event.ColorId ?? "null"}, Title={item.Event.Title}, Start={item.Event.Start:O}");
-                }
-
                 calendar.EventCount = parsed.Count(item => !item.MissingTodoMetadata);
                 calendar.UnrestoredTodoCount = parsed.Count(item => item.MissingTodoMetadata);
                 totalEvents += calendar.EventCount;

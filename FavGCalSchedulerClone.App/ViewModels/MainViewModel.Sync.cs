@@ -414,10 +414,9 @@ public sealed partial class MainViewModel
             return;
         }
 
-        var sample = broken[0];
         throw new InvalidOperationException(
             $"Google Event ID が失われた同期済み予定を {broken.Length} 件検出しました。"
-            + $" 重複作成を防ぐため同期を中止しました。対象例: {sample.Title} ({sample.Start:g})。"
+            + " 重複作成を防ぐため同期を中止しました。予定名と日時は診断メッセージに含めていません。"
             + " Google同期診断またはバックアップから紐付けを確認してください。");
     }
 
