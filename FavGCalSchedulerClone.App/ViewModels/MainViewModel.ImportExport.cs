@@ -23,28 +23,67 @@ public sealed partial class MainViewModel
         return result;
     }
 
+    public Task<CalendarCsvImportPreview> PreviewCsvImportAsync(string csvPath, CancellationToken cancellationToken = default) =>
+        _csvService.PreviewImportAsync(csvPath, cancellationToken);
+
+    public Task<CalendarCsvImportResult> ConfirmCsvImportAsync(
+        CalendarCsvImportPreview preview,
+        bool importValidRows,
+        bool markImportedDirty = true,
+        bool createNewGoogleEvents = false,
+        CancellationToken cancellationToken = default) =>
+        RunExclusiveSyncDataOperationAsync(() => ConfirmCsvImportCoreAsync(
+            preview, importValidRows, markImportedDirty, createNewGoogleEvents, cancellationToken));
+
     public Task<CalendarCsvImportResult> ImportCsvAsync(string csvPath, bool markImportedDirty = true, bool createNewGoogleEvents = false) =>
         RunExclusiveSyncDataOperationAsync(() => ImportCsvCoreAsync(csvPath, markImportedDirty, createNewGoogleEvents));
 
     private async Task<CalendarCsvImportResult> ImportCsvCoreAsync(string csvPath, bool markImportedDirty, bool createNewGoogleEvents)
     {
-        var result = await _csvService.ImportAsync(csvPath);
-        foreach (var calendarEvent in result.Events)
+        var preview = await _csvService.PreviewImportAsync(csvPath);
+        if (preview.Errors.Count > 0)
+            throw new InvalidDataException("CSV contains invalid rows. Review the import preview and explicitly approve valid rows before importing.");
+        return await ConfirmCsvImportCoreAsync(preview, importValidRows: false, markImportedDirty, createNewGoogleEvents, CancellationToken.None);
+    }
+
+    private async Task<CalendarCsvImportResult> ConfirmCsvImportCoreAsync(
+        CalendarCsvImportPreview preview,
+        bool importValidRows,
+        bool markImportedDirty,
+        bool createNewGoogleEvents,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        if (preview.Errors.Count > 0 && !importValidRows)
+            throw new InvalidOperationException("Importing valid CSV rows with errors requires explicit user approval.");
+
+        var events = preview.ConsumeEvents();
+        foreach (var calendarEvent in events)
         {
+            if (string.IsNullOrWhiteSpace(calendarEvent.Id)
+                || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
+                || calendarEvent.IsDeleted
+                || calendarEvent.IsRecurrenceException)
+                throw new InvalidDataException("CSV preview contains an invalid local event identity.");
             calendarEvent.IsDirty = markImportedDirty;
         }
         var createOperations = createNewGoogleEvents
-            ? result.Events.Where(item => string.IsNullOrWhiteSpace(item.GoogleEventId) && !item.IsRecurrenceException)
+            ? events.Where(item => string.IsNullOrWhiteSpace(item.GoogleEventId) && !item.IsRecurrenceException)
                 .Select(item => SyncCreateOperation.CreatePending(item, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
                 .ToArray()
             : [];
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, result.Events, createOperations: createOperations);
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            _repository,
+            events,
+            cancellationToken: cancellationToken,
+            createOperations: createOperations,
+            expectedNewIds: events.Select(item => item.Id).ToArray());
 
         await RefreshCalendarAsync();
-        Status = result.Errors.Count == 0
-            ? $"CSVからインポートしました: {result.Events.Count} 件"
-            : $"CSVから {result.Events.Count} 件をインポートしました。エラー {result.Errors.Count} 件。";
-        return result;
+        Status = preview.Errors.Count == 0
+            ? $"CSVからインポートしました: {events.Length} 件"
+            : $"CSVから有効な {events.Length} 件をインポートしました。エラー {preview.Errors.Count} 件。";
+        return new CalendarCsvImportResult(events, preview.Errors);
     }
 
     public Task<FavGCalImportAnalysis> AnalyzeFavGCalSchedulerImportAsync(string sourceFolder)

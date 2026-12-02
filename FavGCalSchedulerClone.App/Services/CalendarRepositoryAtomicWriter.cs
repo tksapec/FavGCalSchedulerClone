@@ -13,7 +13,8 @@ internal static class CalendarRepositoryAtomicWriter
         IEnumerable<string>? hardDeleteIds = null,
         CancellationToken cancellationToken = default,
         IReadOnlyCollection<SyncCreateOperation>? createOperations = null,
-        IReadOnlyCollection<CalendarEvent>? expectedEvents = null)
+        IReadOnlyCollection<CalendarEvent>? expectedEvents = null,
+        IReadOnlyCollection<string>? expectedNewIds = null)
     {
         await repository.InitializeAsync();
         var items = events.ToArray();
@@ -23,7 +24,16 @@ internal static class CalendarRepositoryAtomicWriter
             .ToArray() ?? [];
         var operationsByEventId = (createOperations ?? []).ToDictionary(operation => operation.LocalEventId, StringComparer.Ordinal);
         var expectedItems = expectedEvents?.ToArray() ?? [];
-        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0)
+        var expectedNewIdSet = (expectedNewIds ?? []).ToHashSet(StringComparer.Ordinal);
+        if (expectedNewIdSet.Count != (expectedNewIds?.Count ?? 0)
+            || expectedNewIdSet.Any(string.IsNullOrWhiteSpace)
+            || expectedNewIdSet.Any(id => items.All(item => !string.Equals(item.Id, id, StringComparison.Ordinal)))
+            || (expectedNewIdSet.Count > 0 && (items.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != items.Length
+                || items.Any(item => !expectedNewIdSet.Contains(item.Id)))))
+        {
+            throw new ArgumentException("Every expected-new ID must be unique and included in the same atomic save.", nameof(expectedNewIds));
+        }
+        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0 && expectedNewIdSet.Count == 0)
         {
             return;
         }
@@ -58,6 +68,20 @@ internal static class CalendarRepositoryAtomicWriter
                     {
                         throw new InvalidOperationException("一括処理の確認後に予定が変更されました。対象を再読み込みしてからやり直してください。");
                     }
+                }
+
+                foreach (var expectedNewId in expectedNewIdSet)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (await LoadExistingAsync(connection, transaction, expectedNewId, cancellationToken) is not null)
+                        throw new InvalidOperationException("CSV import preview is stale because an event with a planned ID already exists.");
+
+                    await using var intentCommand = connection.CreateCommand();
+                    intentCommand.Transaction = transaction;
+                    intentCommand.CommandText = "SELECT EXISTS(SELECT 1 FROM sync_create_operations WHERE local_event_id = $id)";
+                    intentCommand.Parameters.AddWithValue("$id", expectedNewId);
+                    if (Convert.ToInt64(await intentCommand.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) != 0)
+                        throw new InvalidOperationException("CSV import preview is stale because a create intent with a planned ID already exists.");
                 }
 
                 foreach (var calendarEvent in items)

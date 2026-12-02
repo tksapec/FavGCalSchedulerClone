@@ -980,15 +980,46 @@ public partial class MainWindow : Window
             return;
         }
 
-        var importChoice = MessageBox.Show(this,
-            "CSV内の未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
-            "CSV取り込み方法", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-        if (importChoice == MessageBoxResult.Cancel) return;
-        var createGoogleEvents = importChoice == MessageBoxResult.Yes;
-
         try
         {
-            var result = await _viewModel.ImportCsvAsync(dialog.FileName,
+            var preview = await _viewModel.PreviewCsvImportAsync(dialog.FileName);
+            if (preview.ValidEventCount == 0)
+            {
+                MessageBox.Show(this,
+                    $"有効な予定・ToDoはありません。不正行: {preview.Errors.Count} 件\n\n{FormatImportErrors(preview.Errors)}",
+                    "CSV取込プレビュー", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var approveRows = false;
+            if (preview.Errors.Count > 0)
+            {
+                var rowChoice = MessageBox.Show(this,
+                    $"有効な行: {preview.ValidEventCount} 件\n不正な行: {preview.Errors.Count} 件\n\n{FormatImportErrors(preview.Errors)}\n\n[はい] 有効な行だけを取り込む\n[いいえ] 取り込まない",
+                    "CSV取込内容の確認", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+                if (rowChoice != MessageBoxResult.Yes) return;
+                approveRows = true;
+            }
+            else if (MessageBox.Show(this,
+                $"有効な行 {preview.ValidEventCount} 件を取り込みますか？",
+                "CSV取込内容の確認", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            var calendarCount = preview.TargetCalendarCount;
+            var importChoice = MessageBox.Show(this,
+                $"{preview.ValidEventCount} 件を {calendarCount} 個のカレンダーに取り込みます。\n"
+                + "CSVにはGoogle予定IDが含まれないため、Google登録を選ぶと各行は新しいGoogle予定になります。\n\n"
+                + "[はい] ローカルへ保存し、次回Google同期時の新規登録intentを作成\n"
+                + "[いいえ] このPCへローカルのみ保存\n[キャンセル] 取り込みを中止",
+                "保存先と同期の確認", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            if (importChoice == MessageBoxResult.Cancel) return;
+            var createGoogleEvents = importChoice == MessageBoxResult.Yes;
+
+            var result = await _viewModel.ConfirmCsvImportAsync(
+                preview,
+                importValidRows: approveRows,
                 markImportedDirty: createGoogleEvents,
                 createNewGoogleEvents: createGoogleEvents);
             if (result.Errors.Count == 0)
@@ -1804,7 +1835,10 @@ public partial class MainWindow : Window
 
     private static string FormatImportErrors(IReadOnlyList<CalendarCsvImportError> errors)
     {
-        return string.Join(Environment.NewLine, errors.Select(error => $"行 {error.RowNumber}: {error.Message}"));
+        var shown = errors.Take(12).Select(error => $"行 {error.RowNumber}: {error.Message}").ToList();
+        if (errors.Count > shown.Count)
+            shown.Add($"ほか {errors.Count - shown.Count} 件");
+        return string.Join(Environment.NewLine, shown);
     }
 
 }

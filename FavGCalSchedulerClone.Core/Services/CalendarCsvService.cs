@@ -5,6 +5,11 @@ namespace FavGCalSchedulerClone.App.Services;
 
 public sealed class CalendarCsvService
 {
+    public const int MaximumImportBytes = 10 * 1024 * 1024;
+    public const int MaximumImportRecords = 25_001;
+    public const int MaximumFieldCharacters = 64 * 1024;
+    public const int MaximumColumns = 32;
+
     public static readonly string[] Headers =
     [
         "Title",
@@ -47,16 +52,22 @@ public sealed class CalendarCsvService
 
     public async Task<CalendarCsvImportResult> ImportAsync(string csvPath, CancellationToken cancellationToken = default)
     {
+        var preview = await PreviewImportAsync(csvPath, cancellationToken);
+        return new CalendarCsvImportResult(preview.CopyEvents(), preview.Errors);
+    }
+
+    public async Task<CalendarCsvImportPreview> PreviewImportAsync(string csvPath, CancellationToken cancellationToken = default)
+    {
         if (!File.Exists(csvPath))
         {
             throw new FileNotFoundException("CSV file was not found.", csvPath);
         }
 
-        var content = await File.ReadAllTextAsync(csvPath, Encoding.UTF8, cancellationToken);
+        var content = await ReadBoundedUtf8Async(csvPath, cancellationToken);
         var records = ParseCsv(content);
         if (records.Count == 0)
         {
-            return new CalendarCsvImportResult([], [new CalendarCsvImportError(1, "CSV is empty.")]);
+            return new CalendarCsvImportPreview([], [new CalendarCsvImportError(1, "CSV is empty.")]);
         }
 
         var headerMap = BuildHeaderMap(records[0]);
@@ -83,12 +94,33 @@ public sealed class CalendarCsvService
             }
         }
 
-        return new CalendarCsvImportResult(events, errors);
+        return new CalendarCsvImportPreview(events, errors);
+    }
+
+    private static async Task<string> ReadBoundedUtf8Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+        if (stream.Length > MaximumImportBytes)
+            throw new InvalidDataException($"CSV file exceeds the {MaximumImportBytes:N0}-byte import limit.");
+
+        using var content = new MemoryStream((int)Math.Min(stream.Length, MaximumImportBytes));
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0) break;
+            if (content.Length + read > MaximumImportBytes)
+                throw new InvalidDataException($"CSV file exceeds the {MaximumImportBytes:N0}-byte import limit.");
+            await content.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        return Encoding.UTF8.GetString(content.GetBuffer(), 0, checked((int)content.Length));
     }
 
     private static string[] ToRow(CalendarEvent calendarEvent)
     {
-        var tags = TagService.ExtractTags(calendarEvent.Title, calendarEvent.Description);
+        var tags = ExtractSupportedTags(calendarEvent.Description);
         return
         [
             calendarEvent.Title,
@@ -143,10 +175,10 @@ public sealed class CalendarCsvService
                 throw new InvalidDataException("TodoProgress must be between 0 and 100.");
             }
 
-            description = TagService.UpdateTodoMarker(description, todoPriority, todoProgress);
+            description = TodoMarkerService.UpdateTodoMarker(description, todoPriority, todoProgress);
         }
 
-        var tags = TagService.ExtractTags(title, description);
+        var tags = ExtractSupportedTags(description);
         var importTags = Get(row, headerMap, "Tags")
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(tag => tag.StartsWith('#') && !tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
@@ -176,16 +208,29 @@ public sealed class CalendarCsvService
             LastSyncedAt = null,
             GoogleEventId = null
         };
-        calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
+        calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
         return calendarEvent;
     }
+
+    private static IReadOnlyList<string> ExtractSupportedTags(string? description) => (description ?? "")
+        .Replace("\r\n", "\n", StringComparison.Ordinal)
+        .Replace('\r', '\n')
+        .Split('\n')
+        .Select(line => line.Trim())
+        .Where(tag => tag.Equals("#holiday", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("#workday", StringComparison.OrdinalIgnoreCase))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase)
+        .ToArray();
 
     private static Dictionary<string, int> BuildHeaderMap(IReadOnlyList<string> header)
     {
         var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < header.Count; i++)
         {
-            map[header[i].Trim().TrimStart('\ufeff')] = i;
+            var name = header[i].Trim().TrimStart('\ufeff');
+            if (string.IsNullOrWhiteSpace(name) || !map.TryAdd(name, i))
+                throw new InvalidDataException("CSV header contains an empty or duplicate column name.");
         }
 
         foreach (var requiredHeader in Headers)
@@ -224,6 +269,7 @@ public sealed class CalendarCsvService
         var row = new List<string>();
         var field = new StringBuilder();
         var inQuotes = false;
+        var afterQuote = false;
 
         for (var i = 0; i < content.Length; i++)
         {
@@ -240,24 +286,31 @@ public sealed class CalendarCsvService
                     else
                     {
                         inQuotes = false;
+                        afterQuote = true;
                     }
                 }
                 else
                 {
                     field.Append(ch);
+                    EnsureFieldLimit();
                 }
 
                 continue;
             }
 
+            if (afterQuote && ch is not (',' or '\r' or '\n'))
+                throw new InvalidDataException("CSV contains characters after a closing quote.");
+            if (afterQuote) afterQuote = false;
+
             switch (ch)
             {
                 case '"':
+                    if (field.Length != 0)
+                        throw new InvalidDataException("CSV contains a quote inside an unquoted field.");
                     inQuotes = true;
                     break;
                 case ',':
-                    row.Add(field.ToString());
-                    field.Clear();
+                    AddField();
                     break;
                 case '\r':
                     if (i + 1 < content.Length && content[i + 1] == '\n')
@@ -265,19 +318,16 @@ public sealed class CalendarCsvService
                         i++;
                     }
 
-                    row.Add(field.ToString());
-                    field.Clear();
-                    rows.Add(row);
-                    row = [];
+                    AddField();
+                    AddRow();
                     break;
                 case '\n':
-                    row.Add(field.ToString());
-                    field.Clear();
-                    rows.Add(row);
-                    row = [];
+                    AddField();
+                    AddRow();
                     break;
                 default:
                     field.Append(ch);
+                    EnsureFieldLimit();
                     break;
             }
         }
@@ -287,16 +337,79 @@ public sealed class CalendarCsvService
             throw new InvalidDataException("CSV contains an unterminated quoted field.");
         }
 
-        if (field.Length > 0 || row.Count > 0)
+        if (field.Length > 0 || row.Count > 0 || afterQuote)
         {
-            row.Add(field.ToString());
-            rows.Add(row);
+            AddField();
+            AddRow();
         }
 
         return rows;
+
+        void AddField()
+        {
+            if (row.Count >= MaximumColumns)
+                throw new InvalidDataException($"CSV records cannot exceed {MaximumColumns} columns.");
+            row.Add(field.ToString());
+            field.Clear();
+        }
+
+        void AddRow()
+        {
+            if (rows.Count >= MaximumImportRecords)
+                throw new InvalidDataException($"CSV cannot exceed {MaximumImportRecords - 1:N0} data records.");
+            rows.Add(row);
+            row = [];
+        }
+
+        void EnsureFieldLimit()
+        {
+            if (field.Length > MaximumFieldCharacters)
+                throw new InvalidDataException($"CSV fields cannot exceed {MaximumFieldCharacters:N0} characters.");
+        }
     }
 }
 
 public sealed record CalendarCsvExportResult(string CsvPath, int ExportedCount);
 public sealed record CalendarCsvImportResult(IReadOnlyList<CalendarEvent> Events, IReadOnlyList<CalendarCsvImportError> Errors);
 public sealed record CalendarCsvImportError(int RowNumber, string Message);
+
+public sealed class CalendarCsvImportPreview
+{
+    private CalendarEvent[]? _events;
+
+    internal CalendarCsvImportPreview(IReadOnlyList<CalendarEvent> events, IReadOnlyList<CalendarCsvImportError> errors)
+    {
+        _events = events.Select(CloneEvent).ToArray();
+        ValidEventCount = events.Count;
+        TargetCalendarCount = events.Select(item => item.CalendarId).Distinct(StringComparer.Ordinal).Count();
+        Errors = Array.AsReadOnly(errors.ToArray());
+    }
+
+    public int ValidEventCount { get; }
+    public int TargetCalendarCount { get; }
+    public IReadOnlyList<CalendarCsvImportError> Errors { get; }
+
+    internal CalendarEvent[] ConsumeEvents() => Interlocked.Exchange(ref _events, null)
+        ?? throw new InvalidOperationException("This CSV import preview has already been committed or discarded.");
+
+    internal IReadOnlyList<CalendarEvent> CopyEvents() => (_events ?? []).Select(CloneEvent).ToArray();
+
+    private static CalendarEvent CloneEvent(CalendarEvent source) => new()
+    {
+        Id = source.Id,
+        CalendarId = source.CalendarId,
+        Title = source.Title,
+        Description = source.Description,
+        Location = source.Location,
+        Start = source.Start,
+        End = source.End,
+        IsAllDay = source.IsAllDay,
+        ColorId = source.ColorId,
+        IsDirty = source.IsDirty,
+        IsDeleted = source.IsDeleted,
+        IsTodoLike = source.IsTodoLike,
+        UpdatedAt = source.UpdatedAt,
+        AppReminderMinutesBeforeStart = [.. source.AppReminderMinutesBeforeStart],
+        GoogleEmailReminderMinutesBeforeStart = [.. source.GoogleEmailReminderMinutesBeforeStart]
+    };
+}
