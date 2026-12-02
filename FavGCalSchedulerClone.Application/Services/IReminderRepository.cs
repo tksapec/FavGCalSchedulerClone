@@ -14,4 +14,5 @@ public interface IReminderRepository
     Task<CalendarEvent?> FindEventByIdAsync(string? id);
     Task<string?> LoadSettingValueAsync(string key);
     Task SaveSettingValueAsync(string key, string? value);
+    Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values);
 }

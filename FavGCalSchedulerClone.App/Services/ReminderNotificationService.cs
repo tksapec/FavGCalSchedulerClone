@@ -643,7 +643,10 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             var snoozed = await LoadSnoozeStateAsync();
             var snoozeUntil = current.AddMinutes(minutes);
             snoozed[occurrenceKey] = snoozeUntil.ToString("O");
-            await SaveSnoozeStateAsync(snoozed);
+            var updates = new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                [ReminderSnoozeKey] = JsonSerializer.Serialize(snoozed)
+            };
             var attempts = await LoadDeliveryAttemptsAsync();
             if (attempts.TryGetValue(occurrenceKey, out var attempt)
                 && attempt.State is ReminderDeliveryAttemptState.Delivered or ReminderDeliveryAttemptState.OutcomeUnknown or ReminderDeliveryAttemptState.Failed)
@@ -654,9 +657,19 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     UpdatedAt = current,
                     LastError = null
                 };
-                await SaveDeliveryAttemptsAsync(attempts);
+                updates[ReminderAttemptsKey] = attempts.Count == 0 ? null : JsonSerializer.Serialize(attempts);
             }
-            await MarkHistorySnoozedAsync(occurrenceKey, snoozeUntil);
+            var history = (await LoadHistoryAsync()).ToList();
+            var historyItem = history.FirstOrDefault(entry => string.Equals(entry.OccurrenceKey, occurrenceKey, StringComparison.Ordinal));
+            if (historyItem is not null)
+            {
+                historyItem.SnoozedUntil = snoozeUntil;
+                updates[ReminderHistoryKey] = history.Count == 0 ? null : JsonSerializer.Serialize(history.Take(MaxHistoryCount).ToList());
+            }
+
+            // The snooze, delivery-attempt transition, and history update describe one user action.
+            // Persist them atomically so a mid-write failure cannot leave a partial snooze.
+            await _repository.SaveSettingValuesAsync(updates);
             var candidateIndex = _diagnostics.Candidates.ToList().FindIndex(item => item.OccurrenceKey == occurrenceKey);
             if (candidateIndex >= 0)
             {
@@ -671,7 +684,8 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                 _diagnostics = _diagnostics with { Candidates = candidates };
             }
 
-            await SaveDiagnosticsAsync(force: true, current);
+            try { await SaveDiagnosticsAsync(force: true, current); }
+            catch (Exception exception) { Debug.WriteLine(exception); }
         }
         finally
         {
@@ -1378,17 +1392,6 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         });
 
         await SaveHistoryAsync(history.Take(MaxHistoryCount).ToList());
-    }
-
-    private async Task MarkHistorySnoozedAsync(string occurrenceKey, DateTimeOffset snoozedUntil)
-    {
-        var history = (await LoadHistoryAsync()).ToList();
-        var item = history.FirstOrDefault(entry => string.Equals(entry.OccurrenceKey, occurrenceKey, StringComparison.Ordinal));
-        if (item is not null)
-        {
-            item.SnoozedUntil = snoozedUntil;
-            await SaveHistoryAsync(history.Take(MaxHistoryCount).ToList());
-        }
     }
 
     private async Task SaveHistoryAsync(IReadOnlyList<ReminderHistoryItem> history)

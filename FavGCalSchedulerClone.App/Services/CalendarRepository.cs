@@ -316,6 +316,33 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         await command.ExecuteNonQueryAsync();
     }
 
+    public async Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        if (values.Count == 0) return;
+
+        await using var connection = OpenConnection();
+        await using var transaction = await connection.BeginTransactionAsync();
+        foreach (var (key, value) in values)
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = (SqliteTransaction)transaction;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                command.CommandText = "DELETE FROM settings WHERE key = $key";
+                command.Parameters.AddWithValue("$key", key);
+            }
+            else
+            {
+                command.CommandText = "INSERT OR REPLACE INTO settings(key, value) VALUES($key, $value)";
+                command.Parameters.AddWithValue("$key", key);
+                command.Parameters.AddWithValue("$value", value);
+            }
+            await command.ExecuteNonQueryAsync();
+        }
+        await transaction.CommitAsync();
+    }
+
     public async Task<IReadOnlyList<CalendarTag>> LoadTagsAsync()
     {
         await using var connection = OpenConnection();

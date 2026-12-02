@@ -177,6 +177,38 @@ public sealed class ProductionReminderServiceTests
         finally { await DisposeRepositoryAsync(directory); }
     }
 
+    [Theory]
+    [InlineData("reminder:snoozed")]
+    [InlineData("reminder:attempts")]
+    [InlineData("reminder:history")]
+    public async Task ProductionService_SnoozeWriteFailureRollsBackAllPersistentSnoozeState(string failedKey)
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            await using var service = new ReminderNotificationService(repository, new RecordingNotifier());
+            await service.CheckDueRemindersAsync(now);
+            var occurrenceKey = (await LoadSingleAttemptAsync(repository)).OccurrenceKey;
+            var historyBefore = await repository.LoadSettingValueAsync("reminder:history");
+            await using (var connection = new SqliteConnection($"Data Source={repository.DatabasePath}"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"CREATE TRIGGER reject_snooze_state BEFORE INSERT ON settings WHEN NEW.key = '{failedKey}' BEGIN SELECT RAISE(ABORT, 'synthetic snooze state failure'); END;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<SqliteException>(() => service.SnoozeAsync(occurrenceKey, 10, now));
+
+            Assert.Null(await repository.LoadSettingValueAsync("reminder:snoozed"));
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            Assert.Equal(historyBefore, await repository.LoadSettingValueAsync("reminder:history"));
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
     [Fact]
     public async Task ProductionService_StopWaitsForInFlightNotifierAndFinalPersistence()
     {
@@ -282,6 +314,7 @@ public sealed class ProductionReminderServiceTests
         public Task SaveSettingValueAsync(string key, string? value) => key == "reminder:attempts"
             ? Task.FromException(new IOException("synthetic ledger write failure"))
             : inner.SaveSettingValueAsync(key, value);
+        public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
     }
 
     private sealed class FailDeliveredAttemptWrite(IReminderRepository inner) : IReminderRepository
@@ -294,6 +327,7 @@ public sealed class ProductionReminderServiceTests
             inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
         public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
         public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
         public Task SaveSettingValueAsync(string key, string? value)
         {
             if (key == "reminder:attempts" && value is not null
@@ -321,6 +355,7 @@ public sealed class ProductionReminderServiceTests
             inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
         public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
         public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
         public Task SaveSettingValueAsync(string key, string? value)
         {
             if (key == failedKey && Interlocked.CompareExchange(ref _failed, 1, 0) == 0)
