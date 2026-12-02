@@ -55,6 +55,7 @@ Google Calendar の予定をローカル SQLite に同期し、月/週/日表示
 ### データ保護・入出力
 
 - ローカル SQLite DB の ZIP バックアップと安全なリストア
+- 復元swapに失敗した場合は復旧マーカーを残し、次回起動でDB初期化・同期を止めて候補ファイルを保全
 - 現在表示年の予定CSVエクスポート
 - CSVからの新規予定インポート
 - FavGCalSchedulerから取り込んだ予定色やToDo情報の修復機能
@@ -144,6 +145,8 @@ Linux CloudではWPF依存の既存テストを起動せず、純.NETテスト�
 ./scripts/cloud-env.sh build
 ./scripts/cloud-env.sh test
 ```
+
+LinuxではWPFアプリの表示、Windows通知、DPAPI、タスクトレイは実行できません。Windows向けクロスビルドと、Core/Application/SQLiteを使う動作テストを実行できます。
 
 詳細な手動確認項目と FavGCalScheduler 実機比較メモは [docs/TESTING.md](docs/TESTING.md) にまとめています。
 

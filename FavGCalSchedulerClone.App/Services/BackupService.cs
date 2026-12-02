@@ -114,9 +114,15 @@ public sealed class BackupService
         var databaseShmPath = databasePath + "-shm";
         var rollbackWalPath = rollbackPath + "-wal";
         var rollbackShmPath = rollbackPath + "-shm";
-        var currentMoved = false;
+        var originalDatabaseExisted = false;
+        var originalWalExisted = false;
+        var originalShmExisted = false;
+        var databaseMoved = false;
         var walMoved = false;
         var shmMoved = false;
+        var restoreJournalCreated = false;
+        var preserveRecoveryArtifacts = false;
+        var newDatabaseInstalled = false;
 
         try
         {
@@ -136,44 +142,99 @@ public sealed class BackupService
             await ValidateRestoredDatabaseAsync(tempRestorePath, cancellationToken);
             await PrepareRestoredDatabaseAsync(tempRestorePath, preparedRestorePath, databasePath, cancellationToken);
             SqliteConnection.ClearAllPools();
+            _fileOperations.BeforeSwap(databasePath);
 
-            if (File.Exists(databasePath))
+            originalDatabaseExisted = File.Exists(databasePath);
+            originalWalExisted = File.Exists(databaseWalPath);
+            originalShmExisted = File.Exists(databaseShmPath);
+            DatabaseRestoreRecoveryJournal.WritePending(databasePath,
+                [databasePath, databaseWalPath, databaseShmPath, rollbackPath, rollbackWalPath, rollbackShmPath,
+                 tempRestorePath, preparedRestorePath],
+                originalDatabaseExisted, originalWalExisted, originalShmExisted);
+            restoreJournalCreated = true;
+
+            if (originalDatabaseExisted)
             {
                 await MoveFileWithRetryAsync(databasePath, rollbackPath, overwrite: false, cancellationToken);
-                currentMoved = true;
+                databaseMoved = true;
             }
 
-            if (File.Exists(databaseWalPath))
+            if (originalWalExisted)
             {
                 await MoveFileWithRetryAsync(databaseWalPath, rollbackWalPath, overwrite: false, cancellationToken);
                 walMoved = true;
             }
 
-            if (File.Exists(databaseShmPath))
+            if (originalShmExisted)
             {
                 await MoveFileWithRetryAsync(databaseShmPath, rollbackShmPath, overwrite: false, cancellationToken);
                 shmMoved = true;
             }
 
             await MoveFileWithRetryAsync(preparedRestorePath, databasePath, overwrite: true, cancellationToken);
-            return new RestoreResult(databasePath, currentMoved ? rollbackPath : null);
+            newDatabaseInstalled = true;
+            DatabaseRestoreRecoveryJournal.ClearPending(databasePath);
+            restoreJournalCreated = false;
+            return new RestoreResult(databasePath, originalDatabaseExisted ? rollbackPath : null);
         }
         catch (Exception restoreException)
         {
+            if (!restoreJournalCreated)
+            {
+                // Validation and journal-creation failures happen before any live-file move.
+                // In particular, never consume a marker left by a previous interrupted swap.
+                throw;
+            }
+
             SqliteConnection.ClearAllPools();
             var rollbackFailures = new List<Exception>();
 
-            // Attempt every recovery move independently: a failed DB move must not prevent
-            // recovery of its WAL/SHM sidecars. Ignore caller cancellation during recovery.
-            await TryRestoreFileAsync(currentMoved, rollbackPath, databasePath, rollbackFailures);
-            await TryRestoreFileAsync(walMoved, rollbackWalPath, databaseWalPath, rollbackFailures);
-            await TryRestoreFileAsync(shmMoved, rollbackShmPath, databaseShmPath, rollbackFailures);
+            if (newDatabaseInstalled)
+            {
+                // The prepared generation is live but the durable marker could not be
+                // cleared. Preserve both generations and require restart/manual recovery.
+                rollbackFailures.Add(new IOException("復元DBは配置済みですが、復旧マーカーを解除できませんでした。"));
+            }
+            else
+            {
+                // Attempt every recovery move independently. A rollback path plus a live
+                // path is ambiguous; preserve both and fail closed instead of overwriting.
+                await TryRestoreFileAsync(originalDatabaseExisted, databaseMoved,
+                    rollbackPath, databasePath, rollbackFailures);
+                await TryRestoreFileAsync(originalWalExisted, walMoved,
+                    rollbackWalPath, databaseWalPath, rollbackFailures);
+                await TryRestoreFileAsync(originalShmExisted, shmMoved,
+                    rollbackShmPath, databaseShmPath, rollbackFailures);
+
+                if (!originalDatabaseExisted)
+                {
+                    // There is no prior database generation that can prove the live path
+                    // is safe to initialize after a failed restore attempt.
+                    rollbackFailures.Add(new IOException("復元開始前に稼働DBが存在せず、失敗後に新規DBを作成しないため復旧マーカーを保持します。"));
+                }
+
+                if (rollbackFailures.Count == 0)
+                {
+                    try
+                    {
+                        DatabaseRestoreRecoveryJournal.ClearPending(databasePath);
+                        restoreJournalCreated = false;
+                    }
+                    catch (Exception exception)
+                    {
+                        rollbackFailures.Add(exception);
+                    }
+                }
+            }
 
             if (rollbackFailures.Count > 0)
             {
+                preserveRecoveryArtifacts = true;
                 throw new BackupRestoreRecoveryException(
                     databasePath,
-                    new[] { rollbackPath, rollbackWalPath, rollbackShmPath }.Where(File.Exists).ToArray(),
+                    new[] { databasePath, databaseWalPath, databaseShmPath, rollbackPath, rollbackWalPath,
+                        rollbackShmPath, tempRestorePath, preparedRestorePath, DatabaseRestoreRecoveryJournal.GetPath(databasePath) }
+                        .Where(File.Exists).ToArray(),
                     restoreException,
                     rollbackFailures);
             }
@@ -183,17 +244,43 @@ public sealed class BackupService
         finally
         {
             SqliteConnection.ClearAllPools();
-            TryDeleteSqliteFiles(tempRestorePath);
-            TryDeleteSqliteFiles(preparedRestorePath);
+            if (!preserveRecoveryArtifacts)
+            {
+                TryDeleteSqliteFiles(tempRestorePath);
+                TryDeleteSqliteFiles(preparedRestorePath);
+            }
         }
     }
 
-    private async Task TryRestoreFileAsync(bool wasMoved, string rollbackPath, string livePath, List<Exception> failures)
+    private async Task TryRestoreFileAsync(bool originallyExisted, bool moveCompleted,
+        string rollbackPath, string livePath, List<Exception> failures)
     {
-        if (!wasMoved || File.Exists(livePath) || !File.Exists(rollbackPath)) return;
+        var rollbackExists = File.Exists(rollbackPath);
+        var liveExists = File.Exists(livePath);
+        if (!rollbackExists)
+        {
+            if (moveCompleted || originallyExisted != liveExists)
+                failures.Add(new IOException($"復元前のファイル世代を確認できません。live={livePath}"));
+            return;
+        }
+
+        if (!originallyExisted)
+        {
+            failures.Add(new IOException($"復元前は存在しないファイルに復旧候補が現れたため保全しました。live={livePath}, recovery={rollbackPath}"));
+            return;
+        }
+
+        if (!rollbackExists || liveExists)
+        {
+            failures.Add(new IOException($"復旧元とliveファイルの状態が曖昧なため上書きを停止しました。live={livePath}, recovery={rollbackPath}"));
+            return;
+        }
+
         try
         {
             await MoveFileWithRetryAsync(rollbackPath, livePath, overwrite: false, CancellationToken.None);
+            if (!File.Exists(livePath) || File.Exists(rollbackPath))
+                failures.Add(new IOException($"復旧ファイル移動後の世代を確認できません。live={livePath}, recovery={rollbackPath}"));
         }
         catch (Exception exception)
         {
@@ -759,6 +846,7 @@ public sealed class BackupRestoreRecoveryException : IOException
 
 public interface IBackupFileOperations
 {
+    void BeforeSwap(string databasePath) { }
     void Move(string sourcePath, string destinationPath, bool overwrite);
 }
 

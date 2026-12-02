@@ -132,10 +132,99 @@ public sealed class BackupServiceCoreTests
             Assert.False(File.Exists(targetPath));
             Assert.Equal(walMarker, await File.ReadAllBytesAsync(targetPath + "-wal"));
             Assert.Equal(shmMarker, await File.ReadAllBytesAsync(targetPath + "-shm"));
-            var recoveryDatabase = Assert.Single(exception.RecoveryFiles);
+            var recoveryDatabase = Assert.Single(exception.RecoveryFiles, path =>
+                path.Contains("restore-backup-", StringComparison.Ordinal)
+                && !path.EndsWith("-wal", StringComparison.Ordinal)
+                && !path.EndsWith("-shm", StringComparison.Ordinal));
             Assert.True(File.Exists(recoveryDatabase));
             Assert.Contains("target.db", recoveryDatabase, StringComparison.Ordinal);
             Assert.Single(exception.RollbackFailures);
+            var recoveryMarker = targetPath + ".restore-recovery.json";
+            Assert.True(File.Exists(recoveryMarker));
+
+            var restartedRepository = new CalendarRepository(targetPath);
+            await Assert.ThrowsAsync<DatabaseRestoreRecoveryPendingException>(() => restartedRepository.InitializeAsync());
+            await Assert.ThrowsAsync<DatabaseRestoreRecoveryPendingException>(
+                () => restartedRepository.LoadSettingValueAsync("startup-tab-index"));
+            Assert.False(File.Exists(targetPath));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryInitialization_WhenRestoreRecoveryMarkerIsCorruptFailsClosedBeforeCreatingDatabase()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-corrupt-recovery-marker-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "calendar.db");
+        try
+        {
+            await File.WriteAllTextAsync(databasePath + ".restore-recovery.json", "{not-json");
+
+            var exception = await Assert.ThrowsAsync<DatabaseRestoreRecoveryPendingException>(() => new CalendarRepository(databasePath).InitializeAsync());
+
+            Assert.Contains("復旧", exception.Message);
+            Assert.False(File.Exists(databasePath));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryInitialization_WhenRestoreRecoveryMarkerPathIsDirectoryFailsClosedBeforeCreatingDatabase()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-recovery-marker-directory-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "calendar.db");
+        var markerPath = databasePath + ".restore-recovery.json";
+        try
+        {
+            Directory.CreateDirectory(markerPath);
+
+            var exception = await Assert.ThrowsAsync<DatabaseRestoreRecoveryPendingException>(
+                () => new CalendarRepository(databasePath).InitializeAsync());
+
+            Assert.Contains(markerPath, exception.RecoveryPaths);
+            Assert.False(File.Exists(databasePath));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RestoreBackup_WhenFirstDatabaseRestoreSwapFailsKeepsMarkerAndPreventsEmptyDatabaseCreation()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-first-restore-fault-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.db");
+        var targetPath = Path.Combine(directory, "target.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        try
+        {
+            var source = new CalendarRepository(sourcePath);
+            await source.InitializeAsync();
+            await source.SaveSettingsAsync(new AppSettings { StartupTabIndex = 12 });
+            await new BackupService().CreateBackupAsync(sourcePath, backupPath);
+
+            await Assert.ThrowsAsync<BackupRestoreRecoveryException>(() =>
+                new BackupService(fileOperations: new FailPreparedSwap())
+                    .RestoreBackupAsync(backupPath, targetPath));
+
+            Assert.False(File.Exists(targetPath));
+            Assert.True(File.Exists(targetPath + ".restore-recovery.json"));
+            await Assert.ThrowsAsync<DatabaseRestoreRecoveryPendingException>(
+                () => new CalendarRepository(targetPath).InitializeAsync());
+            Assert.False(File.Exists(targetPath));
         }
         finally
         {
@@ -422,6 +511,7 @@ public sealed class BackupServiceCoreTests
             var target = new CalendarRepository(targetPath);
             await target.InitializeAsync();
             await service.RestoreBackupAsync(backupPath, targetPath);
+            Assert.False(File.Exists(targetPath + ".restore-recovery.json"));
 
             Assert.Equal(4, (await target.LoadSettingsAsync()).StartupTabIndex);
             var restored = Assert.Single(await target.LoadEventsAsync(start.AddDays(-1), start.AddDays(1)));
@@ -534,6 +624,13 @@ public sealed class BackupServiceCoreTests
             _shmMarker = shmMarker;
         }
 
+        public void BeforeSwap(string databasePath)
+        {
+            Assert.Equal(_databasePath, databasePath);
+            File.WriteAllBytes(_databasePath + "-wal", _walMarker);
+            File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
+        }
+
         public void Move(string sourcePath, string destinationPath, bool overwrite)
         {
             if (sourcePath.Contains("restore-prepared-", StringComparison.Ordinal))
@@ -541,13 +638,16 @@ public sealed class BackupServiceCoreTests
                 throw new IOException("Synthetic prepared-database swap failure.");
             }
 
-            if (string.Equals(sourcePath, _databasePath, StringComparison.Ordinal)
-                && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
-            {
-                File.WriteAllBytes(_databasePath + "-wal", _walMarker);
-                File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
-            }
+            File.Move(sourcePath, destinationPath, overwrite);
+        }
+    }
 
+    private sealed class FailPreparedSwap : IBackupFileOperations
+    {
+        public void Move(string sourcePath, string destinationPath, bool overwrite)
+        {
+            if (sourcePath.Contains("restore-prepared-", StringComparison.Ordinal))
+                throw new IOException("Synthetic prepared swap failure.");
             File.Move(sourcePath, destinationPath, overwrite);
         }
     }
@@ -565,6 +665,13 @@ public sealed class BackupServiceCoreTests
             _shmMarker = shmMarker;
         }
 
+        public void BeforeSwap(string databasePath)
+        {
+            Assert.Equal(_databasePath, databasePath);
+            File.WriteAllBytes(_databasePath + "-wal", _walMarker);
+            File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
+        }
+
         public void Move(string sourcePath, string destinationPath, bool overwrite)
         {
             if (sourcePath.Contains("restore-prepared-", StringComparison.Ordinal))
@@ -576,12 +683,6 @@ public sealed class BackupServiceCoreTests
             {
                 throw new IOException("Synthetic database rollback failure.");
             }
-            if (string.Equals(sourcePath, _databasePath, StringComparison.Ordinal)
-                && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
-            {
-                File.WriteAllBytes(_databasePath + "-wal", _walMarker);
-                File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
-            }
             File.Move(sourcePath, destinationPath, overwrite);
         }
     }
@@ -589,13 +690,15 @@ public sealed class BackupServiceCoreTests
     private sealed class FailSidecarMove(string databasePath, string failedSuffix, byte[] walMarker, byte[] shmMarker)
         : IBackupFileOperations
     {
+        public void BeforeSwap(string currentDatabasePath)
+        {
+            Assert.Equal(databasePath, currentDatabasePath);
+            File.WriteAllBytes(databasePath + "-wal", walMarker);
+            File.WriteAllBytes(databasePath + "-shm", shmMarker);
+        }
+
         public void Move(string sourcePath, string destinationPath, bool overwrite)
         {
-            if (sourcePath == databasePath && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
-            {
-                File.WriteAllBytes(databasePath + "-wal", walMarker);
-                File.WriteAllBytes(databasePath + "-shm", shmMarker);
-            }
             if (sourcePath == databasePath + failedSuffix)
             {
                 throw new IOException("Synthetic sidecar move failure.");

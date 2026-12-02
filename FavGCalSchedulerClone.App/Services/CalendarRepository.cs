@@ -6,6 +6,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.Application.Services;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.App.Services;
@@ -112,6 +113,9 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
 
     public async Task InitializeAsync()
     {
+        // Check before Ensure/OpenConnection/migrations: an interrupted restore must never
+        // turn a missing live DB into a new empty database or start sync from it.
+        DatabaseRestoreRecoveryJournal.ThrowIfPending(_databasePath);
         if (_usesDefaultDatabasePath)
         {
             AppPaths.Ensure();
@@ -2141,6 +2145,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         SqliteConnection? connection = null;
         try
         {
+            DatabaseRestoreRecoveryJournal.ThrowIfPending(_databasePath);
             var directory = Path.GetDirectoryName(_databasePath);
             if (!string.IsNullOrWhiteSpace(directory))
             {
