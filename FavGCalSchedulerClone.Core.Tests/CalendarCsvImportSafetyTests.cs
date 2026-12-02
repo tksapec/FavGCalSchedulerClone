@@ -43,7 +43,67 @@ public sealed class CalendarCsvImportSafetyTests
         Assert.Equal("first snapshot", eventSnapshot.Title);
         Assert.Equal(1, preview.ValidEventCount);
         Assert.Equal(1, preview.TargetCalendarCount);
+        Assert.Equal("primary", Assert.Single(preview.TargetCalendarIds));
+        Assert.Throws<NotSupportedException>(() => ((IList<string>)preview.TargetCalendarIds).Add("spoofed"));
         Assert.Throws<InvalidOperationException>(() => preview.ConsumeEvents());
+    }
+
+    [Theory]
+    [InlineData("utf8-bom")]
+    [InlineData("utf8")]
+    [InlineData("utf16-le")]
+    [InlineData("utf16-be")]
+    [InlineData("utf32-le")]
+    [InlineData("utf32-be")]
+    public async Task PreviewImportAsync_PreservesLegacyBomEncodingCompatibility(string encodingName)
+    {
+        await using var fixture = new CsvFixture();
+        var csv = string.Join("\r\n", string.Join(",", CalendarCsvService.Headers),
+            "日本語,説明,,2026-05-16T09:00:00+00:00,2026-05-16T10:00:00+00:00,false,primary,,,,");
+        Encoding encoding = encodingName switch
+        {
+            "utf8-bom" => new UTF8Encoding(true),
+            "utf8" => new UTF8Encoding(false),
+            "utf16-le" => new UnicodeEncoding(false, true),
+            "utf16-be" => new UnicodeEncoding(true, true),
+            "utf32-le" => new UTF32Encoding(false, true),
+            "utf32-be" => new UTF32Encoding(true, true),
+            _ => throw new ArgumentOutOfRangeException(nameof(encodingName))
+        };
+        await File.WriteAllBytesAsync(fixture.CsvPath, encoding.GetPreamble().Concat(encoding.GetBytes(csv)).ToArray());
+
+        var preview = await new CalendarCsvService().PreviewImportAsync(fixture.CsvPath);
+
+        Assert.Empty(preview.Errors);
+        var imported = Assert.Single(preview.CopyEvents());
+        Assert.Equal("日本語", imported.Title);
+        Assert.Equal("説明", imported.Description);
+    }
+
+    [Fact]
+    public async Task PreviewImportAsync_RejectsInvalidEncodingAndEscapedQuoteFieldOverflow()
+    {
+        await using var fixture = new CsvFixture();
+        await File.WriteAllBytesAsync(fixture.CsvPath, [0xEF, 0xBB, 0xBF, 0xFF]);
+        await Assert.ThrowsAsync<InvalidDataException>(() => new CalendarCsvService().PreviewImportAsync(fixture.CsvPath));
+
+        var overlongQuotedField = "\"" + new string('x', CalendarCsvService.MaximumFieldCharacters) + "\"\"\"";
+        await File.WriteAllTextAsync(fixture.CsvPath,
+            string.Join(",", CalendarCsvService.Headers) + Environment.NewLine
+            + overlongQuotedField + "," + new string(',', CalendarCsvService.Headers.Length - 1));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new CalendarCsvService().PreviewImportAsync(fixture.CsvPath));
+    }
+
+    [Fact]
+    public async Task PreviewImportAsync_HonorsCancellationBeforeReading()
+    {
+        await using var fixture = new CsvFixture();
+        await fixture.WriteRowsAsync("cancelled");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new CalendarCsvService().PreviewImportAsync(fixture.CsvPath, cancellation.Token));
     }
 
     [Fact]

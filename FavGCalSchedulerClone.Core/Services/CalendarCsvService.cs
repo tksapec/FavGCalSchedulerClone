@@ -115,7 +115,33 @@ public sealed class CalendarCsvService
             await content.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
         }
 
-        return Encoding.UTF8.GetString(content.GetBuffer(), 0, checked((int)content.Length));
+        var bytes = content.GetBuffer();
+        var length = checked((int)content.Length);
+        var (encoding, offset) = DetectImportEncoding(bytes, length);
+        try
+        {
+            return encoding.GetString(bytes, offset, length - offset);
+        }
+        catch (DecoderFallbackException exception)
+        {
+            throw new InvalidDataException("CSV contains invalid text encoding bytes.", exception);
+        }
+    }
+
+    // Match StreamReader's legacy BOM detection while rejecting malformed byte sequences.
+    private static (Encoding Encoding, int PreambleLength) DetectImportEncoding(byte[] bytes, int length)
+    {
+        if (length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+            return (new UTF32Encoding(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: true), 4);
+        if (length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
+            return (new UTF32Encoding(bigEndian: false, byteOrderMark: false, throwOnInvalidCharacters: true), 4);
+        if (length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return (new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true), 3);
+        if (length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return (new UnicodeEncoding(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true), 2);
+        if (length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return (new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true), 2);
+        return (new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true), 0);
     }
 
     private static string[] ToRow(CalendarEvent calendarEvent)
@@ -281,6 +307,7 @@ public sealed class CalendarCsvService
                     if (i + 1 < content.Length && content[i + 1] == '"')
                     {
                         field.Append('"');
+                        EnsureFieldLimit();
                         i++;
                     }
                     else
@@ -347,6 +374,7 @@ public sealed class CalendarCsvService
 
         void AddField()
         {
+            EnsureFieldLimit();
             if (row.Count >= MaximumColumns)
                 throw new InvalidDataException($"CSV records cannot exceed {MaximumColumns} columns.");
             row.Add(field.ToString());
@@ -381,12 +409,14 @@ public sealed class CalendarCsvImportPreview
     {
         _events = events.Select(CloneEvent).ToArray();
         ValidEventCount = events.Count;
-        TargetCalendarCount = events.Select(item => item.CalendarId).Distinct(StringComparer.Ordinal).Count();
+        TargetCalendarIds = Array.AsReadOnly(events.Select(item => item.CalendarId).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray());
+        TargetCalendarCount = TargetCalendarIds.Count;
         Errors = Array.AsReadOnly(errors.ToArray());
     }
 
     public int ValidEventCount { get; }
     public int TargetCalendarCount { get; }
+    public IReadOnlyList<string> TargetCalendarIds { get; }
     public IReadOnlyList<CalendarCsvImportError> Errors { get; }
 
     internal CalendarEvent[] ConsumeEvents() => Interlocked.Exchange(ref _events, null)

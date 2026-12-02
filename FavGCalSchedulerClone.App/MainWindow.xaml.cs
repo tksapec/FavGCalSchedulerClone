@@ -1008,8 +1008,16 @@ public partial class MainWindow : Window
             }
 
             var calendarCount = preview.TargetCalendarCount;
+            var calendarTargets = string.Join(Environment.NewLine, preview.TargetCalendarIds.Select(id =>
+            {
+                var calendar = _viewModel.AvailableCalendars.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.Ordinal));
+                var safeId = System.Text.Json.JsonSerializer.Serialize(id);
+                return calendar is null
+                    ? $"・{safeId} (アプリ設定に未登録)"
+                    : $"・{System.Text.Json.JsonSerializer.Serialize(calendar.Summary)} ({safeId})";
+            }));
             var importChoice = MessageBox.Show(this,
-                $"{preview.ValidEventCount} 件を {calendarCount} 個のカレンダーに取り込みます。\n"
+                $"{preview.ValidEventCount} 件を {calendarCount} 個のカレンダーに取り込みます。対象:\n{calendarTargets}\n\n"
                 + "CSVにはGoogle予定IDが含まれないため、Google登録を選ぶと各行は新しいGoogle予定になります。\n\n"
                 + "[はい] ローカルへ保存し、次回Google同期時の新規登録intentを作成\n"
                 + "[いいえ] このPCへローカルのみ保存\n[キャンセル] 取り込みを中止",
