@@ -23,74 +23,97 @@ public sealed class GoogleCalendarIdentityRegressionTests
     [Fact]
     public async Task SynchronizeDirtyOnlyAsync_PreviouslySyncedEventWithMissingGoogleId_DoesNotInsertDuplicate()
     {
-        var repository = await CreateRepositoryAsync();
-        var api = new RecordingGoogleCalendarApi();
-        var settings = CreateSettings("work");
-        await repository.SaveSettingsAsync(settings);
-        var local = new CalendarEvent
+        var directory = CreateTestDirectory();
+        try
         {
-            Id = "broken-link",
-            CalendarId = "work",
-            GoogleEventId = null,
-            LastSyncedAt = DateTimeOffset.Now.AddDays(-1),
-            Title = "Edited existing event",
-            Start = new DateTimeOffset(2026, 8, 20, 9, 0, 0, TimeSpan.FromHours(9)),
-            End = new DateTimeOffset(2026, 8, 20, 10, 0, 0, TimeSpan.FromHours(9)),
-            IsDirty = true,
-            DirtyFields = "Title"
-        };
-        await repository.SaveEventAsync(local);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
-        await viewModel.InitializeAsync();
+            var repository = await CreateRepositoryAsync(directory);
+            var api = new RecordingGoogleCalendarApi();
+            var settings = CreateSettings(directory, "work");
+            await repository.SaveSettingsAsync(settings);
+            var local = new CalendarEvent
+            {
+                Id = "broken-link",
+                CalendarId = "work",
+                GoogleEventId = null,
+                LastSyncedAt = DateTimeOffset.Now.AddDays(-1),
+                Title = "Edited existing event",
+                Start = new DateTimeOffset(2026, 8, 20, 9, 0, 0, TimeSpan.FromHours(9)),
+                End = new DateTimeOffset(2026, 8, 20, 10, 0, 0, TimeSpan.FromHours(9)),
+                IsDirty = true,
+                DirtyFields = "Title"
+            };
+            await repository.SaveEventAsync(local);
+            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            await viewModel.InitializeAsync();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.SynchronizeDirtyOnlyAsync());
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.SynchronizeDirtyOnlyAsync());
 
-        Assert.Contains("Google Event ID", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(0, api.InsertCount);
-        var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
-        Assert.True(stored.IsDirty);
-        Assert.Null(stored.GoogleEventId);
+            Assert.Contains("Google Event ID", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(0, api.InsertCount);
+            var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+            Assert.True(stored.IsDirty);
+            Assert.Null(stored.GoogleEventId);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
     }
 
     [Fact]
     public async Task SynchronizeDirtyOnlyAsync_GenuinelyNewLocalEvent_StillInsertsOnce()
     {
-        var repository = await CreateRepositoryAsync();
-        var api = new RecordingGoogleCalendarApi();
-        var settings = CreateSettings("work");
-        await repository.SaveSettingsAsync(settings);
-        var local = new CalendarEvent
+        var directory = CreateTestDirectory();
+        try
         {
-            Id = "new-local",
-            CalendarId = "work",
-            Title = "New local event",
-            Start = new DateTimeOffset(2026, 8, 21, 9, 0, 0, TimeSpan.FromHours(9)),
-            End = new DateTimeOffset(2026, 8, 21, 10, 0, 0, TimeSpan.FromHours(9)),
-            IsDirty = true
-        };
-        await repository.SaveEventAsync(local);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
-        await viewModel.InitializeAsync();
+            var repository = await CreateRepositoryAsync(directory);
+            var api = new RecordingGoogleCalendarApi();
+            var settings = CreateSettings(directory, "work");
+            await repository.SaveSettingsAsync(settings);
+            var local = new CalendarEvent
+            {
+                Id = "new-local",
+                CalendarId = "work",
+                Title = "New local event",
+                Start = new DateTimeOffset(2026, 8, 21, 9, 0, 0, TimeSpan.FromHours(9)),
+                End = new DateTimeOffset(2026, 8, 21, 10, 0, 0, TimeSpan.FromHours(9)),
+                IsDirty = true
+            };
+            await repository.SaveEventAsync(local);
+            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            await viewModel.InitializeAsync();
 
-        var result = await viewModel.SynchronizeDirtyOnlyAsync();
+            var result = await viewModel.SynchronizeDirtyOnlyAsync();
 
-        Assert.Equal(1, api.InsertCount);
-        Assert.Equal(0, result.Failed);
-        var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
-        Assert.False(stored.IsDirty);
-        Assert.False(string.IsNullOrWhiteSpace(stored.GoogleEventId));
+            Assert.Equal(1, api.InsertCount);
+            Assert.Equal(0, result.Failed);
+            var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+            Assert.False(stored.IsDirty);
+            Assert.False(string.IsNullOrWhiteSpace(stored.GoogleEventId));
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private static string CreateTestDirectory()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var directory = Path.Combine(Path.GetTempPath(), $"google-identity-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        return directory;
+    }
+
+    private static async Task<CalendarRepository> CreateRepositoryAsync(string directory)
+    {
+        var repository = new CalendarRepository(Path.Combine(directory, "calendar.db"));
         await repository.InitializeAsync();
         return repository;
     }
 
-    private static AppSettings CreateSettings(params string[] calendarIds)
+    private static AppSettings CreateSettings(string directory, params string[] calendarIds)
     {
-        var jsonPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var jsonPath = Path.Combine(directory, "synthetic-client.json");
         File.WriteAllText(jsonPath, "{}");
         return new AppSettings
         {
@@ -99,6 +122,12 @@ public sealed class GoogleCalendarIdentityRegressionTests
             ActiveCalendarId = calendarIds.FirstOrDefault() ?? GoogleCalendarDefaults.PrimaryCalendarId,
             SyncConflictPolicy = SyncConflictPolicy.PreferLocal
         };
+    }
+
+    private static void DeleteTestDirectory(string path)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
     }
 
     private static string GetRepositoryRoot()

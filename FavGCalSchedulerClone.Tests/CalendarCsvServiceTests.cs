@@ -2,6 +2,7 @@ using System.Text;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
@@ -10,7 +11,8 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ExportAsync_WritesBomAndEscapesFields()
     {
-        var csvPath = Path.Combine(CreateTempDirectory(), "events.csv");
+        using var directory = new TempDirectory();
+        var csvPath = Path.Combine(directory.Path, "events.csv");
         var service = new CalendarCsvService();
         var events = new[]
         {
@@ -39,7 +41,8 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ImportAsync_ReadsNormalAndTodoEvents()
     {
-        var csvPath = Path.Combine(CreateTempDirectory(), "events.csv");
+        using var directory = new TempDirectory();
+        var csvPath = Path.Combine(directory.Path, "events.csv");
         await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
         [
             string.Join(",", CalendarCsvService.Headers),
@@ -61,7 +64,8 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ImportAsync_ReturnsRowErrorsForInvalidRows()
     {
-        var csvPath = Path.Combine(CreateTempDirectory(), "invalid.csv");
+        using var directory = new TempDirectory();
+        var csvPath = Path.Combine(directory.Path, "invalid.csv");
         await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
         [
             string.Join(",", CalendarCsvService.Headers),
@@ -80,7 +84,8 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ImportAsync_ReturnsRowErrorForTodoProgressOutsideRange()
     {
-        var csvPath = Path.Combine(CreateTempDirectory(), "invalid-progress.csv");
+        using var directory = new TempDirectory();
+        var csvPath = Path.Combine(directory.Path, "invalid-progress.csv");
         await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
         [
             string.Join(",", CalendarCsvService.Headers),
@@ -98,9 +103,9 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ImportCsvAsync_SavesImportedEventsAsDirty()
     {
-        var directory = CreateTempDirectory();
-        var dbPath = Path.Combine(directory, "calendar.db");
-        var csvPath = Path.Combine(directory, "events.csv");
+        using var directory = new TempDirectory();
+        var dbPath = Path.Combine(directory.Path, "calendar.db");
+        var csvPath = Path.Combine(directory.Path, "events.csv");
         await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
         [
             string.Join(",", CalendarCsvService.Headers),
@@ -124,9 +129,9 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ImportCsvAsync_ExplicitNewGoogleChoiceSavesEventAndIntentAtomically()
     {
-        var directory = CreateTempDirectory();
-        var dbPath = Path.Combine(directory, "calendar.db");
-        var csvPath = Path.Combine(directory, "events.csv");
+        using var directory = new TempDirectory();
+        var dbPath = Path.Combine(directory.Path, "calendar.db");
+        var csvPath = Path.Combine(directory.Path, "events.csv");
         await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
         [
             string.Join(",", CalendarCsvService.Headers),
@@ -149,9 +154,9 @@ public sealed class CalendarCsvServiceTests
     [Fact]
     public async Task ExportCurrentYearCsvAsync_ExportsOnlyVisibleYear()
     {
-        var directory = CreateTempDirectory();
-        var dbPath = Path.Combine(directory, "calendar.db");
-        var csvPath = Path.Combine(directory, "events.csv");
+        using var directory = new TempDirectory();
+        var dbPath = Path.Combine(directory.Path, "calendar.db");
+        var csvPath = Path.Combine(directory.Path, "events.csv");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -179,10 +184,16 @@ public sealed class CalendarCsvServiceTests
         };
     }
 
-    private static string CreateTempDirectory()
+    private sealed class TempDirectory : IDisposable
     {
-        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        return directory;
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        public TempDirectory() => Directory.CreateDirectory(Path);
+
+        public void Dispose()
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
+        }
     }
 }

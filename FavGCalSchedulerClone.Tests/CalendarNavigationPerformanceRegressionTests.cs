@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
@@ -10,7 +11,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task CachedMonthNavigation_DefersSnapshotApplicationUntilDebounceCompletes()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         var cachedTarget = viewModel.CurrentMonth.AddMonths(-1);
         await viewModel.NavigateToDateAsync(cachedTarget);
         await viewModel.NavigateToDateAsync(cachedTarget.AddMonths(1));
@@ -30,7 +32,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task MonthNavigation_DefaultDebounceLeavesTimeForRapidInput()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         var cachedTarget = viewModel.CurrentMonth.AddMonths(-1);
         await viewModel.NavigateToDateAsync(cachedTarget);
         await viewModel.NavigateToDateAsync(cachedTarget.AddMonths(1));
@@ -47,7 +50,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task WeekNavigation_KeepsExistingShortRefreshDelay()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         viewModel.CurrentViewMode = CalendarViewMode.Week;
         await viewModel.NavigateToDateAsync(DateTime.Today);
 
@@ -62,7 +66,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task DistantMonthNavigation_ReplacesCalendarInBulkWithoutResettingOldChildCollections()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         viewModel.NavigationRefreshDelay = TimeSpan.FromHours(1);
         var oldDays = viewModel.CalendarDays.ToArray();
         var calendarResets = 0;
@@ -89,7 +94,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task YearNavigation_ReusesOverlappingSnapshotsWhenWideWindowRecenters()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         await WaitUntilAsync(() =>
             viewModel.CalendarCacheCount == MainViewModel.CalendarSnapshotCacheCapacity
             && viewModel.GetCalendarPrefetchRequirement(viewModel.CurrentMonth) == CalendarPrefetchRequirement.None);
@@ -106,7 +112,8 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     [Fact]
     public async Task RapidYearNavigation_CancelsIdlePrefetchBeforeWideDatabaseLoad()
     {
-        var viewModel = await CreateViewModelAsync();
+        await using var scope = await CreateViewModelAsync();
+        var viewModel = scope.ViewModel;
         await WaitUntilAsync(() => viewModel.GetCalendarPrefetchRequirement(viewModel.CurrentMonth) == CalendarPrefetchRequirement.None);
         viewModel.NavigationRefreshDelay = TimeSpan.Zero;
         viewModel.CalendarPrefetchDelay = TimeSpan.FromMilliseconds(200);
@@ -128,13 +135,28 @@ public sealed class CalendarNavigationPerformanceRegressionTests
     private static int IsReset(NotifyCollectionChangedEventArgs args) =>
         args.Action == NotifyCollectionChangedAction.Reset ? 1 : 0;
 
-    private static async Task<MainViewModel> CreateViewModelAsync()
+    private static async Task<TestViewModelScope> CreateViewModelAsync()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var directory = Path.Combine(Path.GetTempPath(), $"calendar-navigation-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var repository = new CalendarRepository(Path.Combine(directory, "calendar.db"));
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
-        return viewModel;
+        return new TestViewModelScope(directory, viewModel);
+    }
+
+    private sealed class TestViewModelScope(string directory, MainViewModel viewModel) : IAsyncDisposable
+    {
+        public MainViewModel ViewModel { get; } = viewModel;
+
+        public async ValueTask DisposeAsync()
+        {
+            ViewModel.CancelPendingSearch();
+            await ViewModel.FlushDisplayMonthPersistenceAsync();
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate)
