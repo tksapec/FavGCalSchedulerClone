@@ -1,9 +1,12 @@
-## Phase 3B closure / Phase 3C foundation (2026-12-01)
+## Phase 3B残課題修正・3C本番統合（2026-12-02）
 
-開発ブランチ `renewal/develop`、開始/親SHA `05e3a3162b06e0730b4bc45772171c720b001bb7`。指示書 `renewal/instructions` SHA `269d7d88720a8624cc121af20851908255f971cb` を参照のみで使用し、マージしていない。Aではbackup復元時に未確定Createを保留し、旧token/snapshotを無効化。Ready削除はHTTP前にCAS取消、送信済み削除はGET照合、primary alias両方向の重複検出と台帳起点の回復preflightを追加した。Bではcopy/paste、CSV/FavGCal importの明示新規登録、Recurrenceの新規masterをatomic intent化し、SDK fake HTTPのPOST/GET/409回帰と不一致/404/取消/remote編集ケースを追加した。CではCreate応答のremote snapshot v2を保存し、独立テキスト変更向けの純3-way merge関数を追加したが、pull/updateの基準保存・production merge接続は未実施。
+開発ブランチ `renewal/develop`、開始SHA `fd37f4e9eee10cec1d7d50879344dcfd851d287c`。指示書 `renewal/instructions` SHA `b55af84c218f21c77375aa42ce2e18313af7f5ff` を参照のみで使用。A: schema v3へ非破壊`reason_code`を追加し、未送信取消とrestore reconciliationを構造化。旧英語診断から取消reasonを移行し、restore後も取消済みintentを不明送信扱いにしない。作成回復後のremote pullが同じlocal rowを使ってsnapshotを保存するようidentityを補正。Recurrence splitでは新series master、移動例外、旧masterの順で実行計画を並べる。例外を普通のCreateとして送らない。
 
-合成SQLite/fake APIのCloud suiteは **300 passed / 0 failed / 0 skipped**。Release solution cross-buildは **0 warning / 0 error**、`git diff --check` 成功。WindowsDesktop runtime/実画面はCloudで未実行。Phase 3Bは未完了扱い: recurrence split exception等の作成入口、全要求race matrix、結果不明の利用者解決導線が残る。I-002は部分実装、I-004は未解決。詳細は `TEST_AUDIT.md` と `ISSUE_REGISTER.csv`。今回影響を確認した対象ファイルは `AUDIT_COVERAGE_DELTA.csv` に記録。
+C: clean Pullと通常の条件付きUpdateで、実Google Event JSON・ETag・account/calendar/local/remote identityをschema v2 snapshotとして保存。Pullのevent upsert＋snapshot、およびmerge時のlocal text/ETag/dirty state＋snapshot更新はSQLite transaction内。信頼済みschema v2、同一binding/calendar/event、baseline ETag一致、通常非ToDo/非繰返しで、日時/zone/終日/色等の非テキストfieldがbaseline/local/remote間で同一の場合に限り件名/場所/説明を3-way mergeし、現在remote objectの他fieldを保持したIf-Match更新を行う。設定のPreferLocal/PreferGoogleは真のテキスト競合に適用。Previewも同じeligibility/policy判定を利用。基準不明、ETag不一致、日時/recurrence/ToDo/削除等はこのmerge経路で自動解決しない。I-004全体は未完了。
 
+通常のcreate/response-loss/DB失敗回復と今回のmerge/rollback/policy/preview/migrationを含むCloud suite **307 passed / 0 failed / 0 skipped**。Release solution cross-build **0 warning / 0 error**、`git diff --check`成功。CloudにWindowsDesktop runtimeがないためWPF/Windows実行、DPAPI、実Google API/OAuthは未検証。Phase 3Bは未完了: split操作全体の依存関係・再起動/undo/DST行列、結果不明operationの利用者向け最終解決、全create入口と要求競合行列が残る。Phase 3Cは通常予定の限定テキストmerge接続のみ。本番mergeは未対応fieldで有効化せず。
+
+監査基準 `AUDIT_COVERAGE.csv`: 282件（30完了/91部分/161未調査）を維持。今回の変更/実読解deltaは `AUDIT_COVERAGE_DELTA.csv`。同期作成経路/merge回帰を追加調査し、検索コードは再開点のみ確認。
 ## Phase 3A-2 / 3B（d2953c10 / 実装継続中）
 
 開発ブランチ`renewal/develop`、開始HEAD `a7ebc83e8ffe4aa852cb1954a5eb184d01c1d1ba`。指示SHA `d2953c1052e156ce0a594e2abaf7c80faca7287f`の3文書を参照のみで読み、開発ブランチへmergeしていない。

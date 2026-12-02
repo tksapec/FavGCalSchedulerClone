@@ -62,3 +62,8 @@ Cloud `./scripts/cloud-env.sh test`: **265 passed/0 failed/0 skipped**（Phase 2
 ## Phase 3B closure / 3C foundation regression (2026-12-01)
 
 `DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH ./scripts/cloud-env.sh test`: **300 passed / 0 failed / 0 skipped**. 追加検証は復元後のReady/Pending intent保留とfull-pull、Ready削除のPOSTなしとclaim race、削除後stale eventのCAS拒否、alias identity guard、SDK adapter fake HTTPのstable-ID/marker POSTとGET/409、marker mismatch・404・cancelled remote・remote変更のrecovery、remote response snapshot v2、pure text three-way merge。Release cross-buildでWindows test assemblyもcompileしたが、LinuxにWindowsDesktop runtimeがないためWPF/ViewModel testは実行していない。実Google API/OAuth/user DB不使用。
+
+
+## Phase 3B final / 3C limited production merge (2026-12-02)
+
+`./scripts/cloud-env.sh test`: **307 passed / 0 failed / 0 skipped**. Added tests cover synthetic stable-create recovery after backup restore and database commit failure with the schema-v3 reason migration, remote clean-pull snapshot v2, independent text field changes, each conflict policy, read-only Preview consistency, and local+snapshot transaction rollback on injected SQLite failure. Existing 300 tests remain passing. Release solution build compiles Windows test/App assemblies with 0 warnings/errors; WindowsDesktop runtime tests were not run. No real API/OAuth/user data or Actions.

@@ -58,3 +58,8 @@ probe初回ビルドでは一時プログラムの`sqlite3_libversion()`表示�
 ## Phase 0F判定
 
 現行検索意味、1900–2100境界、展開後メモリ検索、generation guardとcancel不足、virtualization/data pagingの差を確認した。providerのFTS5機能と小規模synthetic SQL probeを確認したが、アプリ性能は未測定。検索監査成果は完了、実測ベースライン・最適化実装・Windows UX性能検証は未完了。
+
+
+## Phase 3B final handoff check (2026-12-02)
+
+`MainViewModel.Search.RunSearchForYearAsync` calls `MainViewModel.CalendarNavigation.SearchYearEventsAsync` → `SearchEventsAsync`: repository range load, full in-memory recurrence expansion, visibility/kind filtering, then `SearchText.Contains(CurrentCultureIgnoreCase)` and in-memory sort. Generation guards discard stale results, but this path still passes no `CancellationToken`; long work continues after supersession. No search implementation changed in this phase. Search restart boundary: extract a platform-independent range/query/recurrence coordinator with cancellation propagated through repository and expansion; then compare FTS5 trigram/substring (short-word fallback) against current Japanese substring semantics using existing contract tests.

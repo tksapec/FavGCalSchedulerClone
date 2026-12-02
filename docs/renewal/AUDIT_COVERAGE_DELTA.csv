@@ -9,11 +9,17 @@ FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調�
 FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.EventEditing.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
-FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,"split creates future master, retires old exceptions, stages moved local exceptions; engine order now master→moved exception→old master",Cross-operation partial success/restart/undo/DST matrix and Windows behavior not executed
 FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
-FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,"Phase 3B/3C synthetic SQLite/fake API behavior: stable create recovery, split series dependency ordering, remote snapshot v2, three-way text merge and conflict policies, Preview read-only consistency, transaction rollback","Full create entry/race matrix, restore/account-mismatch edge cases, unsupported field-group merge, and Windows runtime remain"
 FavGCalSchedulerClone.Core.Tests/ThreeWayTextMergeTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Core/Services/ThreeWayTextMerge.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
+FavGCalSchedulerClone.App/Models/SyncPersistenceModels.cs,部分調査,Create operation state/reasonCode durable model; schema-v3 migration and restore behavior reviewed,Full operation lifecycle/UI resolution audit remains
+FavGCalSchedulerClone.Core/Repositories/ICalendarSyncRepository.cs,部分調査,snapshot-aware synced upsert and atomic merge commit contract reviewed with implementation,Other repository adapters and all callsite semantics remain
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Sync.cs,部分調査,legacy-create confirmation and selected retry behavior read; retry invokes recovery preflight,No UI path for manually resolving marker mismatch/404; Windows runtime not tested
+FavGCalSchedulerClone.App/Views/Dialogs/SyncDialogs.cs,部分調査,dirty row actions and legacy new-create confirmation availability/conditions inspected,WPF interaction/accessibility/runtime untested; uncertain operation action remains incomplete
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Search.cs,部分調査,year search generation guard and uncancelled search dispatch inspected for handoff,"Cancellation, debounce, virtualization and full search audit remain"
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,部分調査,"SearchEventsAsync range load, expansion, in-memory Contains and sort inspected; no code changed",FTS/benchmark/cancellation remain for search phase
