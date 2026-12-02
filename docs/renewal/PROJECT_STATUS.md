@@ -1,4 +1,14 @@
-﻿# Phase 8O～8P Audit and Functional Gate (2026-12-02)
+﻿# Phase 8Q–8R A1 静的監査クローズ（2026-12-02）
+
+作業基準は指定開始SHA `31faf64da8aa3bf4676d72d92a1994263ce9d559`、branch `renewal/develop`。Phase 8Q–8R指示書SHA `cfa6dc6986564120ffe9454fcd413b3c52745d23` と親指示を `renewal/instructions` から読み取り参照し、mergeしていない。ローカル開始HEADは指定SHAと一致、作業treeはcleanだった。取得したGitHub `origin/renewal/develop` は別履歴の `42b934bd7d5661d2d22f7020377d1902cc2000bc` で、指定SHAを祖先とせず、同期センターの5-file変更を含む。内容を調査し、既存先行変更は保護する。non-fast-forward/履歴上書き禁止のため、push可否は最終段階でも別途評価する。
+
+- **A1監査**: 開始時の残40 filesのうち、Windows-targeted test source 19件と管理文書3件を全読解し、assertion/fixture/本番呼出し範囲/境界/競合およびsource-text-only checksを記録した。A1で**開始時40件中22件を監査完了**へ移行（テスト19・文書3）、18件（本番コード18）が残る。今回の**新規追加ファイル0件**。現行ledgerは366件中348完了/18部分調査/0未調査。静的監査の完了はWindows実機試験完了を意味しない。
+- `GoogleCalendarSyncServiceTests.cs`全4,557行を関数群ごとに読み、synthetic SQLite/fake API試験110 Fact/Theory attributes・663 Assert callsを確認。Core.Testsへlinkされた条件付き範囲とWindows ViewModel範囲を区別した。実Google API/OAuthは使っていない。
+- `CalendarRepositoryTests.cs`等Core source-link対象は既存のLinux実行記録を参照し、今回のA1監査で同じtest suiteを再実行していない。その他のWindows-targeted test sourceは静的読解・既存Release cross-build evidenceまでで、Windows runtime未実施。
+- テスト台帳の対象19行は現在のFact/Theory属性とAssert呼出しを再集計。source structure assertionsを含むBackupRestoreConcurrency/CalendarRepository/DialogDto/ReminderNotification/RestoreMaintenance/Search testsはD混在としてsource-only範囲を明記。`I-035`にGUID SQLite fixture cleanup不足と時間待ちrace testを確認済み事項として追加（修正・再現未実施）。
+- **ゲート**: A1は完了し、独立commit対象。A2の本番コード18 files監査、配布license UNKNOWN、QuickSearch pager notification、MonthEventLayer AutomationPeer identity、recurrence performance measureは未着手。全Phase 8Q–8Rは未完了。GitHub Actions/実データは使用していない。
+
+# Phase 8O～8P Audit and Functional Gate (2026-12-02)
 
 開発ブランチ `renewal/develop`、開始SHA `ce9b7cd7e514d864cc730990c061c228c60358cb`。指示書SHA `45f696a79d6de62a76cdad9604ea5ea90543f35b` のCOMMON/8M–8N/8O–8Pを参照専用で確認し、指示ブランチはmergeしていない。認証方式、TFM、NuGet版、DB schemaは変更なし。実Google/OAuth/ユーザDB/GitHub Actions不使用。
 
