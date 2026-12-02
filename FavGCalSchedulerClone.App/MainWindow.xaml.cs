@@ -895,6 +895,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        var backupWarning = MessageBox.Show(
+            this,
+            "バックアップZIPには予定、ToDo、設定などが含まれ、ファイル自体は暗号化されません。信頼できる保存先を選び、共有・持ち出し時はファイルを保護してください。続行しますか。",
+            "バックアップの保護について",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No);
+        if (backupWarning != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
         try
         {
             var result = await _viewModel.BackupAllCalendarsAsync(dialog.FileName);

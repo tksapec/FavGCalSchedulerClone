@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.App.Services;
@@ -11,6 +12,9 @@ public sealed class BackupService
     public const string DatabaseEntryName = "calendar.db";
     public const string ManifestEntryName = "manifest.json";
     public const int FormatVersion = 1;
+    private readonly BackupArchiveLimits _limits;
+
+    public BackupService(BackupArchiveLimits? limits = null) => _limits = limits ?? BackupArchiveLimits.Default;
 
     public async Task<BackupResult> CreateBackupAsync(string databasePath, string backupZipPath, CancellationToken cancellationToken = default)
     {
@@ -31,6 +35,11 @@ public sealed class BackupService
         try
         {
             await CreateConsistentDatabaseCopyAsync(databasePath, tempDatabasePath, cancellationToken);
+            var databaseBytes = new FileInfo(tempDatabasePath).Length;
+            if (databaseBytes > _limits.MaximumDatabaseBytes)
+            {
+                throw new InvalidDataException($"DBがバックアップ上限({_limits.MaximumDatabaseBytes} bytes)を超えています。既存の保存ファイルは変更していません。");
+            }
 
             await using (var fileStream = new FileStream(tempZipPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             using (var archive = new ZipArchive(fileStream, ZipArchiveMode.Create))
@@ -50,6 +59,11 @@ public sealed class BackupService
                 var manifestEntry = archive.CreateEntry(ManifestEntryName, CompressionLevel.Optimal);
                 await using var manifestStream = manifestEntry.Open();
                 await JsonSerializer.SerializeAsync(manifestStream, manifest, cancellationToken: cancellationToken);
+            }
+
+            if (new FileInfo(tempZipPath).Length > _limits.MaximumArchiveBytes)
+            {
+                throw new InvalidDataException($"作成したZIPが上限({_limits.MaximumArchiveBytes} bytes)を超えています。既存の保存ファイルは変更していません。");
             }
 
             File.Move(tempZipPath, backupZipPath, true);
@@ -80,6 +94,12 @@ public sealed class BackupService
             throw new FileNotFoundException("Backup ZIP was not found.", backupZipPath);
         }
 
+        var archiveFile = new FileInfo(backupZipPath);
+        if (archiveFile.Length > _limits.MaximumArchiveBytes)
+        {
+            throw new InvalidDataException($"バックアップZIPが上限({_limits.MaximumArchiveBytes} bytes)を超えています。");
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
         var backupDirectory = Path.GetDirectoryName(Path.GetFullPath(databasePath))!;
         var rollbackPath = Path.Combine(backupDirectory, $"{Path.GetFileName(databasePath)}.restore-backup-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
@@ -97,15 +117,19 @@ public sealed class BackupService
         {
             using (var archive = ZipFile.OpenRead(backupZipPath))
             {
-                ValidateArchive(archive);
-                var dbEntry = archive.GetEntry(DatabaseEntryName)!;
+                var (dbEntry, declaredDatabaseBytes) = await ValidateArchiveAsync(archive, _limits, cancellationToken);
+                EnsureRestoreSpace(backupDirectory, declaredDatabaseBytes, _limits);
                 await using var source = dbEntry.Open();
                 await using var destination = new FileStream(tempRestorePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                await source.CopyToAsync(destination, cancellationToken);
+                var copiedBytes = await CopyBoundedAsync(source, destination, _limits.MaximumDatabaseBytes, cancellationToken);
+                if (copiedBytes != declaredDatabaseBytes)
+                {
+                    throw new InvalidDataException("バックアップDBの実データサイズがZIPの記録と一致しません。");
+                }
             }
 
             await ValidateRestoredDatabaseAsync(tempRestorePath, cancellationToken);
-            await PrepareRestoredDatabaseAsync(tempRestorePath, preparedRestorePath, cancellationToken);
+            await PrepareRestoredDatabaseAsync(tempRestorePath, preparedRestorePath, databasePath, cancellationToken);
             SqliteConnection.ClearAllPools();
 
             if (File.Exists(databasePath))
@@ -160,20 +184,46 @@ public sealed class BackupService
         }
     }
 
-    private static void ValidateArchive(ZipArchive archive)
+    private static async Task<(ZipArchiveEntry DatabaseEntry, long DatabaseBytes)> ValidateArchiveAsync(
+        ZipArchive archive,
+        BackupArchiveLimits limits,
+        CancellationToken cancellationToken)
     {
-        var manifestEntry = archive.GetEntry(ManifestEntryName);
-        var dbEntry = archive.GetEntry(DatabaseEntryName);
+        if (archive.Entries.Count > limits.MaximumEntryCount)
+        {
+            throw new InvalidDataException("バックアップZIPのエントリ数が上限を超えています。");
+        }
+
+        var manifestEntries = archive.Entries.Where(entry => string.Equals(entry.FullName, ManifestEntryName, StringComparison.Ordinal)).ToArray();
+        var dbEntries = archive.Entries.Where(entry => string.Equals(entry.FullName, DatabaseEntryName, StringComparison.Ordinal)).ToArray();
+        if (manifestEntries.Length > 1 || dbEntries.Length > 1)
+        {
+            throw new InvalidDataException("バックアップZIPに重複した必須エントリがあります。");
+        }
+        var manifestEntry = manifestEntries.SingleOrDefault();
+        var dbEntry = dbEntries.SingleOrDefault();
         if (manifestEntry is null || dbEntry is null)
         {
             throw new InvalidDataException("The selected file is not a FavGCalSchedulerClone backup.");
+        }
+
+        if (manifestEntry.Length > limits.MaximumManifestBytes || dbEntry.Length > limits.MaximumDatabaseBytes)
+        {
+            throw new InvalidDataException("バックアップ内のmanifestまたはDBがサイズ上限を超えています。");
         }
 
         BackupManifest? manifest;
         try
         {
             using var manifestStream = manifestEntry.Open();
-            manifest = JsonSerializer.Deserialize<BackupManifest>(manifestStream);
+            using var boundedManifest = new MemoryStream();
+            var read = await CopyBoundedAsync(manifestStream, boundedManifest, limits.MaximumManifestBytes, cancellationToken);
+            if (read != manifestEntry.Length)
+            {
+                throw new InvalidDataException("バックアップmanifestの実データサイズがZIPの記録と一致しません。");
+            }
+            boundedManifest.Position = 0;
+            manifest = JsonSerializer.Deserialize<BackupManifest>(boundedManifest);
         }
         catch (JsonException ex)
         {
@@ -190,6 +240,43 @@ public sealed class BackupService
         if (dbEntry.Length <= 0)
         {
             throw new InvalidDataException("The backup database is empty.");
+        }
+
+        return (dbEntry, dbEntry.Length);
+    }
+
+    private static async Task<long> CopyBoundedAsync(Stream source, Stream destination, long maximumBytes, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0) return total;
+            total = checked(total + read);
+            if (total > maximumBytes) throw new InvalidDataException("バックアップの展開サイズが上限を超えています。");
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+    }
+
+    private static void EnsureRestoreSpace(string directory, long databaseBytes, BackupArchiveLimits limits)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(directory));
+            if (string.IsNullOrEmpty(root)) throw new IOException("復元先のドライブを特定できません。");
+            var available = new DriveInfo(root).AvailableFreeSpace;
+            var required = checked(databaseBytes * 2 + limits.RestoreSpaceReserveBytes);
+            if (available < required)
+            {
+                throw new IOException($"復元用の空き容量が不足しています。必要目安: {required} bytes、空き: {available} bytes。");
+            }
+        }
+        catch (InvalidDataException) { throw; }
+        catch (IOException) { throw; }
+        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new IOException("復元先の空き容量を確認できません。復元を中止しました。", ex);
         }
     }
 
@@ -240,6 +327,7 @@ public sealed class BackupService
     private static async Task PrepareRestoredDatabaseAsync(
         string extractedDatabasePath,
         string preparedDatabasePath,
+        string currentDatabasePath,
         CancellationToken cancellationToken)
     {
         try
@@ -247,6 +335,7 @@ public sealed class BackupService
             cancellationToken.ThrowIfCancellationRequested();
             var migrationRepository = new CalendarRepository(extractedDatabasePath);
             await migrationRepository.InitializeAsync();
+            await MergeRestoredReminderStateAsync(currentDatabasePath, extractedDatabasePath, cancellationToken);
             await PrepareRestoredSyncStateAsync(extractedDatabasePath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -264,6 +353,140 @@ public sealed class BackupService
             SqliteConnection.ClearAllPools();
         }
     }
+
+    private static async Task MergeRestoredReminderStateAsync(string currentPath, string restoredPath, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(currentPath)) return;
+        SqliteConnection.ClearAllPools();
+        await using var current = new SqliteConnection(CreateConnectionString(currentPath));
+        await current.OpenAsync(cancellationToken);
+        await using var target = new SqliteConnection(CreateConnectionString(restoredPath));
+        await target.OpenAsync(cancellationToken);
+        await using var transaction = target.BeginTransaction();
+        try
+        {
+            var currentFired = await ReadJsonSettingAsync<Dictionary<string, string>>(current, null, "reminder:fired", cancellationToken)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            var restoredFired = await ReadJsonSettingAsync<Dictionary<string, string>>(target, transaction, "reminder:fired", cancellationToken)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, value) in currentFired) restoredFired.TryAdd(key, value);
+            await WriteJsonSettingAsync(target, transaction, "reminder:fired", restoredFired, cancellationToken);
+
+            var currentSnoozed = await ReadJsonSettingAsync<Dictionary<string, string>>(current, null, "reminder:snoozed", cancellationToken)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            var restoredSnoozed = await ReadJsonSettingAsync<Dictionary<string, string>>(target, transaction, "reminder:snoozed", cancellationToken)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, value) in currentSnoozed)
+            {
+                if (!restoredSnoozed.TryGetValue(key, out var existing)
+                    || (DateTimeOffset.TryParse(value, out var currentUntil)
+                        && DateTimeOffset.TryParse(existing, out var restoredUntil)
+                        && currentUntil > restoredUntil))
+                {
+                    restoredSnoozed[key] = value;
+                }
+            }
+            await WriteJsonSettingAsync(target, transaction, "reminder:snoozed", restoredSnoozed, cancellationToken);
+
+            var currentAttempts = await ReadJsonSettingAsync<Dictionary<string, ReminderDeliveryAttempt>>(current, null, "reminder:attempts", cancellationToken)
+                ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+            var restoredAttempts = await ReadJsonSettingAsync<Dictionary<string, ReminderDeliveryAttempt>>(target, transaction, "reminder:attempts", cancellationToken)
+                ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+            foreach (var (key, attempt) in restoredAttempts)
+            {
+                if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
+                    || !Enum.IsDefined(attempt.State))
+                {
+                    throw new InvalidDataException("復元backupの通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
+                }
+            }
+            foreach (var (key, attempt) in currentAttempts)
+            {
+                if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
+                    || !Enum.IsDefined(attempt.State))
+                {
+                    throw new InvalidDataException("通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
+                }
+                if (!await HasMatchingRestoredEventAsync(target, transaction, attempt, cancellationToken)) continue;
+                if (!restoredAttempts.TryGetValue(key, out var restoredAttempt))
+                {
+                    restoredAttempts[key] = attempt;
+                }
+                else if (SameReminderIdentity(attempt, restoredAttempt)
+                    && ReminderStateSafetyRank(attempt.State) > ReminderStateSafetyRank(restoredAttempt.State))
+                {
+                    restoredAttempts[key] = attempt;
+                }
+            }
+            await WriteJsonSettingAsync(target, transaction, "reminder:attempts", restoredAttempts, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
+    }
+
+    private static async Task<T?> ReadJsonSettingAsync<T>(SqliteConnection connection, SqliteTransaction? transaction, string key, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT value FROM settings WHERE key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        var json = await command.ExecuteScalarAsync(cancellationToken) as string;
+        if (string.IsNullOrWhiteSpace(json)) return default;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json)
+                ?? throw new InvalidDataException($"通知状態 '{key}' がJSON nullです。復元前のDBは変更していません。");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"復元時に通知状態 '{key}' を読み取れません。復元前のDBは変更していません。", ex);
+        }
+    }
+
+    private static async Task WriteJsonSettingAsync<T>(SqliteConnection connection, SqliteTransaction transaction, string key, T value, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO settings(key, value) VALUES($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$value", JsonSerializer.Serialize(value));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task<bool> HasMatchingRestoredEventAsync(SqliteConnection connection, SqliteTransaction transaction, ReminderDeliveryAttempt attempt, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COUNT(*) FROM events WHERE id = $id AND calendar_id = $calendar AND updated_at_utc_ticks = $revision";
+        command.Parameters.AddWithValue("$id", attempt.SourceEventId);
+        command.Parameters.AddWithValue("$calendar", attempt.CalendarId);
+        command.Parameters.AddWithValue("$revision", attempt.SourceRevisionUtcTicks);
+        return (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L) > 0;
+    }
+
+    private static bool SameReminderIdentity(ReminderDeliveryAttempt left, ReminderDeliveryAttempt right) =>
+        string.Equals(left.OccurrenceKey, right.OccurrenceKey, StringComparison.Ordinal)
+        && string.Equals(left.EventId, right.EventId, StringComparison.Ordinal)
+        && string.Equals(left.SourceEventId, right.SourceEventId, StringComparison.Ordinal)
+        && left.SourceRevisionUtcTicks == right.SourceRevisionUtcTicks
+        && string.Equals(left.CalendarId, right.CalendarId, StringComparison.Ordinal)
+        && left.IsTodoLike == right.IsTodoLike;
+
+    private static int ReminderStateSafetyRank(ReminderDeliveryAttemptState state) => state switch
+    {
+        ReminderDeliveryAttemptState.Delivered => 3,
+        ReminderDeliveryAttemptState.OutcomeUnknown or ReminderDeliveryAttemptState.Failed or ReminderDeliveryAttemptState.InFlight => 2,
+        ReminderDeliveryAttemptState.RetryScheduled => 1,
+        _ => 0
+    };
 
     private static async Task PrepareRestoredSyncStateAsync(string databasePath, CancellationToken cancellationToken)
     {
@@ -411,3 +634,21 @@ public sealed class BackupService
 public sealed record BackupManifest(string ApplicationName, int FormatVersion, DateTimeOffset CreatedAt, string SourceDatabaseFileName);
 public sealed record BackupResult(string BackupPath);
 public sealed record RestoreResult(string DatabasePath, string? PreviousDatabaseBackupPath);
+
+/// <summary>Limits applied to untrusted backup archives. Limits are injectable for bounded synthetic tests.</summary>
+public sealed record BackupArchiveLimits(
+    long MaximumArchiveBytes,
+    int MaximumEntryCount,
+    long MaximumManifestBytes,
+    long MaximumDatabaseBytes,
+    long RestoreSpaceReserveBytes)
+{
+    // A 4 GiB database covers large personal calendars while bounding decompression and temp-file use.
+    // Restore needs an extracted copy and a prepared SQLite copy; the existing database is moved aside.
+    public static BackupArchiveLimits Default { get; } = new(
+        MaximumArchiveBytes: 4L * 1024 * 1024 * 1024 + 64L * 1024 * 1024,
+        MaximumEntryCount: 16,
+        MaximumManifestBytes: 64 * 1024,
+        MaximumDatabaseBytes: 4L * 1024 * 1024 * 1024,
+        RestoreSpaceReserveBytes: 64L * 1024 * 1024);
+}
