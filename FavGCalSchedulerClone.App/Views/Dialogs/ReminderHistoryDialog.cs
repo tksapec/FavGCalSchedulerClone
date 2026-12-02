@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
 
@@ -14,10 +15,12 @@ internal static class ReminderHistoryDialog
         Func<Task> checkNowAsync,
         Func<Task> createTwoMinuteTestEventAsync,
         Func<Task<int>>? refreshGoogleRemindersAsync,
-        Func<ReminderHistoryItem, Task> openAsync)
+        Func<ReminderHistoryItem, Task> openAsync,
+        Func<string, Task<bool>> retryDeliveryAttemptAsync)
     {
         var historyItems = new ObservableCollection<ReminderHistoryItem>();
         var candidateItems = new ObservableCollection<ReminderCandidateDiagnostic>();
+        var pendingAttempts = new ObservableCollection<ReminderDeliveryAttempt>();
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         var reasonSummary = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontWeight = FontWeights.SemiBold };
         var window = new Window
@@ -38,10 +41,13 @@ internal static class ReminderHistoryDialog
         var checkNow = new Button { Content = "通知判定を今すぐ実行", MinWidth = 160, Height = 30, Margin = new Thickness(0, 0, 8, 0) };
         var close = new Button { Content = "閉じる", MinWidth = 96, Height = 30 };
         var refreshGoogle = new Button { Content = "Google通知設定を再取得", MinWidth = 160, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsEnabled = refreshGoogleRemindersAsync is not null };
+        var retryAttempt = new Button { Content = "承認して再通知...", MinWidth = 140, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        System.Windows.Automation.AutomationProperties.SetName(retryAttempt, "選択した未確定通知を明示承認して再通知");
         close.Click += (_, _) => window.Close();
         buttons.Children.Add(createTest);
         buttons.Children.Add(checkNow);
         buttons.Children.Add(refreshGoogle);
+        buttons.Children.Add(retryAttempt);
         buttons.Children.Add(close);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
@@ -52,9 +58,11 @@ internal static class ReminderHistoryDialog
 
         var historyGrid = CreateHistoryGrid(historyItems, openAsync, window);
         var candidateGrid = CreateCandidateGrid(candidateItems);
+        var pendingGrid = CreatePendingAttemptsGrid(pendingAttempts, retryAttempt);
         var tabs = new TabControl();
         tabs.Items.Add(new TabItem { Header = "通知履歴", Content = historyGrid });
         tabs.Items.Add(new TabItem { Header = "通知候補診断", Content = candidateGrid });
+        tabs.Items.Add(new TabItem { Header = "未確定・失敗", Content = pendingGrid });
         root.Children.Add(tabs);
 
         async Task ReloadAsync()
@@ -64,6 +72,8 @@ internal static class ReminderHistoryDialog
             foreach (var item in data.History) historyItems.Add(item);
             candidateItems.Clear();
             foreach (var item in data.Diagnostics.Candidates) candidateItems.Add(item);
+            pendingAttempts.Clear();
+            foreach (var item in data.Diagnostics.PendingDeliveryAttempts) pendingAttempts.Add(item);
             status.Text = FormatStatus(data.Diagnostics);
             reasonSummary.Text = FormatReasonSummary(data.Diagnostics);
         }
@@ -115,8 +125,67 @@ internal static class ReminderHistoryDialog
             }
         }, "Google通知設定更新");
 
+        retryAttempt.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
+        {
+            if (pendingGrid.SelectedItem is not ReminderDeliveryAttempt attempt
+                || !ReminderDeliveryLedger.CanRetryAfterExplicitApproval(attempt)) return;
+            if (MessageBox.Show(
+                    window,
+                    $"「{attempt.Title}」の通知は表示済みの可能性があります。再通知すると重複表示になる場合があります。\n予定のrevisionが変わっていないことを確認して再通知しますか？",
+                    "通知の明示再送",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+
+            retryAttempt.IsEnabled = false;
+            try
+            {
+                var succeeded = await retryDeliveryAttemptAsync(attempt.OccurrenceKey);
+                status.Text = succeeded
+                    ? "再通知を実行しました。履歴で結果を確認してください。"
+                    : "再通知を完了できませんでした。通知状態を確認してください。";
+                await ReloadAsync();
+            }
+            finally
+            {
+                retryAttempt.IsEnabled = pendingGrid.SelectedItem is ReminderDeliveryAttempt selected
+                    && ReminderDeliveryLedger.CanRetryAfterExplicitApproval(selected);
+            }
+        }, "未確定通知の再通知");
+
+        pendingGrid.SelectionChanged += (_, _) =>
+        {
+            retryAttempt.IsEnabled = pendingGrid.SelectedItem is ReminderDeliveryAttempt selected
+                && ReminderDeliveryLedger.CanRetryAfterExplicitApproval(selected);
+        };
+
         await ReloadAsync();
         window.ShowDialog();
+    }
+
+    private static DataGrid CreatePendingAttemptsGrid(
+        ObservableCollection<ReminderDeliveryAttempt> items,
+        Button retryButton)
+    {
+        var grid = new DataGrid
+        {
+            ItemsSource = items,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            IsReadOnly = true,
+            SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 26
+        };
+        grid.Columns.Add(new DataGridTextColumn { Header = "状態", Binding = new Binding(nameof(ReminderDeliveryAttempt.StateText)), Width = 190 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "件名", Binding = new Binding(nameof(ReminderDeliveryAttempt.Title)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        grid.Columns.Add(new DataGridTextColumn { Header = "通知予定", Binding = new Binding(nameof(ReminderDeliveryAttempt.RemindAt)) { StringFormat = "yyyy/MM/dd HH:mm:ss" }, Width = 170 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "試行", Binding = new Binding(nameof(ReminderDeliveryAttempt.AttemptCount)), Width = 55 });
+        grid.Columns.Add(new DataGridTextColumn { Header = "詳細", Binding = new Binding(nameof(ReminderDeliveryAttempt.LastError)), Width = 320 });
+        grid.SelectionChanged += (_, _) =>
+        {
+            retryButton.IsEnabled = grid.SelectedItem is ReminderDeliveryAttempt attempt
+                && ReminderDeliveryLedger.CanRetryAfterExplicitApproval(attempt);
+        };
+        return grid;
     }
 
     private static DataGrid CreateHistoryGrid(ObservableCollection<ReminderHistoryItem> items, Func<ReminderHistoryItem, Task> openAsync, Window window)
@@ -183,7 +252,7 @@ internal static class ReminderHistoryDialog
                $"最終チェック: {FormatDate(value.LastCheckAt)}  次回チェック: {FormatDate(value.NextCheckAt)}\n" +
                $"保存予定: {value.StoredEventsCount}  展開後: {value.ExpandedEventsCount}  通知設定あり: {value.ReminderConfiguredCount}  通知設定なし: {value.NoReminderCount}  " +
                $"候補: {value.CandidateCount}  通知対象: {value.DueCount}  fired除外: {value.FiredExcludedCount}  snooze除外: {value.SnoozedExcludedCount}\n" +
-               $"成功: {value.SucceededCount}  失敗: {value.FailedCount}  最後の通知エラー: {value.LastError ?? "なし"}";
+               $"成功: {value.SucceededCount}  失敗: {value.FailedCount}  未確定/再通知要確認: {value.PendingDeliveryAttempts.Count}  最後の通知エラー: {value.LastError ?? "なし"}";
     }
 
     private static string FormatDate(DateTimeOffset? value) => value?.ToString("yyyy/MM/dd HH:mm:ss") ?? "未実行";

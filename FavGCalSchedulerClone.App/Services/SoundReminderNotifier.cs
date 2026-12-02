@@ -4,7 +4,7 @@ using System.Windows.Threading;
 
 namespace FavGCalSchedulerClone.App.Services;
 
-public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifierMetadata
+public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifierMetadata, IDisposable
 {
     private readonly IReminderNotifier _inner;
     private readonly string? _filePath;
@@ -57,6 +57,8 @@ public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifier
         _player?.Close();
         _player = null;
     }
+
+    public void Dispose() => Stop();
 
     public void TryPlay()
     {

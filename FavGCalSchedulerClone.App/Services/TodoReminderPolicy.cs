@@ -1,4 +1,5 @@
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Core.Services;
 using Google.Apis.Calendar.v3.Data;
 
 namespace FavGCalSchedulerClone.App.Services;
@@ -10,8 +11,7 @@ internal static class TodoReminderPolicy
 
     public static DateTimeOffset GetReminderTime(DateTime dueDate)
     {
-        var local = DateTime.SpecifyKind(dueDate.Date.Add(LocalNotificationTime), DateTimeKind.Unspecified);
-        return new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
+        return ReminderSchedulePolicy.GetTodoReminderTime(dueDate, TimeZoneInfo.Local);
     }
 
     public static DateTimeOffset GetDueDayEnd(DateTime dueDate)

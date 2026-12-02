@@ -1,11 +1,67 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
 public sealed class ReminderDeliveryDurabilityRegressionTests
 {
+    [Fact]
+    public async Task UncertainDelivery_IsNotAutomaticallyRetriedAfterServiceRecreationButCanBeExplicitlyRetried()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"reminder-attempt-{Guid.NewGuid():N}.db");
+        try
+        {
+            var repository = new CalendarRepository(dbPath);
+            await repository.InitializeAsync();
+            var now = DateTimeOffset.Now;
+            var start = now.AddMinutes(10);
+            var local = new CalendarEvent
+            {
+                Id = "uncertain-reminder",
+                Title = "Uncertain reminder",
+                Start = start,
+                End = start.AddMinutes(30),
+                ReminderMinutesBeforeStart = 10,
+                IsAppReminderEnabled = true
+            };
+            await repository.SaveEventAsync(local);
+
+            var ambiguousNotifier = new ThrowAfterDisplayNotifier();
+            using (var firstService = new ReminderNotificationService(repository, ambiguousNotifier))
+            {
+                await firstService.CheckDueRemindersAsync(now);
+                Assert.Equal(1, ambiguousNotifier.Count);
+                var attempts = await repository.LoadSettingValueAsync("reminder:attempts");
+                var persisted = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(attempts!);
+                Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, Assert.Single(persisted!).Value.State);
+            }
+
+            var retryNotifier = new RecordingNotifier();
+            using var restartedService = new ReminderNotificationService(repository, retryNotifier);
+            await restartedService.CheckDueRemindersAsync(now.AddSeconds(30));
+
+            Assert.Equal(0, retryNotifier.Count);
+            var diagnostics = await restartedService.LoadDiagnosticsAsync();
+            var pending = Assert.Single(diagnostics.PendingDeliveryAttempts);
+            Assert.Equal("uncertain-reminder", pending.SourceEventId);
+            Assert.True(await restartedService.RetryDeliveryAttemptAsync(pending.OccurrenceKey));
+            Assert.Equal(1, retryNotifier.Count);
+            Assert.Empty((await restartedService.LoadDiagnosticsAsync()).PendingDeliveryAttempts);
+
+            await restartedService.CheckDueRemindersAsync(now.AddMinutes(1));
+            Assert.Equal(1, retryNotifier.Count);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            DeleteIfExists(dbPath);
+            DeleteIfExists(dbPath + "-wal");
+            DeleteIfExists(dbPath + "-shm");
+        }
+    }
+
     [Fact]
     public async Task SuccessfulDelivery_WhenHistoryPersistenceFails_DoesNotNotifyAgain()
     {
@@ -130,6 +186,18 @@ public sealed class ReminderDeliveryDurabilityRegressionTests
             cancellationToken.ThrowIfCancellationRequested();
             Count++;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowAfterDisplayNotifier : IReminderNotifier
+    {
+        public int Count { get; private set; }
+
+        public Task ShowAsync(ReminderNotification notification, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Count++;
+            throw new InvalidOperationException("synthetic result unknown after display");
         }
     }
 

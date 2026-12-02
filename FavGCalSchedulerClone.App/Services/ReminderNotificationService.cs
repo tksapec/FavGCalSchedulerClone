@@ -1,37 +1,44 @@
 using System.Diagnostics;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.Services;
 
-public sealed class ReminderNotificationService : IDisposable
+public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
 {
     private const string ReminderStateKey = "reminder:fired";
     private const string ReminderSnoozeKey = "reminder:snoozed";
     private const string ReminderHistoryKey = "reminder:history";
     private const string ReminderLastErrorKey = "reminder:last-error";
     private const string ReminderDiagnosticsKey = "reminder:diagnostics";
+    private const string ReminderAttemptsKey = "reminder:attempts";
     private const int MaxHistoryCount = 50;
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan DiagnosticsPersistenceInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan FailureAggregationWindow = TimeSpan.FromMinutes(5);
     private readonly CalendarRepository _repository;
+    private readonly TimeProvider _timeProvider;
     private readonly Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _timerTaskSync = new();
+    private Task _timerCheckTask = Task.CompletedTask;
     private IReminderNotifier? _notifier;
     private bool _disposed;
     private bool _isRunning;
+    private bool _acceptChecks = true;
     private bool _maintenancePaused;
     private DateTimeOffset? _startedAt;
     private DateTimeOffset? _lastDiagnosticsSavedAt;
     private string? _lastPersistedDiagnosticsSignature;
     private ReminderMonitoringSnapshot _diagnostics = ReminderMonitoringSnapshot.Stopped;
 
-    public ReminderNotificationService(CalendarRepository repository, IReminderNotifier? notifier = null)
+    public ReminderNotificationService(CalendarRepository repository, IReminderNotifier? notifier = null, TimeProvider? timeProvider = null)
     {
         _repository = repository;
         _notifier = notifier;
-        _timer = new Timer(_ => _ = CheckDueRemindersAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _timer = new Timer(TimerCallback, null, Timeout.Infinite, Timeout.Infinite);
     }
 
     public event Func<ReminderNotification, Task>? ReminderTriggered;
@@ -40,6 +47,9 @@ public sealed class ReminderNotificationService : IDisposable
 
     public void SetNotifier(IReminderNotifier notifier)
     {
+        ArgumentNullException.ThrowIfNull(notifier);
+        if (ReferenceEquals(_notifier, notifier)) return;
+        DisposeNotifier(_notifier);
         _notifier = notifier;
     }
 
@@ -51,10 +61,11 @@ public sealed class ReminderNotificationService : IDisposable
         }
 
         _isRunning = true;
-        _startedAt = DateTimeOffset.Now;
+        _acceptChecks = true;
+        _startedAt = _timeProvider.GetLocalNow();
         try
         {
-            await CheckDueRemindersAsync(DateTimeOffset.Now, cancellationToken);
+            await CheckDueRemindersAsync(_timeProvider.GetLocalNow(), cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (_disposed)
             {
@@ -74,7 +85,7 @@ public sealed class ReminderNotificationService : IDisposable
                 return;
             }
 
-            UpdateRuntimeState(DateTimeOffset.Now.Add(CheckInterval));
+            UpdateRuntimeState(_timeProvider.GetLocalNow().Add(CheckInterval));
             Debug.WriteLine("通知監視を開始しました");
         }
         catch
@@ -87,15 +98,37 @@ public sealed class ReminderNotificationService : IDisposable
 
     public void Stop()
     {
-        if (_disposed)
-        {
-            return;
-        }
+        _ = StopWithoutThrowAsync();
+    }
 
+    private async Task StopWithoutThrowAsync()
+    {
+        try { await StopAsync(); }
+        catch (Exception exception) { Debug.WriteLine(exception); }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed) return;
+        _acceptChecks = false;
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
         _isRunning = false;
         UpdateRuntimeState(null);
-        _ = SaveDiagnosticsSafelyAsync();
+
+        Task timerTask;
+        lock (_timerTaskSync) timerTask = _timerCheckTask;
+        try { await timerTask.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException) when (_disposed) { }
+
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_disposed) await SaveDiagnosticsSafelyAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async Task<bool> PauseForMaintenanceAsync(CancellationToken cancellationToken = default)
@@ -156,7 +189,21 @@ public sealed class ReminderNotificationService : IDisposable
             }
         }
 
-        UpdateRuntimeState(_isRunning ? DateTimeOffset.Now.Add(CheckInterval) : null);
+        UpdateRuntimeState(_isRunning ? _timeProvider.GetLocalNow().Add(CheckInterval) : null);
+        Dictionary<string, ReminderDeliveryAttempt> attempts;
+        try
+        {
+            attempts = await LoadDeliveryAttemptsAsync();
+        }
+        catch (InvalidDataException exception)
+        {
+            _diagnostics = _diagnostics with { LastError = exception.Message };
+            return _diagnostics;
+        }
+        _diagnostics = _diagnostics with
+        {
+            PendingDeliveryAttempts = attempts.Values.Where(item => item.RequiresUserAction).OrderByDescending(item => item.UpdatedAt).ToArray()
+        };
         return _diagnostics;
     }
 
@@ -176,6 +223,7 @@ public sealed class ReminderNotificationService : IDisposable
         bool forceDiagnosticsSave,
         CancellationToken cancellationToken)
     {
+        if (!_acceptChecks || _disposed) return;
         try
         {
             await CheckDueRemindersCoreAsync(now, includeAllCandidates, forceDiagnosticsSave, cancellationToken);
@@ -189,8 +237,9 @@ public sealed class ReminderNotificationService : IDisposable
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
-            var error = $"{DateTimeOffset.Now:O} {ex}";
-            _diagnostics = _diagnostics with { LastError = error, NextCheckAt = _isRunning ? DateTimeOffset.Now.Add(CheckInterval) : null };
+            var currentTime = _timeProvider.GetLocalNow();
+            var error = $"{currentTime:O} {ex}";
+            _diagnostics = _diagnostics with { LastError = error, NextCheckAt = _isRunning ? currentTime.Add(CheckInterval) : null };
             try
             {
                 await _repository.SaveSettingValueAsync(ReminderLastErrorKey, error);
@@ -215,20 +264,47 @@ public sealed class ReminderNotificationService : IDisposable
             return;
         }
 
-        var current = now ?? DateTimeOffset.Now;
+        var current = now ?? _timeProvider.GetLocalNow();
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_disposed || Volatile.Read(ref _maintenancePaused))
+            if (_disposed || !_acceptChecks || Volatile.Read(ref _maintenancePaused))
             {
                 return;
             }
 
             var fired = await LoadFiredStateAsync();
             var snoozed = await LoadSnoozeStateAsync();
+            var attempts = await LoadDeliveryAttemptsAsync();
+            var attemptsChanged = false;
+            foreach (var key in attempts.Keys.ToArray())
+            {
+                var attempt = attempts[key];
+                var recovered = ReminderDeliveryLedger.RecoverInterruptedAttempt(attempt, current);
+                if (recovered != attempt)
+                {
+                    attempts[key] = recovered;
+                    attemptsChanged = true;
+                }
+
+                if (attempts[key].State == ReminderDeliveryAttemptState.Delivered)
+                {
+                    fired.TryAdd(key, attempts[key].UpdatedAt.ToString("O"));
+                    snoozed.Remove(key);
+                }
+
+                if (attempts[key].State == ReminderDeliveryAttemptState.Delivered
+                    && attempts[key].UpdatedAt < current.AddDays(-60))
+                {
+                    attempts.Remove(key);
+                    attemptsChanged = true;
+                }
+            }
+
             PruneFiredState(fired, current);
             PruneSnoozeState(snoozed, current.AddDays(-7));
             PruneCompletedSnoozes(fired, snoozed);
+            if (attemptsChanged) await SaveDeliveryAttemptsAsync(attempts);
 
             var windowStart = current.AddDays(-1);
             var windowEnd = current.AddDays(30);
@@ -437,15 +513,51 @@ public sealed class ReminderNotificationService : IDisposable
             }
 
             dueNotifications = dueNotifications.OrderBy(item => item.RemindAt).ThenBy(item => item.EventStart).ToList();
+            foreach (var notification in dueNotifications.ToArray())
+            {
+                if (!attempts.TryGetValue(notification.OccurrenceKey, out var previousAttempt)
+                    || previousAttempt.State == ReminderDeliveryAttemptState.RetryScheduled
+                    || !ReminderDeliveryLedger.BlocksAutomaticDelivery(previousAttempt))
+                {
+                    continue;
+                }
+
+                dueNotifications.Remove(notification);
+                var diagnosticIndex = candidateDiagnostics.FindIndex(item => item.OccurrenceKey == notification.OccurrenceKey);
+                if (diagnosticIndex >= 0)
+                {
+                    candidateDiagnostics[diagnosticIndex] = candidateDiagnostics[diagnosticIndex] with
+                    {
+                        Reason = previousAttempt.StateText,
+                        ErrorMessage = previousAttempt.LastError
+                    };
+                }
+            }
             var succeededCount = 0;
             var failedCount = 0;
 
             foreach (var notification in dueNotifications)
             {
+                var sourceEvent = expandedEvents.First(item => string.Equals(item.Id, notification.EventId, StringComparison.Ordinal));
+                var attempt = CreateDeliveryAttempt(sourceEvent, notification, current) with
+                {
+                    State = ReminderDeliveryAttemptState.InFlight,
+                    AttemptCount = attempts.TryGetValue(notification.OccurrenceKey, out var prior) ? prior.AttemptCount + 1 : 1
+                };
+                attempts[notification.OccurrenceKey] = attempt;
+                await SaveDeliveryAttemptsAsync(attempts);
+
                 var result = await TryDispatchNotificationAsync(notification, cancellationToken);
                 if (result.Succeeded)
                 {
                     succeededCount++;
+                    attempts[notification.OccurrenceKey] = attempt with
+                    {
+                        State = ReminderDeliveryAttemptState.Delivered,
+                        UpdatedAt = current,
+                        LastError = null
+                    };
+                    await SaveDeliveryAttemptsAsync(attempts);
                     fired[notification.OccurrenceKey] = current.ToString("O");
                     snoozed.Remove(notification.OccurrenceKey);
                     await SaveFiredStateAsync(fired);
@@ -455,12 +567,19 @@ public sealed class ReminderNotificationService : IDisposable
                 else
                 {
                     failedCount++;
+                    attempts[notification.OccurrenceKey] = attempt with
+                    {
+                        State = ReminderDeliveryAttemptState.OutcomeUnknown,
+                        UpdatedAt = current,
+                        LastError = result.ErrorMessage
+                    };
+                    await SaveDeliveryAttemptsAsync(attempts);
                     var diagnosticIndex = candidateDiagnostics.FindIndex(item => item.OccurrenceKey == notification.OccurrenceKey);
                     if (diagnosticIndex >= 0)
                     {
                         candidateDiagnostics[diagnosticIndex] = candidateDiagnostics[diagnosticIndex] with
                         {
-                            Reason = "通知エラー",
+                            Reason = "結果不明・自動再送保留",
                             ErrorMessage = result.ErrorMessage
                         };
                     }
@@ -481,7 +600,13 @@ public sealed class ReminderNotificationService : IDisposable
                 _isRunning, _startedAt, current, _isRunning ? current.Add(CheckInterval) : null,
                 storedEvents.Count, expandedEvents.Count, reminderConfiguredCount, noReminderCount, expandedEvents.Count,
                 dueNotifications.Count, firedExcludedCount, snoozedExcludedCount, succeededCount, failedCount,
-                lastError, candidateDiagnostics);
+                lastError, candidateDiagnostics)
+            {
+                PendingDeliveryAttempts = attempts.Values
+                    .Where(item => item.RequiresUserAction)
+                    .OrderByDescending(item => item.UpdatedAt)
+                    .ToArray()
+            };
             await SaveDiagnosticsAsync(forceDiagnosticsSave, current);
             Debug.WriteLine($"""
                 Reminder check current={current:O}
@@ -505,7 +630,7 @@ public sealed class ReminderNotificationService : IDisposable
             return;
         }
 
-        var current = now ?? DateTimeOffset.Now;
+        var current = now ?? _timeProvider.GetLocalNow();
         await _gate.WaitAsync();
         try
         {
@@ -518,6 +643,18 @@ public sealed class ReminderNotificationService : IDisposable
             var snoozeUntil = current.AddMinutes(minutes);
             snoozed[occurrenceKey] = snoozeUntil.ToString("O");
             await SaveSnoozeStateAsync(snoozed);
+            var attempts = await LoadDeliveryAttemptsAsync();
+            if (attempts.TryGetValue(occurrenceKey, out var attempt)
+                && attempt.State is ReminderDeliveryAttemptState.Delivered or ReminderDeliveryAttemptState.OutcomeUnknown or ReminderDeliveryAttemptState.Failed)
+            {
+                attempts[occurrenceKey] = attempt with
+                {
+                    State = ReminderDeliveryAttemptState.RetryScheduled,
+                    UpdatedAt = current,
+                    LastError = null
+                };
+                await SaveDeliveryAttemptsAsync(attempts);
+            }
             await MarkHistorySnoozedAsync(occurrenceKey, snoozeUntil);
             var candidateIndex = _diagnostics.Candidates.ToList().FindIndex(item => item.OccurrenceKey == occurrenceKey);
             if (candidateIndex >= 0)
@@ -562,6 +699,121 @@ public sealed class ReminderNotificationService : IDisposable
         }
     }
 
+    public async Task<bool> RetryDeliveryAttemptAsync(string occurrenceKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(occurrenceKey)) return false;
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_disposed || Volatile.Read(ref _maintenancePaused)) return false;
+            var attempts = await LoadDeliveryAttemptsAsync();
+            if (!attempts.TryGetValue(occurrenceKey, out var attempt)
+                || !ReminderDeliveryLedger.CanRetryAfterExplicitApproval(attempt))
+            {
+                return false;
+            }
+
+            var sourceEvent = await _repository.FindEventByIdAsync(attempt.SourceEventId)
+                ?? throw new InvalidOperationException("元の予定が見つからないため再通知しませんでした。予定を確認してください。");
+            if (sourceEvent.IsDeleted
+                || sourceEvent.UpdatedAt.UtcTicks != attempt.SourceRevisionUtcTicks
+                || !string.Equals(sourceEvent.CalendarId, attempt.CalendarId, StringComparison.Ordinal)
+                || (attempt.IsTodoLike && sourceEvent.IsTodoDone))
+            {
+                throw new InvalidOperationException("予定の内容・所属カレンダー・ToDo完了状態が通知時から変わっています。最新の通知判定を実行してください。");
+            }
+
+            var occurrence = new CalendarEvent
+            {
+                Start = attempt.EventStart,
+                End = attempt.EventStart + (sourceEvent.End - sourceEvent.Start),
+                IsAllDay = sourceEvent.IsAllDay
+            };
+            var current = _timeProvider.GetLocalNow();
+            if (attempt.IsTodoLike
+                ? DateOnly.FromDateTime(attempt.EventStart.Date) < DateOnly.FromDateTime(current.Date)
+                : IsPastForReminder(occurrence, current, attempt.ReminderMinutesBeforeStart ?? 0))
+            {
+                throw new InvalidOperationException("通知時刻を過ぎたため再通知できません。対象の予定またはToDoを確認してください。");
+            }
+
+            var notification = new ReminderNotification(
+                attempt.OccurrenceKey,
+                attempt.EventId,
+                attempt.Title,
+                attempt.DateDisplayText,
+                attempt.RemindAt,
+                attempt.EventStart,
+                attempt.OccurrenceStart,
+                attempt.CalendarId,
+                attempt.IsTodoLike);
+            var sending = attempt with
+            {
+                State = ReminderDeliveryAttemptState.InFlight,
+                AttemptCount = attempt.AttemptCount + 1,
+                UpdatedAt = current,
+                LastError = null
+            };
+            attempts[occurrenceKey] = sending;
+            await SaveDeliveryAttemptsAsync(attempts);
+
+            var result = await TryDispatchNotificationAsync(notification, cancellationToken);
+            if (result.Succeeded)
+            {
+                attempts[occurrenceKey] = sending with { State = ReminderDeliveryAttemptState.Delivered, UpdatedAt = current };
+                await SaveDeliveryAttemptsAsync(attempts);
+                var fired = await LoadFiredStateAsync();
+                fired[occurrenceKey] = current.ToString("O");
+                await SaveFiredStateAsync(fired);
+                var snoozed = await LoadSnoozeStateAsync();
+                snoozed.Remove(occurrenceKey);
+                await SaveSnoozeStateAsync(snoozed);
+                await AddHistoryAsync(notification, current, null,
+                    deliverySucceeded: true,
+                    deliveryMethod: result.DeliveryMethod,
+                    usedMessageBoxFallback: result.UsedMessageBoxFallback,
+                    messageBoxRole: result.MessageBoxRole,
+                    toastVerified: result.ToastVerified,
+                    toastStatus: result.ToastStatus,
+                    soundStatus: result.SoundStatus,
+                    soundError: result.SoundError,
+                    deliveryError: null);
+            }
+            else
+            {
+                attempts[occurrenceKey] = sending with
+                {
+                    State = ReminderDeliveryAttemptState.OutcomeUnknown,
+                    UpdatedAt = current,
+                    LastError = result.ErrorMessage
+                };
+                await SaveDeliveryAttemptsAsync(attempts);
+                await AddHistoryAsync(notification, current, null,
+                    deliverySucceeded: false,
+                    deliveryMethod: result.DeliveryMethod,
+                    usedMessageBoxFallback: result.UsedMessageBoxFallback,
+                    messageBoxRole: result.MessageBoxRole,
+                    toastVerified: result.ToastVerified,
+                    toastStatus: result.ToastStatus,
+                    soundStatus: result.SoundStatus,
+                    soundError: result.SoundError,
+                    deliveryError: result.ErrorMessage);
+                await _repository.SaveSettingValueAsync(ReminderLastErrorKey, $"{current:O} {result.ErrorMessage}");
+            }
+
+            _diagnostics = _diagnostics with
+            {
+                PendingDeliveryAttempts = attempts.Values.Where(item => item.RequiresUserAction).OrderByDescending(item => item.UpdatedAt).ToArray()
+            };
+            await SaveDiagnosticsAsync(force: true, current);
+            return result.Succeeded;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<bool> ShowTestNotificationAsync(CancellationToken cancellationToken = default)
     {
         return (await ShowTestNotificationDetailedAsync(null, cancellationToken)).Succeeded;
@@ -574,7 +826,7 @@ public sealed class ReminderNotificationService : IDisposable
 
     public async Task<ReminderTestNotificationResult> ShowTestNotificationDetailedAsync(IReminderNotifier? notifier, CancellationToken cancellationToken = default)
     {
-        var current = DateTimeOffset.Now;
+        var current = _timeProvider.GetLocalNow();
         var notification = new ReminderNotification(
             $"test:{current.UtcTicks}",
             "test",
@@ -613,10 +865,49 @@ public sealed class ReminderNotificationService : IDisposable
         }
 
         _disposed = true;
+        _acceptChecks = false;
         _isRunning = false;
         UpdateRuntimeState(null);
         _timer.Dispose();
+        // A synchronous emergency dispose cannot safely dispose the gate while an async
+        // repository operation may still be releasing it. Normal shutdown uses DisposeAsync.
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed) return;
+        await StopAsync();
+        _disposed = true;
+        _timer.Dispose();
         _gate.Dispose();
+        DisposeNotifier(_notifier);
+        _notifier = null;
+    }
+
+    private static void DisposeNotifier(IReminderNotifier? notifier)
+    {
+        if (notifier is IDisposable disposable) disposable.Dispose();
+    }
+
+    private void TimerCallback(object? state)
+    {
+        lock (_timerTaskSync)
+        {
+            if (!_isRunning || _disposed || _maintenancePaused || !_timerCheckTask.IsCompleted) return;
+            _timerCheckTask = RunTimerCheckAsync();
+        }
+    }
+
+    private async Task RunTimerCheckAsync()
+    {
+        try
+        {
+            await CheckDueRemindersAsync();
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine(exception);
+        }
     }
 
     private async Task<ReminderDeliveryResult> TryDispatchNotificationAsync(
@@ -806,7 +1097,7 @@ public sealed class ReminderNotificationService : IDisposable
 
     private async Task SaveDiagnosticsAsync(bool force = false, DateTimeOffset? current = null)
     {
-        var savedAt = current ?? DateTimeOffset.Now;
+        var savedAt = current ?? _timeProvider.GetLocalNow();
         var signature = CreateDiagnosticsSignature(_diagnostics);
         var intervalElapsed = _lastDiagnosticsSavedAt is null
             || savedAt - _lastDiagnosticsSavedAt >= DiagnosticsPersistenceInterval;
@@ -852,7 +1143,7 @@ public sealed class ReminderNotificationService : IDisposable
         _diagnostics = _diagnostics with { IsRunning = _isRunning, StartedAt = _startedAt, NextCheckAt = nextCheckAt };
     }
 
-    private static ReminderNotification? CreateReminderNotification(CalendarEvent calendarEvent, DateTimeOffset now)
+    private ReminderNotification? CreateReminderNotification(CalendarEvent calendarEvent, DateTimeOffset now)
     {
         if (calendarEvent.ReminderMinutesBeforeStart is not int reminderMinutes)
         {
@@ -862,7 +1153,7 @@ public sealed class ReminderNotificationService : IDisposable
         return CreateReminderNotification(calendarEvent, now, reminderMinutes);
     }
 
-    private static ReminderNotification CreateTodoReminderNotification(CalendarEvent calendarEvent)
+    private ReminderNotification CreateTodoReminderNotification(CalendarEvent calendarEvent)
     {
         var occurrenceStart = calendarEvent.OriginalStart ?? calendarEvent.Start;
         return new ReminderNotification(
@@ -870,19 +1161,17 @@ public sealed class ReminderNotificationService : IDisposable
             calendarEvent.Id,
             calendarEvent.Title,
             calendarEvent.DateDisplayText,
-            TodoReminderPolicy.GetReminderTime(calendarEvent.Start.Date),
+            ReminderSchedulePolicy.GetTodoReminderTime(calendarEvent.Start.Date, _timeProvider.LocalTimeZone),
             calendarEvent.Start,
             occurrenceStart,
             calendarEvent.CalendarId,
             true);
     }
 
-    private static ReminderNotification? CreateReminderNotification(CalendarEvent calendarEvent, DateTimeOffset now, int reminderMinutes)
+    private ReminderNotification? CreateReminderNotification(CalendarEvent calendarEvent, DateTimeOffset now, int reminderMinutes)
     {
-        var baseTime = calendarEvent.IsAllDay
-            ? new DateTimeOffset(calendarEvent.Start.Date.AddHours(9), TimeZoneInfo.Local.GetUtcOffset(calendarEvent.Start.Date))
-            : calendarEvent.Start;
-        var remindAt = baseTime.AddMinutes(-reminderMinutes);
+        var remindAt = ReminderSchedulePolicy.GetEventReminderTime(
+            calendarEvent.Start, calendarEvent.IsAllDay, reminderMinutes, _timeProvider.LocalTimeZone);
         var occurrenceStart = calendarEvent.OriginalStart ?? calendarEvent.Start;
 
         return new ReminderNotification(
@@ -899,13 +1188,8 @@ public sealed class ReminderNotificationService : IDisposable
 
     internal static bool IsPastForReminder(CalendarEvent calendarEvent, DateTimeOffset current, int reminderMinutes)
     {
-        if (calendarEvent.IsAllDay)
-        {
-            return calendarEvent.End <= current;
-        }
-
-        var gracePeriod = reminderMinutes == 0 ? TimeSpan.FromTicks(CheckInterval.Ticks * 2) : TimeSpan.Zero;
-        return calendarEvent.Start < current.Subtract(gracePeriod);
+        return ReminderSchedulePolicy.IsPast(calendarEvent.Start, calendarEvent.End, calendarEvent.IsAllDay,
+            current, reminderMinutes, TimeSpan.FromTicks(CheckInterval.Ticks * 2));
     }
 
     private static bool IsDue(
@@ -936,6 +1220,48 @@ public sealed class ReminderNotificationService : IDisposable
     {
         return await LoadStringDictionaryAsync(ReminderStateKey);
     }
+
+    private async Task<Dictionary<string, ReminderDeliveryAttempt>> LoadDeliveryAttemptsAsync()
+    {
+        var json = await _repository.LoadSettingValueAsync(ReminderAttemptsKey);
+        if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(json)
+                ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            // A corrupt delivery ledger must fail closed. Treating it as empty could resend
+            // a notification whose previous external delivery result is unknown.
+            throw new InvalidDataException("通知送達台帳を読み取れないため、自動通知を保留しました。", exception);
+        }
+    }
+
+    private Task SaveDeliveryAttemptsAsync(Dictionary<string, ReminderDeliveryAttempt> attempts) =>
+        _repository.SaveSettingValueAsync(ReminderAttemptsKey,
+            attempts.Count == 0 ? null : JsonSerializer.Serialize(attempts));
+
+    private static ReminderDeliveryAttempt CreateDeliveryAttempt(
+        CalendarEvent sourceEvent,
+        ReminderNotification notification,
+        DateTimeOffset now) => new(
+            notification.OccurrenceKey,
+            notification.EventId,
+            sourceEvent.IsGeneratedOccurrence ? sourceEvent.RecurringParentId ?? sourceEvent.Id : sourceEvent.Id,
+            sourceEvent.UpdatedAt.UtcTicks,
+            notification.Title,
+            notification.DateDisplayText,
+            notification.RemindAt,
+            notification.EventStart,
+            notification.OccurrenceStart,
+            sourceEvent.ReminderMinutesBeforeStart,
+            notification.CalendarId,
+            notification.IsTodoLike,
+            ReminderDeliveryAttemptState.InFlight,
+            1,
+            now,
+            null);
 
     private async Task SaveFiredStateAsync(Dictionary<string, string> fired)
     {

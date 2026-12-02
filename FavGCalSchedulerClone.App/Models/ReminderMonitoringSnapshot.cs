@@ -1,5 +1,7 @@
 namespace FavGCalSchedulerClone.App.Models;
 
+using FavGCalSchedulerClone.Core.Services;
+
 public sealed record ReminderMonitoringSnapshot(
     bool IsRunning,
     DateTimeOffset? StartedAt,
@@ -19,6 +21,7 @@ public sealed record ReminderMonitoringSnapshot(
     IReadOnlyList<ReminderCandidateDiagnostic> Candidates)
 {
     public IReadOnlyList<ReminderCandidateDiagnostic> Candidates { get; init; } = Candidates ?? [];
+    public IReadOnlyList<ReminderDeliveryAttempt> PendingDeliveryAttempts { get; init; } = [];
 
     public static ReminderMonitoringSnapshot Stopped { get; } = new(
         false, null, null, null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, []);

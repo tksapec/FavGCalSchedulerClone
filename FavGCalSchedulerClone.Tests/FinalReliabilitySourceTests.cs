@@ -75,11 +75,14 @@ public sealed class FinalReliabilitySourceTests
         var service = await ReadAppFileAsync("Services", "ReminderNotificationService.cs");
         var app = await ReadAppFileAsync("App.xaml.cs");
 
-        Assert.Contains("_reminderService.Stop();", mainWindow, StringComparison.Ordinal);
-        Assert.Contains("_reminderService.Dispose();", mainWindow, StringComparison.Ordinal);
+        Assert.DoesNotContain("_reminderService.Stop();", mainWindow, StringComparison.Ordinal);
+        Assert.DoesNotContain("_reminderService.Dispose();", mainWindow, StringComparison.Ordinal);
         Assert.Contains("if (_disposed)", service, StringComparison.Ordinal);
         Assert.Contains("_disposed = true;", service, StringComparison.Ordinal);
         Assert.Contains("_serviceProvider?.Dispose();", app, StringComparison.Ordinal);
+        Assert.Contains("public async Task StopAsync", service, StringComparison.Ordinal);
+        Assert.Contains("public async ValueTask DisposeAsync", service, StringComparison.Ordinal);
+        Assert.Contains("await provider.DisposeAsync()", app, StringComparison.Ordinal);
     }
 
     private static Task<string> ReadAppFileAsync(params string[] relativePath)
