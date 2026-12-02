@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.Core.Services;
@@ -35,6 +36,18 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
         var optimizedAllocations = new List<long>();
         var databasePageTimes = new List<double>();
         var databasePageAllocations = new List<long>();
+        var oldPageTimes = new List<double>();
+        var oldPageAllocations = new List<long>();
+        var newPageTimes = new List<double>();
+        var newPageAllocations = new List<long>();
+        var oldNextPageTimes = new List<double>();
+        var oldNextPageAllocations = new List<long>();
+        var newNextPageTimes = new List<double>();
+        var newNextPageAllocations = new List<long>();
+        var oldAllPageTimes = new List<double>();
+        var oldAllPageAllocations = new List<long>();
+        var newAllPageTimes = new List<double>();
+        var newAllPageAllocations = new List<long>();
         string[]? expectedIds = null;
 
         foreach (var (service, times, allocations) in new[]
@@ -85,6 +98,80 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
             }
         }
 
+        var nextExpectedIds = pageExpectedIds.Skip(200).Take(200).ToArray();
+        foreach (var run in Enumerable.Range(-1, 5))
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var timer = Stopwatch.StartNew();
+            var oldFirst = await LegacySearchPageAsync(path, "work", 0, 200);
+            timer.Stop();
+            var oldFirstAllocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+            if (oldFirst.TotalCount != pageExpectedIds.Length
+                || !pageExpectedIds.Take(200).SequenceEqual(oldFirst.EventIds, StringComparer.Ordinal))
+                throw new InvalidOperationException($"Legacy first-page results differ at {eventCount} events.");
+
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var newFirstAllocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var newFirstTimer = Stopwatch.StartNew();
+            var newFirst = await optimized.SearchPageAsync(pageFilter, visibleCalendars, _ => false, pageIndex: 0);
+            newFirstTimer.Stop();
+            var newFirstAllocated = GC.GetTotalAllocatedBytes(precise: true) - newFirstAllocatedBefore;
+            if (newFirst.TotalCount != pageExpectedIds.Length
+                || !pageExpectedIds.Take(200).SequenceEqual(newFirst.Events.Select(item => item.Id), StringComparer.Ordinal))
+                throw new InvalidOperationException($"New first-page results differ at {eventCount} events.");
+
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var nextAllocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var nextTimer = Stopwatch.StartNew();
+            var oldNext = await LegacySearchPageAsync(path, "work", 1, 200);
+            nextTimer.Stop();
+            var oldNextAllocated = GC.GetTotalAllocatedBytes(precise: true) - nextAllocatedBefore;
+            if (!nextExpectedIds.SequenceEqual(oldNext.EventIds, StringComparer.Ordinal))
+                throw new InvalidOperationException($"Legacy next-page results differ at {eventCount} events.");
+
+            var newNextAllocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var newNextTimer = Stopwatch.StartNew();
+            var newNext = await optimized.SearchPageAsync(pageFilter, visibleCalendars, _ => false, pageIndex: 1,
+                expectedSnapshot: newFirst.SnapshotToken);
+            newNextTimer.Stop();
+            var newNextAllocated = GC.GetTotalAllocatedBytes(precise: true) - newNextAllocatedBefore;
+            if (!nextExpectedIds.SequenceEqual(newNext.Events.Select(item => item.Id), StringComparer.Ordinal))
+                throw new InvalidOperationException($"New next-page results differ at {eventCount} events.");
+
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var oldAllAllocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var oldAllTimer = Stopwatch.StartNew();
+            var oldAll = await LegacySearchPageAsync(path, "work", 0, Math.Max(1, pageExpectedIds.Length));
+            oldAllTimer.Stop();
+            var oldAllAllocated = GC.GetTotalAllocatedBytes(precise: true) - oldAllAllocatedBefore;
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var newAllAllocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var newAllTimer = Stopwatch.StartNew();
+            var newAll = await optimized.SearchAsync(pageFilter, visibleCalendars, _ => false);
+            newAllTimer.Stop();
+            var newAllAllocated = GC.GetTotalAllocatedBytes(precise: true) - newAllAllocatedBefore;
+            if (!pageExpectedIds.SequenceEqual(oldAll.EventIds, StringComparer.Ordinal)
+                || !pageExpectedIds.SequenceEqual(newAll.Events.Select(item => item.Id), StringComparer.Ordinal))
+                throw new InvalidOperationException($"All-results search changed ordering/results at {eventCount} events.");
+
+            if (run >= 0)
+            {
+                oldPageTimes.Add(timer.Elapsed.TotalMilliseconds);
+                oldPageAllocations.Add(oldFirstAllocated);
+                newPageTimes.Add(newFirstTimer.Elapsed.TotalMilliseconds);
+                newPageAllocations.Add(newFirstAllocated);
+                oldNextPageTimes.Add(nextTimer.Elapsed.TotalMilliseconds);
+                oldNextPageAllocations.Add(oldNextAllocated);
+                newNextPageTimes.Add(newNextTimer.Elapsed.TotalMilliseconds);
+                newNextPageAllocations.Add(newNextAllocated);
+                oldAllPageTimes.Add(oldAllTimer.Elapsed.TotalMilliseconds);
+                oldAllPageAllocations.Add(oldAllAllocated);
+                newAllPageTimes.Add(newAllTimer.Elapsed.TotalMilliseconds);
+                newAllPageAllocations.Add(newAllAllocated);
+            }
+        }
+
         SqliteConnection.ClearAllPools();
         var candidateQueryPlan = await GetCandidateQueryPlanAsync(path);
         report.Add(new
@@ -97,7 +184,11 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
             candidateQueryPlan,
             reference = new { medianMs = Median(referenceTimes), p95Ms = Percentile95(referenceTimes), medianAllocatedBytes = MedianLong(referenceAllocations) },
             calendarPrefilter = new { medianMs = Median(optimizedTimes), p95Ms = Percentile95(optimizedTimes), medianAllocatedBytes = MedianLong(optimizedAllocations) },
-            streamedFirstPage = new { medianMs = Median(databasePageTimes), p95Ms = Percentile95(databasePageTimes), medianAllocatedBytes = MedianLong(databasePageAllocations), pageSize = 200 }
+            streamedFirstPage = new { medianMs = Median(databasePageTimes), p95Ms = Percentile95(databasePageTimes), medianAllocatedBytes = MedianLong(databasePageAllocations), pageSize = 200 },
+            oldCountAndFingerprintPage = new { medianMs = Median(oldPageTimes), medianAllocatedBytes = MedianLong(oldPageAllocations) },
+            onePassFingerprintPage = new { medianMs = Median(newPageTimes), medianAllocatedBytes = MedianLong(newPageAllocations) },
+            firstNextPage = new { oldMedianMs = Median(oldNextPageTimes), oldMedianAllocatedBytes = MedianLong(oldNextPageAllocations), onePassMedianMs = Median(newNextPageTimes), onePassMedianAllocatedBytes = MedianLong(newNextPageAllocations) },
+            allResults = new { oldSqlPageMedianMs = Median(oldAllPageTimes), oldSqlMedianAllocatedBytes = MedianLong(oldAllPageAllocations), fullSearchMedianMs = Median(newAllPageTimes), fullSearchMedianAllocatedBytes = MedianLong(newAllPageAllocations), matches = pageExpectedIds.Length }
         });
     }
     finally
@@ -169,6 +260,62 @@ static async Task SeedAsync(string path, int eventCount)
         await command.ExecuteNonQueryAsync();
     }
     await transaction.CommitAsync();
+}
+
+static async Task<(int TotalCount, string[] EventIds)> LegacySearchPageAsync(
+    string path,
+    string calendarId,
+    int pageIndex,
+    int pageSize)
+{
+    var culture = System.Globalization.CultureInfo.CurrentCulture;
+    await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+    await connection.OpenAsync();
+    connection.CreateCollation("CURRENT_CULTURE_IGNORE_CASE", (left, right) =>
+        culture.CompareInfo.Compare(left, right, System.Globalization.CompareOptions.IgnoreCase));
+    connection.CreateCollation("ORDINAL", (left, right) => string.Compare(left, right, StringComparison.Ordinal));
+    connection.CreateFunction<string?, int>("is_day_cell_directive", _ => 0);
+    await using var transaction = connection.BeginTransaction(deferred: true);
+    const string candidate = "SELECT id FROM events WHERE calendar_id = $calendar";
+    const string predicate = "events.is_deleted = 0 AND is_day_cell_directive(events.description) = 0";
+
+    int count;
+    await using (var command = connection.CreateCommand())
+    {
+        command.Transaction = transaction;
+        command.CommandText = $"WITH candidate_ids(id) AS ({candidate}) SELECT COUNT(*) FROM events JOIN candidate_ids ON candidate_ids.id=events.id WHERE {predicate}";
+        command.Parameters.AddWithValue("$calendar", calendarId);
+        count = checked(Convert.ToInt32(await command.ExecuteScalarAsync()));
+    }
+
+    using var fingerprint = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+    await using (var command = connection.CreateCommand())
+    {
+        command.Transaction = transaction;
+        command.CommandText = $"WITH candidate_ids(id) AS ({candidate}) SELECT events.id, events.updated_at_utc_ticks, events.start_utc_ticks, events.title FROM events JOIN candidate_ids ON candidate_ids.id=events.id WHERE {predicate} ORDER BY events.start_utc_ticks, events.title COLLATE CURRENT_CULTURE_IGNORE_CASE, events.id COLLATE ORDINAL";
+        command.Parameters.AddWithValue("$calendar", calendarId);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var row = $"{reader.GetString(0)}\0{reader.GetInt64(1)}\0{reader.GetInt64(2)}\0{reader.GetString(3)}\n";
+            fingerprint.AppendData(Encoding.UTF8.GetBytes(row));
+        }
+    }
+    _ = fingerprint.GetHashAndReset();
+
+    var ids = new List<string>();
+    await using (var command = connection.CreateCommand())
+    {
+        command.Transaction = transaction;
+        command.CommandText = $"WITH candidate_ids(id) AS ({candidate}) SELECT events.id FROM events JOIN candidate_ids ON candidate_ids.id=events.id WHERE {predicate} ORDER BY events.start_utc_ticks, events.title COLLATE CURRENT_CULTURE_IGNORE_CASE, events.id COLLATE ORDINAL LIMIT $size OFFSET $offset";
+        command.Parameters.AddWithValue("$calendar", calendarId);
+        command.Parameters.AddWithValue("$size", pageSize);
+        command.Parameters.AddWithValue("$offset", checked(pageIndex * pageSize));
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync()) ids.Add(reader.GetString(0));
+    }
+    await transaction.CommitAsync();
+    return (count, ids.ToArray());
 }
 
 static async Task<string> GetSqliteVersionAsync(string path)

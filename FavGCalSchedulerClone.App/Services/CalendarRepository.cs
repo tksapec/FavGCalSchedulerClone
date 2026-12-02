@@ -1,4 +1,5 @@
 using System.Data;
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -471,21 +472,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             }
         }
 
-        int totalCount;
-        await using (var countCommand = connection.CreateCommand())
-        {
-            countCommand.Transaction = transaction;
-            countCommand.CommandText = $"""
-                WITH candidate_ids(id) AS ({candidateCte})
-                SELECT COUNT(*)
-                FROM events JOIN candidate_ids ON candidate_ids.id = events.id
-                WHERE {filterSql}
-                """;
-            AddSearchRangeAndCalendarParameters(countCommand, start, end, calendarIds);
-            AddSearchFilterParameters(countCommand, query, explicitCalendarId);
-            totalCount = checked(Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken)));
-        }
-
+        var totalCount = 0;
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         await using (var fingerprintCommand = connection.CreateCommand())
         {
@@ -503,11 +490,15 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             while (await reader.ReadAsync(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var row = $"{reader.GetString(0)}\0{reader.GetInt64(1)}\0{reader.GetInt64(2)}\0{reader.GetString(3)}\n";
-                fingerprint.AppendData(Encoding.UTF8.GetBytes(row));
+                totalCount = checked(totalCount + 1);
+                AppendFingerprintString(fingerprint, reader.GetString(0));
+                AppendFingerprintInt64(fingerprint, reader.GetInt64(1));
+                AppendFingerprintInt64(fingerprint, reader.GetInt64(2));
+                AppendFingerprintString(fingerprint, reader.GetString(3));
             }
         }
 
+        AppendFingerprintInt64(fingerprint, totalCount);
         var snapshot = Convert.ToHexString(fingerprint.GetHashAndReset());
         var invalidated = expectedSnapshot is not null && !string.Equals(expectedSnapshot, snapshot, StringComparison.Ordinal);
         var pageCount = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
@@ -584,6 +575,22 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             if (!string.IsNullOrWhiteSpace(searchText)) command.Parameters.AddWithValue("$search_query", searchText);
             if (selectedCalendar is not null) command.Parameters.AddWithValue("$explicit_calendar_id", selectedCalendar);
         }
+    }
+
+    private static void AppendFingerprintString(IncrementalHash hash, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        Span<byte> length = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(length, bytes.Length);
+        hash.AppendData(length);
+        hash.AppendData(bytes);
+    }
+
+    private static void AppendFingerprintInt64(IncrementalHash hash, long value)
+    {
+        Span<byte> bytes = stackalloc byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64LittleEndian(bytes, value);
+        hash.AppendData(bytes);
     }
 
     private static string AddSearchCandidateParameters(
