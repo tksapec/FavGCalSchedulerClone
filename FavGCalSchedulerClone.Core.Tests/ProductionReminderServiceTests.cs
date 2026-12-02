@@ -72,6 +72,81 @@ public sealed class ProductionReminderServiceTests
         finally { await DisposeRepositoryAsync(directory); }
     }
 
+    [Fact]
+    public async Task ProductionService_DeliveredLedgerWriteFailureRecoversAsUnknownWithoutAutomaticResend()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            var firstNotifier = new RecordingNotifier();
+            var failingRepository = new FailDeliveredAttemptWrite(repository);
+            string? firstServiceError;
+            await using (var firstService = new ReminderNotificationService(
+                failingRepository, firstNotifier))
+            {
+                await firstService.CheckDueRemindersAsync(now);
+                firstServiceError = firstService.CurrentDiagnostics.LastError;
+            }
+
+            Assert.True(failingRepository.FailureTriggered);
+            Assert.Contains("synthetic Delivered ledger commit failure", firstServiceError);
+            Assert.Equal(1, firstNotifier.Count);
+            var attemptAfterFailedCommit = await LoadSingleAttemptAsync(repository);
+            Assert.Equal(ReminderDeliveryAttemptState.InFlight, attemptAfterFailedCommit.State);
+
+            var restartedNotifier = new RecordingNotifier();
+            await using (var restartedService = new ReminderNotificationService(repository, restartedNotifier))
+            {
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(1));
+            }
+
+            Assert.Equal(0, restartedNotifier.Count);
+            var recoveredAttempt = await LoadSingleAttemptAsync(repository);
+            Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, recoveredAttempt.State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Theory]
+    [InlineData("reminder:fired")]
+    [InlineData("reminder:snoozed")]
+    [InlineData("reminder:history")]
+    public async Task ProductionService_PostDeliveryStateWriteFailureDoesNotRedeliver(string settingKey)
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            var firstNotifier = new RecordingNotifier();
+            var failingRepository = new FailFirstSettingWrite(repository, settingKey);
+            string? firstServiceError;
+            await using (var firstService = new ReminderNotificationService(
+                failingRepository, firstNotifier))
+            {
+                await firstService.CheckDueRemindersAsync(now);
+                firstServiceError = firstService.CurrentDiagnostics.LastError;
+            }
+
+            Assert.True(failingRepository.FailureTriggered);
+            Assert.Contains($"synthetic {settingKey} write failure", firstServiceError);
+            Assert.Equal(1, firstNotifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+
+            var restartedNotifier = new RecordingNotifier();
+            await using (var restartedService = new ReminderNotificationService(repository, restartedNotifier))
+            {
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(1));
+            }
+
+            Assert.Equal(0, restartedNotifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
     private static async Task<(string Directory, CalendarRepository Repository)> CreateRepositoryAsync()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"production-reminder-{Guid.NewGuid():N}");
@@ -87,6 +162,13 @@ public sealed class ProductionReminderServiceTests
         Start = now, End = now.AddHours(1), ReminderMinutesBeforeStart = 0,
         AppReminderMinutesBeforeStart = [0], IsAppReminderEnabled = true
     });
+
+    private static async Task<ReminderDeliveryAttempt> LoadSingleAttemptAsync(CalendarRepository repository)
+    {
+        var attempts = JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(
+            (await repository.LoadSettingValueAsync("reminder:attempts"))!);
+        return Assert.Single(attempts!).Value;
+    }
 
     private static Task DisposeRepositoryAsync(string directory)
     {
@@ -116,5 +198,50 @@ public sealed class ProductionReminderServiceTests
         public Task SaveSettingValueAsync(string key, string? value) => key == "reminder:attempts"
             ? Task.FromException(new IOException("synthetic ledger write failure"))
             : inner.SaveSettingValueAsync(key, value);
+    }
+
+    private sealed class FailDeliveredAttemptWrite(IReminderRepository inner) : IReminderRepository
+    {
+        private int _failed;
+        public bool FailureTriggered => Volatile.Read(ref _failed) == 1;
+        public Task<IReadOnlyList<CalendarEvent>> LoadEventsAsync(DateTimeOffset start, DateTimeOffset end,
+            bool includeDeleted = false, CancellationToken cancellationToken = default,
+            IReadOnlyCollection<string>? calendarIds = null) =>
+            inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
+        public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
+        public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValueAsync(string key, string? value)
+        {
+            if (key == "reminder:attempts" && value is not null
+                && Interlocked.CompareExchange(ref _failed, 1, 0) == 0)
+            {
+                var attempts = JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(value);
+                if (attempts?.Values.Any(attempt => attempt.State == ReminderDeliveryAttemptState.Delivered) == true)
+                {
+                    Volatile.Write(ref _failed, 1);
+                    return Task.FromException(new IOException("synthetic Delivered ledger commit failure"));
+                }
+                Volatile.Write(ref _failed, 0);
+            }
+            return inner.SaveSettingValueAsync(key, value);
+        }
+    }
+
+    private sealed class FailFirstSettingWrite(IReminderRepository inner, string failedKey) : IReminderRepository
+    {
+        private int _failed;
+        public bool FailureTriggered => Volatile.Read(ref _failed) == 1;
+        public Task<IReadOnlyList<CalendarEvent>> LoadEventsAsync(DateTimeOffset start, DateTimeOffset end,
+            bool includeDeleted = false, CancellationToken cancellationToken = default,
+            IReadOnlyCollection<string>? calendarIds = null) =>
+            inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
+        public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
+        public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValueAsync(string key, string? value)
+        {
+            if (key == failedKey && Interlocked.CompareExchange(ref _failed, 1, 0) == 0)
+                return Task.FromException(new IOException($"synthetic {failedKey} write failure"));
+            return inner.SaveSettingValueAsync(key, value);
+        }
     }
 }
