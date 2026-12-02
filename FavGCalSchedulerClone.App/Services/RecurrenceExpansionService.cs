@@ -47,15 +47,23 @@ public static class RecurrenceExpansionService
                 .ToArray();
             var exceptionsByOriginalStart = IndexExceptionsByOriginalStart(seriesExceptions, master.IsAllDay);
             IReadOnlyList<DateTimeOffset>? occurrenceStarts;
+            if (remainingBudget <= 0)
+            {
+                wasTruncated = true;
+                occurrenceStarts = null;
+            }
+            else
             try
             {
                 occurrenceStarts = RecurrenceSetExpander.ExpandOccurrences(
-                    master, rangeStart, rangeEnd, cancellationToken, remainingBudget);
+                    master, rangeStart, rangeEnd, out var masterWorkCount, cancellationToken, remainingBudget);
+                remainingBudget = Math.Max(0, remainingBudget - masterWorkCount);
             }
             catch (RecurrenceExpansionLimitException)
             {
                 occurrenceStarts = null;
                 wasTruncated = true;
+                remainingBudget = 0;
             }
             catch (OperationCanceledException)
             {
@@ -81,8 +89,6 @@ public static class RecurrenceExpansionService
 
                 continue;
             }
-            remainingBudget = Math.Max(0, remainingBudget - occurrenceStarts.Count);
-
             var matchedExceptionIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var occurrenceStart in occurrenceStarts)
             {

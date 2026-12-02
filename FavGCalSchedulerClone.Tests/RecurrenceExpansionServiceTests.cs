@@ -6,6 +6,35 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class RecurrenceExpansionServiceTests
 {
     [Fact]
+    public void ExpandForRangeDetailed_SharesWorkBudgetAcrossMastersAndCountsDuplicateRuleWork()
+    {
+        var start = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var first = new CalendarEvent
+        {
+            Id = "first-series",
+            Title = "First",
+            Start = start,
+            End = start.AddMinutes(30),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\",\"RRULE:FREQ=DAILY;COUNT=2\"]"
+        };
+        var second = new CalendarEvent
+        {
+            Id = "second-series",
+            Title = "Second",
+            Start = start,
+            End = start.AddMinutes(30),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\"]"
+        };
+
+        var result = RecurrenceExpansionService.ExpandForRangeDetailed(
+            [first, second], start.Date, start.Date.AddDays(3), occurrenceBudget: 5);
+
+        Assert.True(result.WasTruncated);
+        Assert.Equal(2, result.Events.Count(item => item.Id.StartsWith("first-series@", StringComparison.Ordinal)));
+        Assert.Contains(result.Events, item => item.Id == "second-series" && !item.IsGeneratedOccurrence);
+    }
+
+    [Fact]
     public void ExpandForRange_ExpandsRecurringMasterIntoVisibleOccurrences()
     {
         var master = new CalendarEvent

@@ -60,6 +60,20 @@ public sealed class CalendarEventSearchServiceTests
     }
 
     [Fact]
+    public async Task Search_UsesStableIdTieBreakForEqualStartAndTitle()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 4, 2, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("z-event", start, "Same title");
+        await fixture.SaveAsync("a-event", start, "Same title");
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "", EventKindFilter.All, EventSearchRange.Day, start.DateTime));
+
+        Assert.Equal(["a-event", "z-event"], result.Events.Select(item => item.Id));
+    }
+
+    [Fact]
     public async Task Search_PropagatesCancellationBeforeRepositoryRead()
     {
         await using var fixture = await SearchFixture.CreateAsync();

@@ -11,15 +11,16 @@ internal static class RecurrenceSetExpander
         CalendarEvent masterEvent,
         DateTimeOffset rangeStart,
         DateTimeOffset rangeEnd,
+        out int workCount,
         CancellationToken cancellationToken = default,
         int maxOccurrenceCount = int.MaxValue)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxOccurrenceCount);
         cancellationToken.ThrowIfCancellationRequested();
+        workCount = 0;
         var lines = RecurrenceRuleHelper.ParseLines(masterEvent.RecurrenceJson);
         var inclusionRules = lines.Where(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)).ToArray();
         var exclusionRules = lines.Where(line => line.StartsWith("EXRULE:", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var workCount = 0;
         var rDates = ParseDateLines(lines, "RDATE", masterEvent, cancellationToken, maxOccurrenceCount, ref workCount);
         var exDates = ParseDateLines(lines, "EXDATE", masterEvent, cancellationToken, maxOccurrenceCount, ref workCount);
         var duration = masterEvent.End - masterEvent.Start;
@@ -47,7 +48,7 @@ internal static class RecurrenceSetExpander
             included.Add(masterEvent.Start);
         }
 
-        foreach (var rDate in rDates.Where(value => value < rangeEnd && value + duration > rangeStart))
+        foreach (var rDate in rDates.Where(value => value < rangeEnd && AddDurationSafely(value, duration) > rangeStart))
         {
             cancellationToken.ThrowIfCancellationRequested();
             ConsumeWork(ref workCount, maxOccurrenceCount);
@@ -67,7 +68,7 @@ internal static class RecurrenceSetExpander
         }
 
         return included
-            .Where(value => !excluded.Contains(value) && value < rangeEnd && value + duration > rangeStart)
+            .Where(value => !excluded.Contains(value) && value < rangeEnd && AddDurationSafely(value, duration) > rangeStart)
             .OrderBy(value => value)
             .ToArray();
     }
@@ -91,7 +92,16 @@ internal static class RecurrenceSetExpander
     private static DateTimeOffset SubtractDurationSafely(DateTimeOffset value, TimeSpan duration)
     {
         try { return value - duration; }
-        catch (ArgumentOutOfRangeException) { return DateTimeOffset.MinValue; }
+        catch (ArgumentOutOfRangeException)
+        {
+            return duration >= TimeSpan.Zero ? DateTimeOffset.MinValue : DateTimeOffset.MaxValue;
+        }
+    }
+
+    private static DateTimeOffset AddDurationSafely(DateTimeOffset value, TimeSpan duration)
+    {
+        try { return value + duration; }
+        catch (ArgumentOutOfRangeException) { return duration >= TimeSpan.Zero ? DateTimeOffset.MaxValue : DateTimeOffset.MinValue; }
     }
 
     private static IEnumerable<DateTimeOffset> ExpandRule(
@@ -125,7 +135,7 @@ internal static class RecurrenceSetExpander
         {
             cancellationToken.ThrowIfCancellationRequested();
             var candidate = FromCalDateTime(occurrence.Period.StartTime, masterEvent.Start.Offset);
-            if (candidate < rangeEnd && candidate + (masterEvent.End - masterEvent.Start) > rangeStart)
+            if (candidate < rangeEnd && AddDurationSafely(candidate, masterEvent.End - masterEvent.Start) > rangeStart)
             {
                 yield return candidate;
             }

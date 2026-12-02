@@ -27,7 +27,9 @@ internal static class EventListDialog
     public static void Show(DialogUiFactory ui, EventListDialogRequest request)
     {
         var currentFilter = request.Filter;
-        var eventItems = new ObservableCollection<CalendarEvent>(request.Events);
+        var paging = new EventSearchPaging<CalendarEvent>(200);
+        paging.Reset(request.Events);
+        var eventItems = new ObservableCollection<CalendarEvent>(paging.CurrentItems);
         var operationGate = new AsyncOperationGate();
         var window = ui.CreateOwnedDialog(request.Title, 1180, 680);
         window.MinWidth = 900;
@@ -69,12 +71,64 @@ internal static class EventListDialog
             FontSize = 12,
             GridLinesVisibility = DataGridGridLinesVisibility.All
         };
-        var searchToolbarState = CreateToolbar(request, eventItems, grid, status, currentFilter, filter => currentFilter = filter, window);
+        var pageStatus = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
+        var previousPage = new Button { Content = "前へ", MinWidth = 72, Height = 28 };
+        var nextPage = new Button { Content = "次へ", MinWidth = 72, Height = 28 };
+        void ShowPage()
+        {
+            grid.UnselectAll();
+            eventItems.Clear();
+            foreach (var item in paging.CurrentItems) eventItems.Add(item);
+            pageStatus.Text = $"{paging.FirstItemNumber}–{paging.LastItemNumber} / {paging.TotalCount}件 · {paging.PageIndex + 1}/{paging.PageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · UIページング";
+            previousPage.IsEnabled = paging.CanMovePrevious;
+            nextPage.IsEnabled = paging.CanMoveNext;
+        }
+        void PublishResults(IReadOnlyList<CalendarEvent> results, EventListFilter filter, bool truncated)
+        {
+            paging.Reset(results);
+            ShowPage();
+            currentFilter = filter;
+            UpdateStatus(status, results.Count, filter, truncated);
+        }
+        previousPage.Click += (_, _) => { if (paging.MovePrevious()) ShowPage(); };
+        nextPage.Click += (_, _) => { if (paging.MoveNext()) ShowPage(); };
+        grid.SelectionChanged += (_, _) =>
+        {
+            pageStatus.Text = $"{paging.FirstItemNumber}–{paging.LastItemNumber} / {paging.TotalCount}件 · {paging.PageIndex + 1}/{paging.PageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · UIページング";
+        };
+        var pageToolbar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 4) };
+        pageToolbar.Children.Add(previousPage);
+        pageToolbar.Children.Add(pageStatus);
+        pageToolbar.Children.Add(nextPage);
+        DockPanel.SetDock(pageToolbar, Dock.Top);
+        panel.Children.Add(pageToolbar);
+        var searchToolbarState = CreateToolbar(request, eventItems, grid, status, currentFilter, filter => currentFilter = filter, PublishResults, window);
         var searchToolbar = searchToolbarState.Element;
         var invalidatePendingSearch = searchToolbarState.InvalidatePendingSearch;
         window.Closing += (_, _) => invalidatePendingSearch();
         DockPanel.SetDock(searchToolbar, Dock.Top);
         panel.Children.Add(searchToolbar);
+
+        async Task EditAndReloadAsync(CalendarEvent calendarEvent)
+        {
+            var accepted = await operationGate.TryRunAsync(async () =>
+            {
+                invalidatePendingSearch();
+                searchToolbar.IsEnabled = false;
+                grid.IsEnabled = false;
+                try
+                {
+                    await request.EditEventAsync(calendarEvent);
+                    await ReloadAsync(request, status, PublishResults, currentFilter);
+                }
+                finally
+                {
+                    searchToolbar.IsEnabled = true;
+                    grid.IsEnabled = true;
+                }
+            });
+            if (!accepted) status.Text = "別の一覧操作を実行中です。完了後にもう一度実行してください。";
+        }
 
         var close = new Button { Content = "閉じる", MinWidth = 96, Height = 28 };
         close.Click += (_, _) => window.Close();
@@ -95,9 +149,7 @@ internal static class EventListDialog
                 return;
             }
 
-            invalidatePendingSearch();
-            await request.EditEventAsync(calendarEvent);
-            await ReloadAsync(request, eventItems, grid, status, currentFilter);
+            await EditAndReloadAsync(calendarEvent);
         }, "予定編集");
         grid.KeyDown += (_, e) =>
         {
@@ -109,18 +161,17 @@ internal static class EventListDialog
             e.Handled = true;
             DialogAsyncGuard.Run(window, async () =>
             {
-                invalidatePendingSearch();
-                await request.EditEventAsync(calendarEvent);
-                await ReloadAsync(request, eventItems, grid, status, currentFilter);
+                await EditAndReloadAsync(calendarEvent);
             }, "予定編集");
         };
 
         AddColumns(grid);
-        var bulkToolbar = CreateBulkToolbar(ui, request, grid, searchToolbar, eventItems, status, () => currentFilter, invalidatePendingSearch, operationGate, window);
+        var bulkToolbar = CreateBulkToolbar(ui, request, grid, searchToolbar, eventItems, status, () => currentFilter, PublishResults, invalidatePendingSearch, operationGate, window);
         DockPanel.SetDock(bulkToolbar, Dock.Top);
         panel.Children.Add(bulkToolbar);
         panel.Children.Add(grid);
-        UpdateStatus(status, eventItems, currentFilter, request.InitialRecurrenceExpansionWasTruncated);
+        ShowPage();
+        UpdateStatus(status, paging.TotalCount, currentFilter, request.InitialRecurrenceExpansionWasTruncated);
 
         window.ShowDialog();
     }
@@ -132,6 +183,7 @@ internal static class EventListDialog
         TextBlock status,
         EventListFilter initialFilter,
         Action<EventListFilter> updateCurrentFilter,
+        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
         Window window)
     {
         var root = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 6) };
@@ -171,6 +223,7 @@ internal static class EventListDialog
 
         range.SelectionChanged += (_, _) =>
         {
+            InvalidatePendingSearch();
             if (range.SelectedValue is not EventSearchRange selectedRange || selectedRange == EventSearchRange.Custom)
             {
                 return;
@@ -181,6 +234,10 @@ internal static class EventListDialog
             startDate.SelectedDate = start;
             endDate.SelectedDate = end;
         };
+        calendar.SelectionChanged += (_, _) => InvalidatePendingSearch();
+        kind.SelectionChanged += (_, _) => InvalidatePendingSearch();
+        startDate.SelectedDateChanged += (_, _) => InvalidatePendingSearch();
+        endDate.SelectedDateChanged += (_, _) => InvalidatePendingSearch();
 
         void SearchClick(object? sender, RoutedEventArgs e)
         {
@@ -200,10 +257,8 @@ internal static class EventListDialog
                         return;
                     }
 
-                    ReplaceEventItems(eventItems, refreshed.Events, grid);
-
+                    publishResults(refreshed.Events, nextFilter, refreshed.WasRecurrenceExpansionTruncated);
                     updateCurrentFilter(nextFilter);
-                    UpdateStatus(status, eventItems, nextFilter, refreshed.WasRecurrenceExpansionTruncated);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                 catch when (generation != Volatile.Read(ref searchGeneration))
@@ -313,6 +368,7 @@ internal static class EventListDialog
         ObservableCollection<CalendarEvent> eventItems,
         TextBlock status,
         Func<EventListFilter> getCurrentFilter,
+        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
         Action invalidatePendingSearch,
         AsyncOperationGate operationGate,
         Window window)
@@ -378,7 +434,7 @@ internal static class EventListDialog
             await RunBulkOperationAsync(async () =>
             {
                 var result = await request.BulkEditAsync(ids, update);
-                await ReloadAsync(request, eventItems, grid, status, getCurrentFilter());
+                await ReloadAsync(request, status, publishResults, getCurrentFilter());
                 status.Text = result.FormatStatus("一括編集", "変更");
             });
         }, "一括編集");
@@ -401,7 +457,7 @@ internal static class EventListDialog
             await RunBulkOperationAsync(async () =>
             {
                 var result = await request.BulkDeleteAsync(ids);
-                await ReloadAsync(request, eventItems, grid, status, getCurrentFilter());
+                await ReloadAsync(request, status, publishResults, getCurrentFilter());
                 status.Text = result.FormatStatus("一括削除", "削除");
             });
         }, "一括削除");
@@ -423,14 +479,14 @@ internal static class EventListDialog
 
     private static async Task ReloadAsync(
         EventListDialogRequest request,
-        ObservableCollection<CalendarEvent> eventItems,
-        DataGrid grid,
         TextBlock status,
+        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
         EventListFilter filter)
     {
-        var refreshed = await request.ReloadEventsAsync(filter, CancellationToken.None);
-        ReplaceEventItems(eventItems, refreshed.Events, grid);
-        UpdateStatus(status, eventItems, filter, refreshed.WasRecurrenceExpansionTruncated);
+        using var cancellation = new CancellationTokenSource();
+        status.Text = "編集後の結果を再読み込みしています...";
+        var refreshed = await request.ReloadEventsAsync(filter, cancellation.Token);
+        publishResults(refreshed.Events, filter, refreshed.WasRecurrenceExpansionTruncated);
     }
 
     private static void ReplaceEventItems(
@@ -453,7 +509,7 @@ internal static class EventListDialog
 
     private static void UpdateStatus(
         TextBlock status,
-        IReadOnlyCollection<CalendarEvent> eventItems,
+        int resultCount,
         EventListFilter filter,
         bool recurrenceExpansionWasTruncated = false)
     {
@@ -461,7 +517,7 @@ internal static class EventListDialog
             ? " 単発予定は全保存期間・繰り返しは1900〜2099年"
             : string.Empty;
         var truncation = recurrenceExpansionWasTruncated ? " 繰り返し展開上限に達したため一部結果を省略" : string.Empty;
-        status.Text = $"検索期間({FormatRange(filter)}) 結果[{eventItems.Count}件]{recurrenceScope}{truncation}";
+        status.Text = $"検索期間({FormatRange(filter)}) 総件数[{resultCount}件]（検索結果は全件をメモリ取得、UIページング）{recurrenceScope}{truncation}";
     }
 
     private static TextBlock Label(string text)

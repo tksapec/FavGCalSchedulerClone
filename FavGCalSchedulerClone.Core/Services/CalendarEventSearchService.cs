@@ -99,7 +99,10 @@ public sealed class CalendarEventSearchService
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var ordered = results.OrderBy(item => item.Start).ThenBy(item => item.Title).ToArray();
+        var ordered = results.OrderBy(item => item.Start)
+            .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.Id, StringComparer.Ordinal)
+            .ToArray();
         return new CalendarEventSearchResult(ordered, hasBoundedRecurrenceExpansion, wasRecurrenceExpansionTruncated);
     }
 
