@@ -5,6 +5,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
@@ -13,6 +14,26 @@ public sealed partial class MainViewModel
 {
     private readonly SemaphoreSlim _syncDataOperationGate = new(1, 1);
     private int _manualSyncFlowInProgress;
+    private int _shutdownRequested;
+
+    public async Task StopAndDrainForShutdownAsync(CancellationToken cancellationToken = default)
+    {
+        Interlocked.Exchange(ref _shutdownRequested, 1);
+        CancelPendingSearch();
+        await _quickSearchOperations.StopAsync(cancellationToken);
+        _quickSearchOperations.Dispose();
+
+        await _syncDataOperationGate.WaitAsync(cancellationToken);
+        try
+        {
+            await _settingsPersistenceGate.WaitAsync(cancellationToken);
+            _settingsPersistenceGate.Release();
+        }
+        finally
+        {
+            _syncDataOperationGate.Release();
+        }
+    }
 
     public Task<SyncPreview> CreateSyncPreviewAsync() =>
         RunExclusiveSyncDataOperationAsync(CreateSyncPreviewCoreAsync);
@@ -550,6 +571,11 @@ public sealed partial class MainViewModel
 
     private void EnsureSyncDataOperationAllowed()
     {
+        if (Volatile.Read(ref _shutdownRequested) != 0)
+        {
+            throw new OperationCanceledException("アプリケーション終了のため新しいデータ操作を停止しました。");
+        }
+
         if (Volatile.Read(ref _databaseMaintenanceInProgress) != 0)
         {
             throw new InvalidOperationException("データベースのリストア中は同期データ操作を開始できません。");

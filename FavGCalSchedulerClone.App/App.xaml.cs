@@ -22,6 +22,9 @@ public partial class App : System.Windows.Application
     private ServiceProvider? _serviceProvider;
     private CancellationTokenSource? _deactivationCancellation;
     private bool _startupInitializationCompleted;
+    private Task? _startupInitializationTask;
+    private bool _exitInProgress;
+    private bool _forceExitWithPendingOperations;
     private IApplicationInteractionGuard? _interactionGuard;
     private IAppLogger? _logger;
 
@@ -51,7 +54,7 @@ public partial class App : System.Windows.Application
         MainWindow = mainWindow;
         MainWindow.Show();
         Deactivated += App_Deactivated;
-        _ = CompleteStartupInitializationAsync(
+        _startupInitializationTask = CompleteStartupInitializationAsync(
             () => _serviceProvider.GetRequiredService<IApplicationStartupService>()
                 .InitializeAsync(mainWindow, mainWindow.CreateReminderNotifier),
             _logger);
@@ -62,20 +65,6 @@ public partial class App : System.Windows.Application
         _isExiting = true;
         _deactivationCancellation?.Cancel();
         _serviceProvider?.GetService<MainViewModel>()?.CancelPendingSearch();
-        if (_serviceProvider is not null && _startupInitializationCompleted)
-        {
-            try
-            {
-                Task.Run(() => _serviceProvider.GetRequiredService<MainViewModel>().FlushDisplayMonthPersistenceAsync())
-                    .GetAwaiter()
-                    .GetResult();
-            }
-            catch (Exception ex)
-            {
-                _serviceProvider.GetRequiredService<IAppLogger>().LogError(ex, "Failed to flush DisplayMonth on exit");
-            }
-        }
-
         _trayDateTimer?.Stop();
         if (_trayIcon is not null)
         {
@@ -84,7 +73,11 @@ public partial class App : System.Windows.Application
             _trayIcon.Dispose();
         }
 
-        _serviceProvider?.Dispose();
+        if (!_forceExitWithPendingOperations)
+        {
+            _serviceProvider?.Dispose();
+        }
+        _serviceProvider = null;
         if (_ownsInstanceMutex)
         {
             _instanceMutex?.ReleaseMutex();
@@ -132,7 +125,24 @@ public partial class App : System.Windows.Application
 
     private async Task CompleteStartupInitializationAsync(Func<Task> initialize, IAppLogger logger)
     {
-        _startupInitializationCompleted = await RunStartupInitializationAsync(initialize, logger);
+        while (!_isExiting)
+        {
+            _startupInitializationCompleted = await RunStartupInitializationAsync(initialize, logger);
+            if (_startupInitializationCompleted || _isExiting) return;
+
+            var retry = MessageBox.Show(
+                MainWindow,
+                "アプリの初期化に失敗しました。再試行しますか？\n「いいえ」を選ぶと安全な終了処理を行います。",
+                "初期化の再試行",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.Yes);
+            if (retry == MessageBoxResult.No)
+            {
+                ExitFromTray();
+                return;
+            }
+        }
     }
 
     private static ServiceProvider CreateServiceProvider()
@@ -220,9 +230,9 @@ public partial class App : System.Windows.Application
         window.Activate();
     }
 
-    private void ExitFromTray()
+    private async void ExitFromTray()
     {
-        if (_isExiting)
+        if (_isExiting || _exitInProgress)
         {
             return;
         }
@@ -237,13 +247,99 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        _exitInProgress = true;
         _isExiting = true;
-        if (MainWindow is MainWindow mainWindow)
+        try
         {
-            mainWindow.ExitFromTray();
-        }
+            if (MainWindow is MainWindow mainWindow)
+            {
+                mainWindow.IsEnabled = false;
+            }
 
-        Shutdown();
+            if (_serviceProvider is not null)
+            {
+                var startup = _serviceProvider.GetRequiredService<IApplicationStartupService>();
+                var viewModel = _serviceProvider.GetRequiredService<MainViewModel>();
+                using var shutdownTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                Task DrainAsync(CancellationToken token) => Task.WhenAll(
+                    viewModel.StopAndDrainForShutdownAsync(token),
+                    startup.StopAsync(token));
+                try
+                {
+                    await DrainAsync(shutdownTimeout.Token);
+                }
+                catch (OperationCanceledException) when (shutdownTimeout.IsCancellationRequested)
+                {
+                    _logger?.LogInfo("Application shutdown drain exceeded 15 seconds; awaiting an explicit user choice.");
+                    var forceExit = MessageBox.Show(
+                        "通知または同期処理がまだ完了していません。\n「はい」: 処理を中断して終了します（結果不明の同期は次回起動時に確認が必要です）。\n「いいえ」: 処理が終わるまで終了を待ちます。",
+                        "終了処理が継続中です",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (forceExit == MessageBoxResult.Yes)
+                    {
+                        _forceExitWithPendingOperations = true;
+                    }
+                    else
+                    {
+                        await DrainAsync(CancellationToken.None);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "A background operation failed while the application was draining for exit.");
+                }
+
+                if (!_forceExitWithPendingOperations && _startupInitializationTask is not null)
+                {
+                    await _startupInitializationTask;
+                }
+
+                if (!_forceExitWithPendingOperations && _startupInitializationCompleted)
+                {
+                    try
+                    {
+                        await viewModel.FlushDisplayMonthPersistenceAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogError(ex, "Failed to flush DisplayMonth before exit.");
+                    }
+                }
+
+                if (MainWindow is MainWindow window)
+                {
+                    window.ExitFromTray();
+                }
+
+                var provider = _serviceProvider;
+                _serviceProvider = null;
+                if (!_forceExitWithPendingOperations)
+                {
+                    try { await provider.DisposeAsync(); }
+                    catch (Exception ex) { _logger?.LogError(ex, "Service provider asynchronous disposal failed during exit."); }
+                }
+            }
+
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            try { _logger?.LogError(ex, "Application exit drain failed."); }
+            catch { }
+            MessageBox.Show(
+                $"終了処理を完了できませんでした。処理中のデータ保護のため、アプリは終了していません。\n{ex.Message}",
+                "終了処理",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            if (MainWindow is MainWindow mainWindow)
+            {
+                mainWindow.IsEnabled = true;
+            }
+            _isExiting = false;
+            _exitInProgress = false;
+        }
     }
 
     private void UpdateTrayDateIcon()

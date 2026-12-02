@@ -1,4 +1,5 @@
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
 
@@ -7,6 +8,7 @@ public sealed partial class MainViewModel
     private CalendarViewMode? _searchReturnViewMode;
     private int _searchGeneration;
     private CancellationTokenSource? _quickSearchCancellation;
+    private readonly AsyncOperationTracker _quickSearchOperations = new();
     private bool _isQuickSearchRunning;
 
     public bool IsQuickSearchRunning
@@ -15,14 +17,20 @@ public sealed partial class MainViewModel
         private set => SetProperty(ref _isQuickSearchRunning, value);
     }
 
-    public async Task RunCurrentYearSearchAsync()
+    public Task RunCurrentYearSearchAsync()
+    {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return Task.CompletedTask;
+        return _quickSearchOperations.TryStart(RunCurrentYearSearchCoreAsync) ?? Task.CompletedTask;
+    }
+
+    private async Task RunCurrentYearSearchCoreAsync(CancellationToken shutdownToken)
     {
         var searchWasVisible = IsSearchResultsVisible;
         var previousView = CurrentViewMode;
         var year = CurrentMonth.Year;
         var query = SearchQuery;
         var generation = Interlocked.Increment(ref _searchGeneration);
-        var cancellation = BeginQuickSearch();
+        var cancellation = BeginQuickSearch(shutdownToken);
 
         try
         {
@@ -93,7 +101,13 @@ public sealed partial class MainViewModel
         return true;
     }
 
-    public async Task RefreshCurrentYearSearchAsync()
+    public Task RefreshCurrentYearSearchAsync()
+    {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return Task.CompletedTask;
+        return _quickSearchOperations.TryStart(RefreshCurrentYearSearchCoreAsync) ?? Task.CompletedTask;
+    }
+
+    private async Task RefreshCurrentYearSearchCoreAsync(CancellationToken shutdownToken)
     {
         if (!IsSearchResultsVisible)
         {
@@ -104,7 +118,7 @@ public sealed partial class MainViewModel
         var query = SearchQuery;
         var expectedView = CurrentViewMode;
         var generation = Interlocked.Increment(ref _searchGeneration);
-        var cancellation = BeginQuickSearch();
+        var cancellation = BeginQuickSearch(shutdownToken);
         try
         {
             await RunSearchForYearAsync(year, query, generation, expectedView, cancellation.Token);
@@ -148,9 +162,9 @@ public sealed partial class MainViewModel
         IsQuickSearchRunning = false;
     }
 
-    private CancellationTokenSource BeginQuickSearch()
+    private CancellationTokenSource BeginQuickSearch(CancellationToken shutdownToken = default)
     {
-        var cancellation = new CancellationTokenSource();
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, cancellation));
         IsQuickSearchRunning = true;
         return cancellation;

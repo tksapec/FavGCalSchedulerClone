@@ -64,7 +64,7 @@ public sealed class StartupShutdownRegressionTests
             Root,
             "FavGCalSchedulerClone.App",
             "App.xaml.cs"));
-        var methodStart = source.IndexOf("private void ExitFromTray()", StringComparison.Ordinal);
+        var methodStart = source.IndexOf("private async void ExitFromTray()", StringComparison.Ordinal);
         var nextMethod = source.IndexOf("private void UpdateTrayDateIcon()", methodStart, StringComparison.Ordinal);
         Assert.True(methodStart >= 0 && nextMethod > methodStart);
         var method = source[methodStart..nextMethod];
@@ -104,8 +104,8 @@ public sealed class StartupShutdownRegressionTests
             Root,
             "FavGCalSchedulerClone.App",
             "App.xaml.cs"));
-        var methodStart = source.IndexOf("protected override void OnExit(ExitEventArgs e)", StringComparison.Ordinal);
-        var nextMethod = source.IndexOf("private async void App_Deactivated", methodStart, StringComparison.Ordinal);
+        var methodStart = source.IndexOf("private async void ExitFromTray()", StringComparison.Ordinal);
+        var nextMethod = source.IndexOf("private void UpdateTrayDateIcon()", methodStart, StringComparison.Ordinal);
         Assert.True(methodStart >= 0 && nextMethod > methodStart);
         var method = source[methodStart..nextMethod];
 
@@ -113,6 +113,9 @@ public sealed class StartupShutdownRegressionTests
         var flush = method.IndexOf("FlushDisplayMonthPersistenceAsync", StringComparison.Ordinal);
 
         Assert.True(startupGuard >= 0 && startupGuard < flush,
-            "Exit during startup must not persist the MainViewModel's default AppSettings before stored settings have been loaded.");
+            "Exit during startup must not persist the MainViewModel's default AppSettings before stored settings have loaded.");
+        Assert.Contains("viewModel.StopAndDrainForShutdownAsync(token)", method, StringComparison.Ordinal);
+        Assert.Contains("await startup.StopAsync", method, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetAwaiter().GetResult()", source, StringComparison.Ordinal);
     }
 }

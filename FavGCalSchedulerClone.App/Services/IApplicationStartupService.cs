@@ -6,4 +6,5 @@ public interface IApplicationStartupService
 {
     Task InitializeAsync(Window? owner, Func<IReminderNotifier> notifierFactory);
     void Stop();
+    Task StopAsync(CancellationToken cancellationToken = default);
 }

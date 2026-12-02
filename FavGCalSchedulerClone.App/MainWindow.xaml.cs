@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     private MediaPlayer? _previewSoundPlayer;
     private bool _exitRequested;
     private bool _rightPaneShown = true;
+    private Task _operationalStatusRefreshTask = Task.CompletedTask;
+    private bool _operationalStatusRefreshStopped;
     private Point? _dragStartPoint;
     private CalendarEventSegment? _dragSegment;
     private CalendarDay? _dragOverDay;
@@ -62,7 +64,7 @@ public partial class MainWindow : Window
         _logger = logger;
         _applicationInteractionGuard = applicationInteractionGuard;
         _operationalStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _operationalStatusTimer.Tick += async (_, _) => await RefreshOperationalStatusAsync();
+        _operationalStatusTimer.Tick += OperationalStatusTimer_Tick;
         _monthLaneCapacityTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _monthLaneCapacityTimer.Tick += MonthLaneCapacityTimer_Tick;
         _windowPlacementTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -434,8 +436,6 @@ public partial class MainWindow : Window
         if (_exitRequested)
         {
             SaveWindowPlacement();
-            _reminderService.Stop();
-            _reminderService.Dispose();
             _operationalStatusTimer.Stop();
             _monthLaneCapacityTimer.Stop();
             _windowPlacementTimer.Stop();
@@ -459,8 +459,24 @@ public partial class MainWindow : Window
 
     public void StartOperationalStatusRefresh()
     {
+        _operationalStatusRefreshStopped = false;
         _operationalStatusTimer.Start();
-        _ = RefreshOperationalStatusAsync();
+        QueueOperationalStatusRefresh();
+    }
+
+    public async Task StopOperationalStatusRefreshAsync(CancellationToken cancellationToken = default)
+    {
+        _operationalStatusRefreshStopped = true;
+        _operationalStatusTimer.Stop();
+        await _operationalStatusRefreshTask.WaitAsync(cancellationToken);
+    }
+
+    private void OperationalStatusTimer_Tick(object? sender, EventArgs e) => QueueOperationalStatusRefresh();
+
+    private void QueueOperationalStatusRefresh()
+    {
+        if (_operationalStatusRefreshStopped || !_operationalStatusRefreshTask.IsCompleted) return;
+        _operationalStatusRefreshTask = RefreshOperationalStatusAsync();
     }
 
     private async Task RefreshOperationalStatusAsync()
@@ -1588,7 +1604,8 @@ public partial class MainWindow : Window
                 await RefreshOperationalStatusAsync();
             },
             async () => await _viewModel.RefreshGoogleReminderMetadataAsync(),
-            OpenReminderHistoryItemAsync);
+            OpenReminderHistoryItemAsync,
+            async occurrenceKey => await _reminderService.RetryDeliveryAttemptAsync(occurrenceKey));
     }
 
     private async Task ShowSyncDiagnosticsDialogAsync()
