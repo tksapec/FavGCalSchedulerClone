@@ -5,6 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'ReleaseLicenseMetadata.ps1')
 $projectPath = Join-Path $repositoryRoot 'FavGCalSchedulerClone.App\FavGCalSchedulerClone.App.csproj'
 $publishDirectory = Join-Path $repositoryRoot 'publish'
 $temporaryRoot = if ($env:TEMP) { $env:TEMP } else { [System.IO.Path]::GetTempPath() }
@@ -99,28 +100,16 @@ try
         catch { }
     }
     if (-not $assetsPath) { throw 'Restored dependency inventory for the App project is missing.' }
-    $globalPackages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else {
-        Join-Path (Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::UserProfile)) '.nuget') 'packages'
-    }
     $dependencyLicenses = @(
         foreach ($library in $assets.libraries.PSObject.Properties)
         {
             if ($library.Value.type -ne 'package') { continue }
-            $parts = $library.Name.Split('/', 2)
-            if ($parts.Count -ne 2) { continue }
-            # NuGet normalizes both the cache directory and .nuspec filename to lowercase.
-            # Use the normalized ID here so license metadata is found on case-sensitive filesystems.
-            $nuspecPath = Join-Path (Join-Path (Join-Path $globalPackages $parts[0].ToLowerInvariant()) $parts[1].ToLowerInvariant()) "$($parts[0].ToLowerInvariant()).nuspec"
-            $license = 'UNKNOWN - review package license before redistribution'
-            if (Test-Path -LiteralPath $nuspecPath -PathType Leaf)
+            $licenseMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName $library.Name -Library $library.Value
+            if ($licenseMetadata.licenseType -eq 'unknown')
             {
-                [xml]$nuspec = Get-Content -LiteralPath $nuspecPath -Raw
-                $licenseNode = $nuspec.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='license']")
-                $licenseUrlNode = $nuspec.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='licenseUrl']")
-                if ($licenseNode) { $license = $licenseNode.InnerText }
-                elseif ($licenseUrlNode) { $license = $licenseUrlNode.InnerText }
+                Write-Warning "Could not resolve NuGet license metadata for $($library.Name): $($licenseMetadata.resolutionReason). Review before redistribution."
             }
-            [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $license }
+            $licenseMetadata
         }
     )
     $payloadFiles = @(Get-ChildItem -LiteralPath $stagingPublishDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {
