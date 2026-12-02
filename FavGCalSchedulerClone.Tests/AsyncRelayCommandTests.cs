@@ -38,4 +38,23 @@ public sealed class AsyncRelayCommandTests
 
         await ran.Task.WaitAsync(TimeSpan.FromSeconds(2));
     }
+
+    [Fact]
+    public async Task Execute_DoesNotReportExpectedCancellationAsAnError()
+    {
+        var handlerCalled = false;
+        var command = new AsyncRelayCommand(
+            () => throw new OperationCanceledException(),
+            onException: _ =>
+            {
+                handlerCalled = true;
+                return Task.CompletedTask;
+            });
+
+        command.Execute(null);
+        await Task.Yield();
+
+        Assert.False(handlerCalled);
+        Assert.True(command.CanExecute(null));
+    }
 }

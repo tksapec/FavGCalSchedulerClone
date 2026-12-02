@@ -34,9 +34,13 @@ public sealed class AsyncRelayCommand : ICommand
             RaiseCanExecuteChanged();
             await _execute();
         }
+        catch (OperationCanceledException)
+        {
+            // A user-initiated cancellation is a normal command outcome.
+        }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine($"Async command failed ({ex.GetType().Name}).");
             if (_onException is not null)
             {
                 try
@@ -45,7 +49,7 @@ public sealed class AsyncRelayCommand : ICommand
                 }
                 catch (Exception handlerException)
                 {
-                    Debug.WriteLine(handlerException);
+                    Debug.WriteLine($"Async command error handler failed ({handlerException.GetType().Name}).");
                 }
             }
         }

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.App.Services;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
 
@@ -35,6 +36,8 @@ internal static class ScheduleEditorDialog
         var endDate = ui.CreateDatePickerWithTodayButton(request.EndDate, out var endDateEditor);
         var startTime = TimeComboBox(request.StartTime);
         var endTime = TimeComboBox(request.EndTime);
+        var startOffsetChoice = CreateOffsetChoiceCombo();
+        var endOffsetChoice = CreateOffsetChoiceCombo();
         var dayCount = new TextBox { Width = ui.X(64), Text = "1", HorizontalContentAlignment = HorizontalAlignment.Right };
         TextEditingBehavior.Attach(dayCount);
         var isAllDay = new CheckBox
@@ -84,6 +87,8 @@ internal static class ScheduleEditorDialog
         System.Windows.Automation.AutomationProperties.SetName(endDate, "終了日");
         System.Windows.Automation.AutomationProperties.SetName(startTime, "開始時刻");
         System.Windows.Automation.AutomationProperties.SetName(endTime, "終了時刻");
+        System.Windows.Automation.AutomationProperties.SetName(startOffsetChoice, "開始時刻の夏時間候補");
+        System.Windows.Automation.AutomationProperties.SetName(endOffsetChoice, "終了時刻の夏時間候補");
         System.Windows.Automation.AutomationProperties.SetName(description, "予定の内容");
         KeyboardNavigation.SetTabIndex(title, 0);
         KeyboardNavigation.SetTabIndex(location, 1);
@@ -93,8 +98,10 @@ internal static class ScheduleEditorDialog
         KeyboardNavigation.SetTabIndex(endDate, 5);
         KeyboardNavigation.SetTabIndex(startTime, 6);
         KeyboardNavigation.SetTabIndex(endTime, 7);
-        KeyboardNavigation.SetTabIndex(isAllDay, 8);
-        KeyboardNavigation.SetTabIndex(description, 9);
+        KeyboardNavigation.SetTabIndex(startOffsetChoice, 8);
+        KeyboardNavigation.SetTabIndex(endOffsetChoice, 9);
+        KeyboardNavigation.SetTabIndex(isAllDay, 10);
+        KeyboardNavigation.SetTabIndex(description, 11);
 
         var updatingDateRange = false;
         void UpdateDayCount()
@@ -172,6 +179,24 @@ internal static class ScheduleEditorDialog
         startTime.SelectionChanged += (_, _) => ShiftEndTimeForStartTimeChange();
         startTime.LostKeyboardFocus += (_, _) => ShiftEndTimeForStartTimeChange();
 
+        void RefreshAmbiguousOffsetChoices()
+        {
+            UpdateAmbiguousOffsetChoice(startOffsetChoice, startDate.SelectedDate ?? request.StartDate, startTime.Text,
+                request.StartTimeZoneId, request.PreferredStartOffset, isAllDay.IsChecked == true);
+            UpdateAmbiguousOffsetChoice(endOffsetChoice, endDate.SelectedDate ?? request.EndDate, endTime.Text,
+                request.EndTimeZoneId ?? request.StartTimeZoneId, request.PreferredEndOffset, isAllDay.IsChecked == true);
+        }
+
+        startDate.SelectedDateChanged += (_, _) => RefreshAmbiguousOffsetChoices();
+        endDate.SelectedDateChanged += (_, _) => RefreshAmbiguousOffsetChoices();
+        startTime.SelectionChanged += (_, _) => RefreshAmbiguousOffsetChoices();
+        startTime.LostKeyboardFocus += (_, _) => RefreshAmbiguousOffsetChoices();
+        endTime.SelectionChanged += (_, _) => RefreshAmbiguousOffsetChoices();
+        endTime.LostKeyboardFocus += (_, _) => RefreshAmbiguousOffsetChoices();
+        isAllDay.Checked += (_, _) => RefreshAmbiguousOffsetChoices();
+        isAllDay.Unchecked += (_, _) => RefreshAmbiguousOffsetChoices();
+        RefreshAmbiguousOffsetChoices();
+
         void ApplyDurationShortcut(TimeSpan duration)
         {
             if (startDate.SelectedDate is { } selectedStartDate
@@ -190,6 +215,7 @@ internal static class ScheduleEditorDialog
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(28)) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -221,7 +247,18 @@ internal static class ScheduleEditorDialog
         Grid.SetRow(quickTimePanel, 3);
         Grid.SetColumnSpan(quickTimePanel, 4);
         timeGrid.Children.Add(quickTimePanel);
+        var startOffsetPanel = AmbiguousOffsetPanel(startOffsetChoice, "開始時刻の候補");
+        Grid.SetRow(startOffsetPanel, 4);
+        Grid.SetColumn(startOffsetPanel, 0);
+        Grid.SetColumnSpan(startOffsetPanel, 2);
+        timeGrid.Children.Add(startOffsetPanel);
+        var endOffsetPanel = AmbiguousOffsetPanel(endOffsetChoice, "終了時刻の候補");
+        Grid.SetRow(endOffsetPanel, 4);
+        Grid.SetColumn(endOffsetPanel, 2);
+        Grid.SetColumnSpan(endOffsetPanel, 2);
+        timeGrid.Children.Add(endOffsetPanel);
         timeGroup.Content = timeGrid;
+        RefreshAmbiguousOffsetChoices();
 
         var alarmGroup = new GroupBox { Header = "アラーム", Margin = new Thickness(0, 0, 0, ui.Y(10)), Padding = ui.Thickness(14, 14, 14, 6) };
         var alarmGrid = new Grid();
@@ -316,6 +353,8 @@ internal static class ScheduleEditorDialog
         TrackComboBox(color);
         TrackComboBox(startTime);
         TrackComboBox(endTime);
+        TrackComboBox(startOffsetChoice);
+        TrackComboBox(endOffsetChoice);
         dayCount.TextChanged += (_, _) => MarkUnsavedChanges();
         description.TextChanged += (_, _) => MarkUnsavedChanges();
         startDate.SelectedDateChanged += (_, _) => MarkUnsavedChanges();
@@ -346,6 +385,20 @@ internal static class ScheduleEditorDialog
             {
                 validationMessage.Text = error;
                 FocusValidationField(field);
+                return;
+            }
+
+            RefreshAmbiguousOffsetChoices();
+            if (startOffsetChoice.Visibility == Visibility.Visible && startOffsetChoice.SelectedItem is null)
+            {
+                validationMessage.Text = "開始時刻が夏時間の切替で重複しています。該当する時刻を選択してください。";
+                startOffsetChoice.Focus();
+                return;
+            }
+            if (endOffsetChoice.Visibility == Visibility.Visible && endOffsetChoice.SelectedItem is null)
+            {
+                validationMessage.Text = "終了時刻が夏時間の切替で重複しています。該当する時刻を選択してください。";
+                endOffsetChoice.Focus();
                 return;
             }
 
@@ -413,7 +466,9 @@ internal static class ScheduleEditorDialog
             title.Text,
             description.Text,
             appReminderValues,
-            googleEmailReminderValues);
+            googleEmailReminderValues,
+            startOffsetChoice.SelectedValue is TimeSpan startOffset ? startOffset : null,
+            endOffsetChoice.SelectedValue is TimeSpan endOffset ? endOffset : null);
     }
 
     private static IReadOnlyList<int> ResolveReminderValues(IReadOnlyList<int>? configured, bool enabled, int? fallback)
@@ -783,6 +838,58 @@ internal static class ScheduleEditorDialog
             }
         }
     }
+
+    private static ComboBox CreateOffsetChoiceCombo() => new()
+    {
+        MinWidth = 180,
+        Visibility = Visibility.Collapsed,
+        SelectedValuePath = nameof(AmbiguousOffsetChoice.Offset),
+        DisplayMemberPath = nameof(AmbiguousOffsetChoice.Label)
+    };
+
+    private static StackPanel AmbiguousOffsetPanel(ComboBox combo, string label)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 4, 8, 8), Visibility = Visibility.Collapsed };
+        panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 3) });
+        panel.Children.Add(combo);
+        combo.Tag = panel;
+        return panel;
+    }
+
+    private static void UpdateAmbiguousOffsetChoice(
+        ComboBox combo, DateTime date, string timeText, string? timeZoneId, TimeSpan? preferredOffset, bool isAllDay)
+    {
+        if (isAllDay || !TryParseTimeOfDay(timeText, out var time))
+        {
+            combo.Visibility = Visibility.Collapsed;
+            if (combo.Tag is FrameworkElement hiddenPanel) hiddenPanel.Visibility = Visibility.Collapsed;
+            combo.ItemsSource = null;
+            return;
+        }
+
+        var candidates = GoogleCalendarTimeZone.GetDateTimeOffsetCandidates(date.Date.Add(time), timeZoneId);
+        if (candidates.Count != 2)
+        {
+            combo.Visibility = Visibility.Collapsed;
+            if (combo.Tag is FrameworkElement hiddenPanel) hiddenPanel.Visibility = Visibility.Collapsed;
+            combo.ItemsSource = null;
+            return;
+        }
+
+        var selectedOffset = combo.SelectedValue is TimeSpan current ? current : preferredOffset;
+        var choices = candidates.Select((candidate, index) => new AmbiguousOffsetChoice(
+            candidate.Offset,
+            $"{index + 1}回目（UTC{(candidate.Offset < TimeSpan.Zero ? "-" : "+")}{candidate.Offset.Duration():hh\\:mm}）"))
+            .ToArray();
+        combo.ItemsSource = choices;
+        combo.Visibility = Visibility.Visible;
+        if (combo.Tag is FrameworkElement visiblePanel) visiblePanel.Visibility = Visibility.Visible;
+        combo.SelectedValue = choices.Any(choice => choice.Offset == selectedOffset)
+            ? selectedOffset
+            : null;
+    }
+
+    private sealed record AmbiguousOffsetChoice(TimeSpan Offset, string Label);
 }
 
 internal enum ScheduleValidationField
@@ -815,7 +922,11 @@ internal sealed record ScheduleEditorRequest(
     IEnumerable<ReminderOption> ReminderOptions,
     string GoogleEmailReminderDisplayText,
     IReadOnlyList<int>? AppReminderMinutesBeforeStart = null,
-    IReadOnlyList<int>? GoogleEmailReminderMinutesBeforeStart = null);
+    IReadOnlyList<int>? GoogleEmailReminderMinutesBeforeStart = null,
+    string? StartTimeZoneId = null,
+    string? EndTimeZoneId = null,
+    TimeSpan? PreferredStartOffset = null,
+    TimeSpan? PreferredEndOffset = null);
 
 internal sealed record ScheduleEditorResult(
     string CalendarId,
@@ -832,4 +943,6 @@ internal sealed record ScheduleEditorResult(
     string Title,
     string Description,
     IReadOnlyList<int>? AppReminderMinutesBeforeStart = null,
-    IReadOnlyList<int>? GoogleEmailReminderMinutesBeforeStart = null);
+    IReadOnlyList<int>? GoogleEmailReminderMinutesBeforeStart = null,
+    TimeSpan? StartOffset = null,
+    TimeSpan? EndOffset = null);

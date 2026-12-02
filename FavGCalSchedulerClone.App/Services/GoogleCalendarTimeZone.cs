@@ -62,6 +62,21 @@ internal static class GoogleCalendarTimeZone
         return true;
     }
 
+    public static IReadOnlyList<DateTimeOffset> GetDateTimeOffsetCandidates(DateTime wallClock, string? timeZoneId)
+    {
+        var unspecified = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        if (!TryResolveTimeZone(timeZoneId, out var timeZone) || timeZone.IsInvalidTime(unspecified))
+            return [];
+
+        var offsets = timeZone.IsAmbiguousTime(unspecified)
+            ? timeZone.GetAmbiguousTimeOffsets(unspecified)
+            : [timeZone.GetUtcOffset(unspecified)];
+        return offsets
+            .Select(offset => new DateTimeOffset(unspecified, offset))
+            .OrderBy(value => value.UtcTicks)
+            .ToArray();
+    }
+
     public static DateTimeOffset ConvertInstantToTimeZone(DateTimeOffset instant, string? timeZoneId)
     {
         return TryResolveTimeZone(timeZoneId, out var timeZone)

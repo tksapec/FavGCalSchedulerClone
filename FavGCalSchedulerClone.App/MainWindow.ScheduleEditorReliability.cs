@@ -149,7 +149,11 @@ public partial class MainWindow
                 _viewModel.ReminderOptions,
                 GoogleReminderDisplayFormatter.FormatEmailReminderText(editingEvent.GoogleReminderMetadata),
                 editingEvent.EffectiveAppReminderMinutesBeforeStart,
-                editingEvent.EffectiveGoogleEmailReminderMinutesBeforeStart),
+                editingEvent.EffectiveGoogleEmailReminderMinutesBeforeStart,
+                editingEvent.StartTimeZoneId ?? GoogleCalendarTimeZone.LocalIanaId,
+                editingEvent.EndTimeZoneId ?? editingEvent.StartTimeZoneId ?? GoogleCalendarTimeZone.LocalIanaId,
+                editingEvent.Start.Offset,
+                editingEvent.End.Offset),
             () =>
             {
                 if (!_viewModel.HideMainWindowWhileEditingSchedule)
@@ -193,6 +197,8 @@ public partial class MainWindow
         _viewModel.EndDate = result.EndDate;
         _viewModel.StartTime = result.StartTime;
         _viewModel.EndTime = result.EndTime;
+        _viewModel.EditorStartOffsetChoice = result.StartOffset;
+        _viewModel.EditorEndOffsetChoice = result.EndOffset;
         _viewModel.IsAllDay = result.IsAllDay;
         _viewModel.ReminderMinutesBeforeStart = result.ReminderMinutesBeforeStart;
         _viewModel.AppReminderMinutesBeforeStart = result.AppReminderMinutesBeforeStart ?? [];

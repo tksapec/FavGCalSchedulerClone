@@ -99,6 +99,8 @@ public sealed partial class MainViewModel
     public void BeginNewEvent(DateTime date, DateTime? now = null)
     {
         SelectedEvent = null;
+        EditorStartOffsetChoice = null;
+        EditorEndOffsetChoice = null;
         Title = _settings.ReuseLastScheduleInput ? _scheduleTitleHistory.FirstOrDefault() ?? "" : "";
         Description = "";
         Location = _settings.ReuseLastScheduleInput ? _scheduleLocationHistory.FirstOrDefault() ?? "" : "";
@@ -299,12 +301,12 @@ public sealed partial class MainViewModel
                 if (!GoogleCalendarTimeZone.TryCreateDateTimeOffset(
                         startWallClock,
                         calendarEvent.StartTimeZoneId,
-                        SelectedEvent?.Start.Offset,
+                        EditorStartOffsetChoice ?? SelectedEvent?.Start.Offset,
                         out var editedStart)
                     || !GoogleCalendarTimeZone.TryCreateDateTimeOffset(
                         endWallClock,
                         calendarEvent.EndTimeZoneId ?? calendarEvent.StartTimeZoneId,
-                        SelectedEvent?.End.Offset,
+                        EditorEndOffsetChoice ?? SelectedEvent?.End.Offset,
                         out var editedEnd))
                 {
                     Status = "予定のタイムゾーンで日時を解釈できません。タイムゾーンまたはDST切替時刻を確認してください。";
