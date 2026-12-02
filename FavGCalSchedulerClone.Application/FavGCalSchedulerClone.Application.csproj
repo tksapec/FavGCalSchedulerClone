@@ -12,6 +12,11 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Services\GoogleEventMapper.cs" Link="Services\GoogleEventMapper.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\IGoogleCalendarApi.cs" Link="Services\IGoogleCalendarApi.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\TodoReminderPolicy.cs" Link="Services\TodoReminderPolicy.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\ReminderNotificationService.cs" Link="Services\ReminderNotificationService.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\IReminderNotifier.cs" Link="Services\IReminderNotifier.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\GoogleReminderDisplayFormatter.cs" Link="Services\GoogleReminderDisplayFormatter.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\ReminderMonitoringSnapshot.cs" Link="Models\ReminderMonitoringSnapshot.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\ReminderHistoryItem.cs" Link="Models\ReminderHistoryItem.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\IAppLogger.cs" Link="Services\IAppLogger.cs" />
   </ItemGroup>
   <ItemGroup>

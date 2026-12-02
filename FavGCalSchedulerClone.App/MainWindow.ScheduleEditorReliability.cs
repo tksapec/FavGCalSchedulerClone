@@ -356,7 +356,7 @@ public partial class MainWindow
         && left.OriginalStart == right.OriginalStart;
 
     private Window? FindScheduleEditorWindow() =>
-        Application.Current.Windows.OfType<Window>().FirstOrDefault(window =>
+        System.Windows.Application.Current.Windows.OfType<Window>().FirstOrDefault(window =>
             ReferenceEquals(window.Owner, this)
             && window.IsVisible
             && (string.Equals(window.Title, "スケジュールの編集", StringComparison.Ordinal)

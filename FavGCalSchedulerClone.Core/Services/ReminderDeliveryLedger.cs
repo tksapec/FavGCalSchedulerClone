@@ -42,6 +42,28 @@ public sealed record ReminderDeliveryAttempt(
 
 public static class ReminderDeliveryLedger
 {
+    public static void Validate(IReadOnlyDictionary<string, ReminderDeliveryAttempt> attempts)
+    {
+        foreach (var (key, attempt) in attempts)
+        {
+            if (string.IsNullOrWhiteSpace(key)
+                || attempt is null
+                || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(attempt.EventId)
+                || string.IsNullOrWhiteSpace(attempt.SourceEventId)
+                || string.IsNullOrWhiteSpace(attempt.CalendarId)
+                || attempt.AttemptCount < 1
+                || attempt.RemindAt == default
+                || attempt.EventStart == default
+                || attempt.OccurrenceStart == default
+                || attempt.UpdatedAt == default
+                || !Enum.IsDefined(attempt.State))
+            {
+                throw new InvalidDataException("通知送達台帳に不正な識別子、時刻、試行回数または状態があります。");
+            }
+        }
+    }
+
     public static ReminderDeliveryAttempt RecoverInterruptedAttempt(ReminderDeliveryAttempt attempt, DateTimeOffset now) =>
         attempt.State == ReminderDeliveryAttemptState.InFlight
             ? attempt with

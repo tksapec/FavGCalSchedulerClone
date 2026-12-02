@@ -5,11 +5,12 @@ using System.Text;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
+using FavGCalSchedulerClone.Application.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.App.Services;
 
-public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository, ICalendarSyncRepository
+public sealed class CalendarRepository : IEventRepository, ISettingsRepository, ITagRepository, ISyncStateRepository, ICalendarSyncRepository, IReminderRepository
 {
     private const int CurrentSchemaVersion = 3;
     private readonly string _databasePath;

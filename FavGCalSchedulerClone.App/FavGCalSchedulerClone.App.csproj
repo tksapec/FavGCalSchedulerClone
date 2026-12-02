@@ -43,6 +43,11 @@
     <Compile Remove="Repositories\ISyncStateRepository.cs" />
     <Compile Remove="Services\AppPaths.cs" />
     <Compile Remove="Services\BackupService.cs" />
+    <Compile Remove="Services\ReminderNotificationService.cs" />
+    <Compile Remove="Services\IReminderNotifier.cs" />
+    <Compile Remove="Services\GoogleReminderDisplayFormatter.cs" />
+    <Compile Remove="Models\ReminderMonitoringSnapshot.cs" />
+    <Compile Remove="Models\ReminderHistoryItem.cs" />
     <Compile Remove="Services\CalendarRepository.cs" />
     <Compile Remove="Models\SyncPersistenceModels.cs" />
     <Compile Remove="Repositories\ISyncOperationRepository.cs" />

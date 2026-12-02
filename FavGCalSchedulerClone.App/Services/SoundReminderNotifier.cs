@@ -17,7 +17,7 @@ public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifier
     private string? _lastSoundError;
 
     public SoundReminderNotifier(IReminderNotifier inner, string? filePath, int volume)
-        : this(inner, filePath, volume, File.Exists, null, Application.Current?.Dispatcher)
+        : this(inner, filePath, volume, File.Exists, null, System.Windows.Application.Current?.Dispatcher)
     {
     }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.Services;
@@ -17,7 +18,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan DiagnosticsPersistenceInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan FailureAggregationWindow = TimeSpan.FromMinutes(5);
-    private readonly CalendarRepository _repository;
+    private readonly IReminderRepository _repository;
     private readonly TimeProvider _timeProvider;
     private readonly Timer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -33,7 +34,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
     private string? _lastPersistedDiagnosticsSignature;
     private ReminderMonitoringSnapshot _diagnostics = ReminderMonitoringSnapshot.Stopped;
 
-    public ReminderNotificationService(CalendarRepository repository, IReminderNotifier? notifier = null, TimeProvider? timeProvider = null)
+    public ReminderNotificationService(IReminderRepository repository, IReminderNotifier? notifier = null, TimeProvider? timeProvider = null)
     {
         _repository = repository;
         _notifier = notifier;
@@ -1227,8 +1228,18 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         if (string.IsNullOrWhiteSpace(json)) return new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(json)
-                ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+            var attempts = JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(json);
+            if (attempts is null)
+            {
+                throw new InvalidDataException("通知送達台帳がJSON nullのため、自動通知を保留しました。");
+            }
+
+            ReminderDeliveryLedger.Validate(attempts);
+            return attempts;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
         }
         catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
