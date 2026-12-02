@@ -7,6 +7,13 @@ public sealed partial class MainViewModel
     private CalendarViewMode? _searchReturnViewMode;
     private int _searchGeneration;
     private CancellationTokenSource? _quickSearchCancellation;
+    private bool _isQuickSearchRunning;
+
+    public bool IsQuickSearchRunning
+    {
+        get => _isQuickSearchRunning;
+        private set => SetProperty(ref _isQuickSearchRunning, value);
+    }
 
     public async Task RunCurrentYearSearchAsync()
     {
@@ -54,6 +61,10 @@ public sealed partial class MainViewModel
             results = await SearchYearEventsAsync(new DateTime(year, 1, 1), query, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch when (generation != Volatile.Read(ref _searchGeneration))
         {
             return false;
         }
@@ -134,18 +145,21 @@ public sealed partial class MainViewModel
     {
         Interlocked.Increment(ref _searchGeneration);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, null));
+        IsQuickSearchRunning = false;
     }
 
     private CancellationTokenSource BeginQuickSearch()
     {
         var cancellation = new CancellationTokenSource();
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, cancellation));
+        IsQuickSearchRunning = true;
         return cancellation;
     }
 
     private void FinishQuickSearch(CancellationTokenSource cancellation)
     {
-        Interlocked.CompareExchange(ref _quickSearchCancellation, null, cancellation);
+        var active = Interlocked.CompareExchange(ref _quickSearchCancellation, null, cancellation);
+        if (ReferenceEquals(active, cancellation)) IsQuickSearchRunning = false;
         cancellation.Dispose();
     }
 

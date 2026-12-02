@@ -36,9 +36,11 @@ public sealed class CalendarEventSearchService
             ? !string.IsNullOrWhiteSpace(filter.CalendarId) ? [filter.CalendarId] : visibleCalendarIds
             : null;
         IReadOnlyList<CalendarEvent> expanded;
-        var hasBoundedRecurrenceExpansion = filter.Range == EventSearchRange.All;
+        // Search is user initiated and can span arbitrary custom ranges. Keep recurrence
+        // work finite for every range; calendar rendering continues to use its own API.
+        var hasBoundedRecurrenceExpansion = true;
         var wasRecurrenceExpansionTruncated = false;
-        if (hasBoundedRecurrenceExpansion)
+        if (filter.Range == EventSearchRange.All)
         {
             var stored = await _repository.LoadAllEventsAsync(
                 includeDeleted: true, cancellationToken, calendarCandidates);
@@ -65,7 +67,7 @@ public sealed class CalendarEventSearchService
                 start, end, includeDeleted: true, cancellationToken, calendarCandidates);
             cancellationToken.ThrowIfCancellationRequested();
             var expansion = RecurrenceExpansionService.ExpandForRangeDetailed(
-                stored, start, end, int.MaxValue, cancellationToken);
+                stored, start, end, AllRangeRecurrenceExpansionBudget, cancellationToken);
             expanded = expansion.Events;
             wasRecurrenceExpansionTruncated = expansion.WasTruncated;
         }

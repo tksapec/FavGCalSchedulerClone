@@ -145,6 +145,7 @@ internal static class EventListDialog
         var kind = new ComboBox { ItemsSource = SearchKindOptions, SelectedValuePath = "Value", DisplayMemberPath = "Label", SelectedValue = initialFilter.KindFilter, Width = 100, Margin = new Thickness(0, 0, 8, 0) };
         var query = new TextBox { Text = initialFilter.Query, MinWidth = 240, Margin = new Thickness(0, 0, 8, 0) };
         var search = new Button { Content = "検索", MinWidth = 72 };
+        var cancel = new Button { Content = "中止", MinWidth = 64, IsEnabled = false, Margin = new Thickness(4, 0, 0, 0) };
         var searchGeneration = 0L;
         CancellationTokenSource? activeSearch = null;
 
@@ -152,6 +153,7 @@ internal static class EventListDialog
         {
             Interlocked.Increment(ref searchGeneration);
             CancelSearch(Interlocked.Exchange(ref activeSearch, null));
+            cancel.IsEnabled = false;
         }
 
         query.TextChanged += (_, _) => InvalidatePendingSearch();
@@ -186,6 +188,8 @@ internal static class EventListDialog
             var generation = Interlocked.Increment(ref searchGeneration);
             var cancellation = new CancellationTokenSource();
             CancelSearch(Interlocked.Exchange(ref activeSearch, cancellation));
+            cancel.IsEnabled = true;
+            status.Text = "検索中です。必要なら中止できます。";
             DialogAsyncGuard.Run(window, async () =>
             {
                 try
@@ -208,11 +212,20 @@ internal static class EventListDialog
                 }
                 finally
                 {
+                    if (generation == Volatile.Read(ref searchGeneration)) cancel.IsEnabled = false;
                     Interlocked.CompareExchange(ref activeSearch, null, cancellation);
                     cancellation.Dispose();
                 }
             }, "検索");
         }
+
+        cancel.Click += (_, _) =>
+        {
+            Interlocked.Increment(ref searchGeneration);
+            CancelSearch(Interlocked.Exchange(ref activeSearch, null));
+            cancel.IsEnabled = false;
+            status.Text = "検索を中止しました。現在の結果を保持しています。";
+        };
 
         search.Click += SearchClick;
         query.KeyDown += (_, e) =>
@@ -232,6 +245,7 @@ internal static class EventListDialog
         secondRow.Children.Add(Label("検索文字列"));
         secondRow.Children.Add(query);
         secondRow.Children.Add(search);
+        secondRow.Children.Add(cancel);
 
         firstRow.Children.Add(Label("検索期間"));
         firstRow.Children.Add(startDate);

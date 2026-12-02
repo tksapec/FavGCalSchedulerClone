@@ -89,3 +89,11 @@ Core検索サービス移設、キャンセル伝播、Allの単発データ範�
 ## Phase 3B final handoff check (2026-12-02)
 
 `MainViewModel.Search.RunSearchForYearAsync` calls `MainViewModel.CalendarNavigation.SearchYearEventsAsync` → `SearchEventsAsync`: repository range load, full in-memory recurrence expansion, visibility/kind filtering, then `SearchText.Contains(CurrentCultureIgnoreCase)` and in-memory sort. Generation guards discard stale results, but this path still passes no `CancellationToken`; long work continues after supersession. No search implementation changed in this phase. Search restart boundary: extract a platform-independent range/query/recurrence coordinator with cancellation propagated through repository and expansion; then compare FTS5 trigram/substring (short-word fallback) against current Japanese substring semantics using existing contract tests.
+
+## Phase 4C実装差分 (2026-12-02)
+
+`CalendarEventSearchService.SearchAsync`はAllだけでなくDay/Month/Year/Customのrecurrence展開にも50,000作業候補上限を渡すよう変更した。`RecurrenceSetExpander`はRRULE/RDATE/EXRULE/EXDATE候補を作業budgetへ数え、EXRULEの高頻度列挙と巨大な明示日付列の無制限処理を制限する。展開上限超過時は従来どおり系列マスター/例外を確認用に返し、`WasRecurrenceExpansionTruncated`をtrueにする。カレンダー画面側の通常展開にはこの検索上限を適用しない。DateTimeOffset subtractionのunderflow時は最小値へ飽和する。
+
+追加動作テスト: `CustomRange_BoundsRecurrenceExpansionAndReportsPartialResults`、`RecurrenceExpansion_BoundsExclusionRuleWorkToo`。検索ViewModelは実行中状態と明示キャンセルcommandを提供し、世代が古くなった検索例外を画面へ出さない。詳細検索一覧も中止ボタンを追加した。
+
+未完了: 結果全件のメモリsort/materializeとdata pagingは残る。DataGridのUI virtualizationは共通Themeで明示したが、これはdata virtualizationではない。ページ移動/結果件数の契約や同一検索snapshotの継続表示は今回未実装。100k/日本語/recurrence densityを含む同一production benchmark 10 trialは未実行。Ical.Net iterator内部の非協調処理はCancellationTokenで強制停止できない。

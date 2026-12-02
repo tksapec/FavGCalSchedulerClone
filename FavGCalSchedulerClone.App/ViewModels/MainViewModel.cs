@@ -167,6 +167,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowScheduleListCommand = CreateAsyncCommand(() => InvokeWindowCommandAsync(_showScheduleListAsync));
         SearchCommand = CreateAsyncCommand(() => InvokeWindowCommandAsync(_showSearchAsync));
         RunCurrentYearSearchCommand = CreateAsyncCommand(RunCurrentYearSearchAsync);
+        CancelCurrentSearchCommand = new RelayCommand(CancelPendingSearch);
         ClearCurrentYearSearchCommand = new RelayCommand(ClearCurrentYearSearch);
         ShowSyncDiagnosticsCommand = CreateAsyncCommand(() => InvokeWindowCommandAsync(_showSyncDiagnosticsAsync));
         ShowSettingsCommand = CreateAsyncCommand(() => InvokeWindowCommandAsync(_showSettingsAsync));
@@ -240,6 +241,7 @@ public sealed partial class MainViewModel : ObservableObject
     public AsyncRelayCommand ShowScheduleListCommand { get; }
     public AsyncRelayCommand SearchCommand { get; }
     public AsyncRelayCommand RunCurrentYearSearchCommand { get; }
+    public RelayCommand CancelCurrentSearchCommand { get; }
     public RelayCommand ClearCurrentYearSearchCommand { get; }
     public AsyncRelayCommand ShowSyncDiagnosticsCommand { get; }
     public AsyncRelayCommand ShowSettingsCommand { get; }

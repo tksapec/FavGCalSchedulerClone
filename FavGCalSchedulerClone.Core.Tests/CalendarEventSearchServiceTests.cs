@@ -74,6 +74,41 @@ public sealed class CalendarEventSearchServiceTests
     }
 
     [Fact]
+    public async Task CustomRange_BoundsRecurrenceExpansionAndReportsPartialResults()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("dense-series", start, "dense",
+            recurrenceJson: "[\"RRULE:FREQ=MINUTELY;COUNT=60000\"]");
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "", EventKindFilter.All, EventSearchRange.Custom, start.DateTime,
+            StartDate: start.DateTime, EndDate: start.DateTime.AddDays(60)));
+
+        Assert.True(result.WasRecurrenceExpansionTruncated);
+        Assert.Contains(result.Events, item => item.Id == "dense-series" && !item.IsGeneratedOccurrence);
+        Assert.True(result.Events.Count < 60_000);
+    }
+
+    [Fact]
+    public void RecurrenceExpansion_BoundsExclusionRuleWorkToo()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero);
+        var master = new CalendarEvent
+        {
+            Id = "exrule-master", CalendarId = "primary", Title = "series", Start = start,
+            End = start.AddMinutes(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=4\",\"EXRULE:FREQ=MINUTELY;COUNT=5000\"]"
+        };
+
+        var result = RecurrenceExpansionService.ExpandForRangeDetailed(
+            [master], start, start.AddDays(1), occurrenceBudget: 4);
+
+        Assert.True(result.WasTruncated);
+        Assert.Single(result.Events);
+        Assert.False(result.Events[0].IsGeneratedOccurrence);
+    }
+
+    [Fact]
     public async Task RepositorySearchCandidates_FilterCalendarBeforeMaterializingRows()
     {
         await using var fixture = await SearchFixture.CreateAsync();

@@ -77,3 +77,7 @@ Cloud `./scripts/cloud-env.sh test`: **265 passed/0 failed/0 skipped**（Phase 2
 ## Phase 3B final / 3C limited production merge (2026-12-02)
 
 `./scripts/cloud-env.sh test`: **307 passed / 0 failed / 0 skipped**. Added tests cover synthetic stable-create recovery after backup restore and database commit failure with the schema-v3 reason migration, remote clean-pull snapshot v2, independent text field changes, each conflict policy, read-only Preview consistency, and local+snapshot transaction rollback on injected SQLite failure. Existing 300 tests remain passing. Release solution build compiles Windows test/App assemblies with 0 warnings/errors; WindowsDesktop runtime tests were not run. No real API/OAuth/user data or Actions.
+
+## Phase 4C–5A–5B update (2026-12-02)
+
+Cloud Linux behavior tests added: custom date range high-frequency RRULE budget and EXRULE work-budget enforcement (2 new cases, both pass). Release WPF cross-build validates Theme.xaml/App resource merge and XAML compilation. Search ViewModel/EventListDialog and SyncDialogs tests remain Windows-host dependent; these visual/interaction behaviors were not executed here. MainWindow pane ratio, DynamicResource/high contrast behavior, keyboard focus, DPI and screen-reader checks require Windows runtime.
