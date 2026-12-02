@@ -2664,7 +2664,8 @@ public sealed class GoogleCalendarSyncServiceTests
     [Theory]
     [InlineData("binding")]
     [InlineData("policy")]
-    public async Task ConfirmedPreviewApproval_IsInvalidatedWhenBindingOrPolicyChanges(string change)
+    [InlineData("calendar")]
+    public async Task ConfirmedPreviewApproval_IsInvalidatedWhenBindingPolicyOrCalendarChanges(string change)
     {
         var repository = await CreateRepositoryAsync();
         var api = new FakeGoogleCalendarApi();
@@ -2683,9 +2684,16 @@ public sealed class GoogleCalendarSyncServiceTests
                 BindingId = Guid.NewGuid().ToString("N")
             };
         }
-        else
+        else if (change == "policy")
         {
             settings.SyncConflictPolicy = SyncConflictPolicy.PreferGoogle;
+        }
+        else
+        {
+            var moved = (await repository.FindEventByIdAsync(local.Id))!;
+            moved.CalendarId = "other";
+            await repository.SaveEventAsync(moved);
+            api.UpsertRemote("other", CreateRemoteConflict(local.GoogleEventId!, "remote title"));
         }
 
         var result = await service.SyncDirtyEventsAsync(
@@ -2698,7 +2706,8 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal(1, result.Skipped);
         Assert.Equal(1, result.Conflicts);
         Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
-        Assert.Equal("remote title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+        var expectedCalendar = change == "calendar" ? "other" : "work";
+        Assert.Equal("remote title", api.EventsByCalendar[expectedCalendar][local.GoogleEventId!].Summary);
     }
 
     [Fact]
