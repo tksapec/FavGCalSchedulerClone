@@ -10,6 +10,7 @@
     <PackageReference Include="Ical.Net" Version="5.2.3" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarWeekNumber.cs" Link="Models\CalendarWeekNumber.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarEvent.cs" Link="Models\CalendarEvent.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\EventSearchOptions.cs" Link="Models\EventSearchOptions.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleCalendarDefaults.cs" Link="Models\GoogleCalendarDefaults.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarTag.cs" Link="Models\CalendarTag.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\AppSettings.cs" Link="Models\AppSettings.cs" />
@@ -38,6 +39,7 @@
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.SearchBenchmarks" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Infrastructure" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Application" />
   </ItemGroup>

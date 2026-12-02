@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Core.Services;
 using FavGCalSchedulerClone.App.Services;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
@@ -119,7 +120,7 @@ internal static class EventListDialog
         DockPanel.SetDock(bulkToolbar, Dock.Top);
         panel.Children.Add(bulkToolbar);
         panel.Children.Add(grid);
-        UpdateStatus(status, eventItems, currentFilter);
+        UpdateStatus(status, eventItems, currentFilter, request.InitialRecurrenceExpansionWasTruncated);
 
         window.ShowDialog();
     }
@@ -145,6 +146,15 @@ internal static class EventListDialog
         var query = new TextBox { Text = initialFilter.Query, MinWidth = 240, Margin = new Thickness(0, 0, 8, 0) };
         var search = new Button { Content = "検索", MinWidth = 72 };
         var searchGeneration = 0L;
+        CancellationTokenSource? activeSearch = null;
+
+        void InvalidatePendingSearch()
+        {
+            Interlocked.Increment(ref searchGeneration);
+            CancelSearch(Interlocked.Exchange(ref activeSearch, null));
+        }
+
+        query.TextChanged += (_, _) => InvalidatePendingSearch();
 
         var calendarOptions = request.Calendars
             .Where(item => !string.IsNullOrWhiteSpace(item.Id))
@@ -174,24 +184,32 @@ internal static class EventListDialog
         {
             var nextFilter = CreateFilter(query, kind, range, startDate, endDate, calendar, initialFilter.ReferenceDate);
             var generation = Interlocked.Increment(ref searchGeneration);
+            var cancellation = new CancellationTokenSource();
+            CancelSearch(Interlocked.Exchange(ref activeSearch, cancellation));
             DialogAsyncGuard.Run(window, async () =>
             {
                 try
                 {
-                    var refreshed = await request.ReloadEventsAsync(nextFilter);
+                    var refreshed = await request.ReloadEventsAsync(nextFilter, cancellation.Token);
                     if (generation != Volatile.Read(ref searchGeneration))
                     {
                         return;
                     }
 
-                    ReplaceEventItems(eventItems, refreshed, grid);
+                    ReplaceEventItems(eventItems, refreshed.Events, grid);
 
                     updateCurrentFilter(nextFilter);
-                    UpdateStatus(status, eventItems, nextFilter);
+                    UpdateStatus(status, eventItems, nextFilter, refreshed.WasRecurrenceExpansionTruncated);
                 }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                 catch when (generation != Volatile.Read(ref searchGeneration))
                 {
                     // A superseded request must not replace a newer result or surface a stale error.
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref activeSearch, null, cancellation);
+                    cancellation.Dispose();
                 }
             }, "検索");
         }
@@ -224,7 +242,7 @@ internal static class EventListDialog
 
         root.Children.Add(firstRow);
         root.Children.Add(secondRow);
-        return new SearchToolbarState(root, () => Interlocked.Increment(ref searchGeneration));
+        return new SearchToolbarState(root, InvalidatePendingSearch);
     }
 
     private static EventListFilter CreateFilter(
@@ -396,9 +414,9 @@ internal static class EventListDialog
         TextBlock status,
         EventListFilter filter)
     {
-        var refreshed = await request.ReloadEventsAsync(filter);
-        ReplaceEventItems(eventItems, refreshed, grid);
-        UpdateStatus(status, eventItems, filter);
+        var refreshed = await request.ReloadEventsAsync(filter, CancellationToken.None);
+        ReplaceEventItems(eventItems, refreshed.Events, grid);
+        UpdateStatus(status, eventItems, filter, refreshed.WasRecurrenceExpansionTruncated);
     }
 
     private static void ReplaceEventItems(
@@ -419,14 +437,28 @@ internal static class EventListDialog
         }
     }
 
-    private static void UpdateStatus(TextBlock status, IReadOnlyCollection<CalendarEvent> eventItems, EventListFilter filter)
+    private static void UpdateStatus(
+        TextBlock status,
+        IReadOnlyCollection<CalendarEvent> eventItems,
+        EventListFilter filter,
+        bool recurrenceExpansionWasTruncated = false)
     {
-        status.Text = $"検索期間({FormatRange(filter)}) 結果[{eventItems.Count}件]";
+        var recurrenceScope = filter.Range == EventSearchRange.All
+            ? " 単発予定は全保存期間・繰り返しは1900〜2099年"
+            : string.Empty;
+        var truncation = recurrenceExpansionWasTruncated ? " 繰り返し展開上限に達したため一部結果を省略" : string.Empty;
+        status.Text = $"検索期間({FormatRange(filter)}) 結果[{eventItems.Count}件]{recurrenceScope}{truncation}";
     }
 
     private static TextBlock Label(string text)
     {
         return new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+    }
+
+    private static void CancelSearch(CancellationTokenSource? cancellation)
+    {
+        try { cancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private static DateTime GetDisplayedStart(EventListFilter filter)
@@ -489,7 +521,8 @@ internal sealed record EventListDialogRequest(
     IReadOnlyList<CalendarEvent> Events,
     EventListFilter Filter,
     IReadOnlyList<GoogleCalendarSelectionItem> Calendars,
-    Func<EventListFilter, Task<IReadOnlyList<CalendarEvent>>> ReloadEventsAsync,
+    bool InitialRecurrenceExpansionWasTruncated,
+    Func<EventListFilter, CancellationToken, Task<CalendarEventSearchResult>> ReloadEventsAsync,
     Func<CalendarEvent, Task> EditEventAsync,
     Func<IReadOnlyList<string>, BulkEventUpdateRequest, Task<BulkEventOperationResult>>? BulkEditAsync = null,
     Func<IReadOnlyList<string>, Task<BulkEventOperationResult>>? BulkDeleteAsync = null);

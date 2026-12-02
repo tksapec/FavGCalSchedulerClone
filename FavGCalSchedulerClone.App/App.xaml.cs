@@ -61,6 +61,7 @@ public partial class App : System.Windows.Application
     {
         _isExiting = true;
         _deactivationCancellation?.Cancel();
+        _serviceProvider?.GetService<MainViewModel>()?.CancelPendingSearch();
         if (_serviceProvider is not null && _startupInitializationCompleted)
         {
             try

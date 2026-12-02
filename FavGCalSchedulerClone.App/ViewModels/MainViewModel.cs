@@ -7,6 +7,7 @@ using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using Microsoft.Win32;
+using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
 
@@ -18,6 +19,7 @@ public sealed partial class MainViewModel : ObservableObject
     private const string ScheduleLocationHistoryKey = "schedule:location-history";
     private readonly CalendarRepository _repository;
     private readonly GoogleCalendarSyncService _syncService;
+    private readonly CalendarEventSearchService _eventSearchService;
     private readonly BackupService _backupService;
     private readonly CalendarCsvService _csvService;
     private readonly FavGCalSchedulerImportService _favGCalImportService;
@@ -128,6 +130,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _repository = repository;
         _syncService = syncService;
+        _eventSearchService = new CalendarEventSearchService(repository);
         _backupService = backupService;
         _csvService = csvService;
         _favGCalImportService = favGCalImportService;
@@ -293,7 +296,13 @@ public sealed partial class MainViewModel : ObservableObject
     public string SearchQuery
     {
         get => _searchQuery;
-        set => SetProperty(ref _searchQuery, value);
+        set
+        {
+            if (SetProperty(ref _searchQuery, value))
+            {
+                CancelPendingSearch();
+            }
+        }
     }
 
     public bool IsSearchResultsVisible

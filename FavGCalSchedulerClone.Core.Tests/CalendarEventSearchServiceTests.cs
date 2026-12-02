@@ -1,0 +1,209 @@
+using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Core.Services;
+using Microsoft.Data.Sqlite;
+
+namespace FavGCalSchedulerClone.Core.Tests;
+
+public sealed class CalendarEventSearchServiceTests
+{
+    [Fact]
+    public async Task AllRange_IncludesStoredEventsBeyondLegacy1900To2100Window_AndReportsRecurrenceHorizon()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        await fixture.SaveAsync("before", new DateTimeOffset(1700, 1, 2, 9, 0, 0, TimeSpan.Zero), "日本語 Alpha");
+        await fixture.SaveAsync("after", new DateTimeOffset(2500, 1, 2, 9, 0, 0, TimeSpan.Zero), "Beta 😀");
+        await fixture.SaveAsync("future-master", new DateTimeOffset(2500, 2, 1, 9, 0, 0, TimeSpan.Zero), "Future series",
+            recurrenceJson: "[\"RRULE:FREQ=DAILY;COUNT=2\"]", googleEventId: "future-master-google");
+        await fixture.SaveAsync("future-exception", new DateTimeOffset(2500, 2, 2, 12, 0, 0, TimeSpan.Zero), "Moved future occurrence",
+            recurringEventId: "future-master-google", originalStart: new DateTimeOffset(2500, 2, 2, 9, 0, 0, TimeSpan.Zero), isRecurrenceException: true);
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "", EventKindFilter.All, EventSearchRange.All, new DateTime(2026, 1, 1)));
+
+        Assert.Equal(["before", "after"], result.Events.Select(item => item.Id));
+        Assert.True(result.HasBoundedRecurrenceExpansion);
+    }
+
+    [Fact]
+    public async Task Search_PreservesSubstringCultureAndExplicitHiddenCalendarSemantics()
+    {
+        await using var fixture = await SearchFixture.CreateAsync(visibleCalendarIds: new HashSet<string>(["visible"], StringComparer.Ordinal));
+        await fixture.SaveAsync("visible-event", new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero), "Meeting Alpha", calendarId: "visible");
+        await fixture.SaveAsync("hidden-event", new DateTimeOffset(2026, 5, 2, 9, 0, 0, TimeSpan.Zero), "Hidden Meeting", calendarId: "hidden");
+
+        var visible = await fixture.SearchAsync(new EventListFilter(
+            "meet", EventKindFilter.Schedule, EventSearchRange.Year, new DateTime(2026, 1, 1)));
+        var explicitHidden = await fixture.SearchAsync(new EventListFilter(
+            "MEETING", EventKindFilter.All, EventSearchRange.Year, new DateTime(2026, 1, 1), CalendarId: "hidden"));
+
+        Assert.Equal(["visible-event"], visible.Events.Select(item => item.Id));
+        Assert.Equal(["hidden-event"], explicitHidden.Events.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task Search_PreservesConcatenatedFieldSubstringAndInclusiveCustomEndDate()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        await fixture.SaveAsync("end-day", new DateTimeOffset(2026, 4, 2, 23, 30, 0, TimeSpan.FromHours(9)), "Alpha", description: "Beta");
+        await fixture.SaveAsync("next-day", new DateTimeOffset(2026, 4, 3, 0, 30, 0, TimeSpan.FromHours(9)), "Alpha", description: "Beta");
+        var loaded = await fixture.LoadCandidatesAsync(
+            new DateTimeOffset(2026, 4, 2, 0, 0, 0, TimeSpan.FromHours(9)),
+            new DateTimeOffset(2026, 4, 3, 0, 0, 0, TimeSpan.FromHours(9)), null!);
+        Assert.Equal("Alpha Beta", loaded.Single(item => item.Id == "end-day").SearchText);
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "pha Beta", EventKindFilter.All, EventSearchRange.Custom, new DateTime(2026, 4, 2),
+            StartDate: new DateTime(2026, 4, 2), EndDate: new DateTime(2026, 4, 2)));
+
+        Assert.Equal(["end-day"], result.Events.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task Search_PropagatesCancellationBeforeRepositoryRead()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Service.SearchAsync(
+            new EventListFilter("x", EventKindFilter.All, EventSearchRange.Year, new DateTime(2026, 1, 1)),
+            fixture.VisibleCalendarIds,
+            _ => false,
+            cancellation.Token));
+    }
+
+    [Fact]
+    public async Task RepositorySearchCandidates_FilterCalendarBeforeMaterializingRows()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        await fixture.SaveAsync("schedule", new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero), "meeting", "visible");
+        await fixture.SaveAsync("other-calendar", new DateTimeOffset(2026, 5, 2, 9, 0, 0, TimeSpan.Zero), "meeting", "hidden");
+        await fixture.SaveAsync("todo", new DateTimeOffset(2026, 5, 3, 9, 0, 0, TimeSpan.Zero), "meeting", "visible", true);
+
+        var candidates = await fixture.LoadCandidatesAsync(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            new HashSet<string>(["visible"], StringComparer.Ordinal));
+
+        Assert.Equal(["schedule", "todo"], candidates.Select(item => item.Id));
+    }
+
+    [Fact]
+    public void RecurrenceExpansion_DoesNotAttachExceptionToAnotherCalendarWithTheSameRemoteMasterId()
+    {
+        var firstStart = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        var masterWork = new CalendarEvent
+        {
+            Id = "work-master-local", GoogleEventId = "shared-master", CalendarId = "work", Title = "Work series",
+            Start = firstStart, End = firstStart.AddHours(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\"]"
+        };
+        var masterPersonal = new CalendarEvent
+        {
+            Id = "personal-master-local", GoogleEventId = "shared-master", CalendarId = "personal", Title = "Personal series",
+            Start = firstStart, End = firstStart.AddHours(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\"]"
+        };
+        var workException = new CalendarEvent
+        {
+            Id = "work-exception", CalendarId = "work", Title = "Moved work occurrence",
+            Start = firstStart.AddHours(3), End = firstStart.AddHours(4), OriginalStart = firstStart,
+            RecurringEventId = "shared-master", IsRecurrenceException = true
+        };
+
+        var expanded = RecurrenceExpansionService.ExpandForRange(
+            [masterWork, masterPersonal, workException],
+            firstStart.AddDays(-1),
+            firstStart.AddDays(3));
+
+        Assert.Single(expanded, item => item.Id == "work-exception");
+        Assert.Contains(expanded, item => item.CalendarId == "personal" && item.Title == "Personal series" && item.Start == firstStart);
+        Assert.Contains(expanded, item => item.CalendarId == "work" && item.Title == "Work series" && item.Start == firstStart.AddDays(1));
+        Assert.Contains(expanded, item => item.CalendarId == "personal" && item.Title == "Personal series" && item.Start == firstStart.AddDays(1));
+    }
+
+    [Fact]
+    public void RecurrenceExpansion_ReportsBudgetExceededAndDoesNotReturnPartialSeries()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
+        var master = new CalendarEvent
+        {
+            Id = "budget-master", CalendarId = "work", Title = "Budget series", Start = start,
+            End = start.AddHours(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=10\"]"
+        };
+
+        var result = RecurrenceExpansionService.ExpandForRangeDetailed(
+            [master], start.AddDays(-1), start.AddDays(12), occurrenceBudget: 2);
+
+        Assert.True(result.WasTruncated);
+        Assert.Single(result.Events);
+        Assert.Equal(master.Id, result.Events[0].Id);
+        Assert.False(result.Events[0].IsGeneratedOccurrence);
+    }
+
+    private sealed class SearchFixture : IAsyncDisposable
+    {
+        private readonly string _databasePath;
+        private readonly CalendarRepository _repository;
+
+        private SearchFixture(string databasePath, CalendarRepository repository, IReadOnlySet<string>? visibleCalendarIds)
+        {
+            _databasePath = databasePath;
+            _repository = repository;
+            VisibleCalendarIds = visibleCalendarIds;
+            Service = new CalendarEventSearchService(repository);
+        }
+
+        public CalendarEventSearchService Service { get; }
+        public IReadOnlySet<string>? VisibleCalendarIds { get; }
+
+        public static async Task<SearchFixture> CreateAsync(IReadOnlySet<string>? visibleCalendarIds = null)
+        {
+            var databasePath = Path.Combine(Path.GetTempPath(), $"calendar-search-{Guid.NewGuid():N}.db");
+            var repository = new CalendarRepository(databasePath);
+            await repository.InitializeAsync();
+            return new SearchFixture(databasePath, repository, visibleCalendarIds);
+        }
+
+        public async Task SaveAsync(
+            string id, DateTimeOffset start, string title, string calendarId = "primary", bool isTodoLike = false,
+            string? description = null, string? recurrenceJson = null, string? googleEventId = null,
+            string? recurringEventId = null, DateTimeOffset? originalStart = null, bool isRecurrenceException = false)
+        {
+            await _repository.SaveEventAsync(new CalendarEvent
+            {
+                Id = id,
+                GoogleEventId = googleEventId,
+                RecurringEventId = recurringEventId,
+                OriginalStart = originalStart,
+                IsRecurrenceException = isRecurrenceException,
+                CalendarId = calendarId,
+                Title = title,
+                Description = isTodoLike ? TodoMarkerService.BuildTodoMarker("A", 0) : description,
+                Start = start,
+                End = start.AddHours(1),
+                RecurrenceJson = recurrenceJson,
+                IsTodoLike = isTodoLike,
+                IsDirty = false
+            });
+        }
+
+        public Task<CalendarEventSearchResult> SearchAsync(EventListFilter filter) => Service.SearchAsync(
+            filter,
+            VisibleCalendarIds,
+            _ => false);
+
+        public Task<IReadOnlyList<CalendarEvent>> LoadCandidatesAsync(
+            DateTimeOffset start, DateTimeOffset end, IReadOnlyCollection<string> calendarIds) =>
+            _repository.LoadEventsAsync(start, end, includeDeleted: true, cancellationToken: default, calendarIds);
+
+        public ValueTask DisposeAsync()
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var path in new[] { _databasePath, $"{_databasePath}-shm", $"{_databasePath}-wal" })
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            return ValueTask.CompletedTask;
+        }
+    }
+}

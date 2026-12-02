@@ -9,7 +9,12 @@ public interface IEventRepository
         DateTimeOffset start,
         DateTimeOffset end,
         bool includeDeleted = false,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? calendarIds = null);
+    Task<IReadOnlyList<CalendarEvent>> LoadAllEventsAsync(
+        bool includeDeleted = false,
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? calendarIds = null);
     Task<IReadOnlyList<CalendarEvent>> LoadTodoEventsAsync();
     Task<IReadOnlyList<CalendarEvent>> LoadDirtyEventsAsync();
     Task<CalendarEvent?> FindEventByGoogleEventIdAsync(string calendarId, string? googleEventId);

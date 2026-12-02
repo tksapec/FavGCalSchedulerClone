@@ -4,8 +4,22 @@ namespace FavGCalSchedulerClone.App.Services;
 
 public static class RecurrenceExpansionService
 {
-    public static IReadOnlyList<CalendarEvent> ExpandForRange(IEnumerable<CalendarEvent> storedEvents, DateTimeOffset rangeStart, DateTimeOffset rangeEnd)
+    public static IReadOnlyList<CalendarEvent> ExpandForRange(
+        IEnumerable<CalendarEvent> storedEvents,
+        DateTimeOffset rangeStart,
+        DateTimeOffset rangeEnd,
+        CancellationToken cancellationToken = default) =>
+        ExpandForRangeDetailed(storedEvents, rangeStart, rangeEnd, int.MaxValue, cancellationToken).Events;
+
+    public static RecurrenceExpansionResult ExpandForRangeDetailed(
+        IEnumerable<CalendarEvent> storedEvents,
+        DateTimeOffset rangeStart,
+        DateTimeOffset rangeEnd,
+        int occurrenceBudget,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(occurrenceBudget);
+        cancellationToken.ThrowIfCancellationRequested();
         var source = storedEvents.ToArray();
         var recurringMasters = source.Where(item => item.IsRecurringMaster && !item.IsDeleted).ToArray();
         var recurrenceExceptions = source
@@ -13,9 +27,12 @@ public static class RecurrenceExpansionService
             .ToArray();
 
         var results = new List<CalendarEvent>();
+        var wasTruncated = false;
+        var remainingBudget = occurrenceBudget;
 
         foreach (var item in source.Where(item => !item.IsRecurringSeriesItem))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!item.IsDeleted && item.Start < rangeEnd && item.End > rangeStart)
             {
                 results.Add(Clone(item));
@@ -24,10 +41,30 @@ public static class RecurrenceExpansionService
 
         foreach (var master in recurringMasters)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var seriesExceptions = recurrenceExceptions
                 .Where(item => BelongsToMaster(item, master))
                 .ToArray();
-            var occurrenceStarts = ExpandMasterOccurrencesSafely(master, rangeStart, rangeEnd);
+            var exceptionsByOriginalStart = IndexExceptionsByOriginalStart(seriesExceptions, master.IsAllDay);
+            IReadOnlyList<DateTimeOffset>? occurrenceStarts;
+            try
+            {
+                occurrenceStarts = RecurrenceSetExpander.ExpandOccurrences(
+                    master, rangeStart, rangeEnd, cancellationToken, remainingBudget);
+            }
+            catch (RecurrenceExpansionLimitException)
+            {
+                occurrenceStarts = null;
+                wasTruncated = true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                occurrenceStarts = null;
+            }
             if (occurrenceStarts is null)
             {
                 // Preserve malformed persisted data in the visible calendar so the user
@@ -44,14 +81,14 @@ public static class RecurrenceExpansionService
 
                 continue;
             }
+            remainingBudget = Math.Max(0, remainingBudget - occurrenceStarts.Count);
 
             var matchedExceptionIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var occurrenceStart in occurrenceStarts)
             {
-                var exception = seriesExceptions
-                    .Where(item => item.OriginalStart is not null)
-                    .OrderByDescending(item => item.UpdatedAt)
-                    .FirstOrDefault(item => MatchesOriginalStart(item.OriginalStart!.Value, occurrenceStart, master.IsAllDay));
+                cancellationToken.ThrowIfCancellationRequested();
+                var exceptionKey = OriginalStartKey(occurrenceStart, master.IsAllDay);
+                exceptionsByOriginalStart.TryGetValue(exceptionKey, out var exception);
                 if (exception is not null)
                 {
                     matchedExceptionIds.Add(exception.Id);
@@ -85,45 +122,34 @@ public static class RecurrenceExpansionService
                          && item.Start < rangeEnd
                          && item.End > rangeStart))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 results.Add(Clone(movedIntoRange));
             }
         }
 
         foreach (var orphanException in source.Where(item => item.IsRecurrenceException && item.RecurringParentId is null && item.RecurringEventId is null && !item.IsDeleted))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (orphanException.Start < rangeEnd && orphanException.End > rangeStart)
             {
                 results.Add(Clone(orphanException));
             }
         }
 
-        return results
+        var events = results
             .OrderBy(item => item.Start)
             .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-    }
-
-    private static IReadOnlyList<DateTimeOffset>? ExpandMasterOccurrencesSafely(
-        CalendarEvent master,
-        DateTimeOffset rangeStart,
-        DateTimeOffset rangeEnd)
-    {
-        try
-        {
-            return RecurrenceSetExpander.ExpandOccurrences(master, rangeStart, rangeEnd);
-        }
-        catch
-        {
-            return null;
-        }
+        return new RecurrenceExpansionResult(events, wasTruncated);
     }
 
     private static bool BelongsToMaster(CalendarEvent exception, CalendarEvent master)
     {
-        return MatchesKey(exception.RecurringParentId, master.Id)
+        return string.Equals(exception.CalendarId, master.CalendarId, StringComparison.Ordinal)
+            && (MatchesKey(exception.RecurringParentId, master.Id)
             || MatchesKey(exception.RecurringParentId, master.GoogleEventId)
             || MatchesKey(exception.RecurringEventId, master.Id)
-            || MatchesKey(exception.RecurringEventId, master.GoogleEventId);
+            || MatchesKey(exception.RecurringEventId, master.GoogleEventId));
     }
 
     private static bool MatchesKey(string? left, string? right)
@@ -172,10 +198,17 @@ public static class RecurrenceExpansionService
         };
     }
 
-    private static bool MatchesOriginalStart(DateTimeOffset left, DateTimeOffset right, bool isAllDay)
-    {
-        return isAllDay
-            ? left.Date == right.Date
-            : left.UtcDateTime == right.UtcDateTime;
-    }
+    private static Dictionary<long, CalendarEvent> IndexExceptionsByOriginalStart(
+        IEnumerable<CalendarEvent> exceptions,
+        bool isAllDay) => exceptions
+            .Where(item => item.OriginalStart is not null)
+            .GroupBy(item => OriginalStartKey(item.OriginalStart!.Value, isAllDay))
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.UpdatedAt).First());
+
+    private static long OriginalStartKey(DateTimeOffset value, bool isAllDay) =>
+        isAllDay ? value.Date.Ticks : value.UtcTicks;
 }
+
+public sealed record RecurrenceExpansionResult(IReadOnlyList<CalendarEvent> Events, bool WasTruncated);
+
+internal sealed class RecurrenceExpansionLimitException : Exception;

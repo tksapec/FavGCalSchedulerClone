@@ -6,6 +6,7 @@ public sealed partial class MainViewModel
 {
     private CalendarViewMode? _searchReturnViewMode;
     private int _searchGeneration;
+    private CancellationTokenSource? _quickSearchCancellation;
 
     public async Task RunCurrentYearSearchAsync()
     {
@@ -14,20 +15,28 @@ public sealed partial class MainViewModel
         var year = CurrentMonth.Year;
         var query = SearchQuery;
         var generation = Interlocked.Increment(ref _searchGeneration);
+        var cancellation = BeginQuickSearch();
 
-        if (!await RunSearchForYearAsync(year, query, generation, previousView, requireCurrentYearMatch: true))
+        try
         {
-            return;
+            if (!await RunSearchForYearAsync(year, query, generation, previousView, cancellation.Token, requireCurrentYearMatch: true))
+            {
+                return;
+            }
+
+            if (!searchWasVisible || previousView != CalendarViewMode.Month)
+            {
+                _searchReturnViewMode = previousView;
+            }
+
+            if (CurrentViewMode != CalendarViewMode.Month)
+            {
+                CurrentViewMode = CalendarViewMode.Month;
+            }
         }
-
-        if (!searchWasVisible || previousView != CalendarViewMode.Month)
+        finally
         {
-            _searchReturnViewMode = previousView;
-        }
-
-        if (CurrentViewMode != CalendarViewMode.Month)
-        {
-            CurrentViewMode = CalendarViewMode.Month;
+            FinishQuickSearch(cancellation);
         }
     }
 
@@ -36,9 +45,18 @@ public sealed partial class MainViewModel
         string query,
         int generation,
         CalendarViewMode expectedView,
+        CancellationToken cancellationToken,
         bool requireCurrentYearMatch = false)
     {
-        var results = await SearchYearEventsAsync(new DateTime(year, 1, 1), query);
+        IReadOnlyList<CalendarEvent> results;
+        try
+        {
+            results = await SearchYearEventsAsync(new DateTime(year, 1, 1), query, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
         if (generation != Volatile.Read(ref _searchGeneration)
             || !string.Equals(SearchQuery, query, StringComparison.Ordinal)
             || CurrentViewMode != expectedView
@@ -75,12 +93,20 @@ public sealed partial class MainViewModel
         var query = SearchQuery;
         var expectedView = CurrentViewMode;
         var generation = Interlocked.Increment(ref _searchGeneration);
-        await RunSearchForYearAsync(year, query, generation, expectedView);
+        var cancellation = BeginQuickSearch();
+        try
+        {
+            await RunSearchForYearAsync(year, query, generation, expectedView, cancellation.Token);
+        }
+        finally
+        {
+            FinishQuickSearch(cancellation);
+        }
     }
 
     private void ClearCurrentYearSearch()
     {
-        Interlocked.Increment(ref _searchGeneration);
+        CancelPendingSearch();
         var returnViewMode = _searchReturnViewMode;
         var selectedSearchResult = SelectedSearchResult;
         _searchReturnViewMode = null;
@@ -102,5 +128,30 @@ public sealed partial class MainViewModel
         }
 
         Status = "検索結果を閉じました。";
+    }
+
+    public void CancelPendingSearch()
+    {
+        Interlocked.Increment(ref _searchGeneration);
+        CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, null));
+    }
+
+    private CancellationTokenSource BeginQuickSearch()
+    {
+        var cancellation = new CancellationTokenSource();
+        CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, cancellation));
+        return cancellation;
+    }
+
+    private void FinishQuickSearch(CancellationTokenSource cancellation)
+    {
+        Interlocked.CompareExchange(ref _quickSearchCancellation, null, cancellation);
+        cancellation.Dispose();
+    }
+
+    private static void CancelSearch(CancellationTokenSource? cancellation)
+    {
+        try { cancellation?.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 }

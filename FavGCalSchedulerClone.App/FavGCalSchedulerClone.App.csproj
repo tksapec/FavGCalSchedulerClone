@@ -20,6 +20,7 @@
     <Compile Remove="Models\EventDisplayColors.cs" />
     <Compile Remove="Models\CalendarWeekNumber.cs" />
     <Compile Remove="Models\CalendarEvent.cs" />
+    <Compile Remove="Models\EventSearchOptions.cs" />
     <Compile Remove="Models\GoogleCalendarDefaults.cs" />
     <Compile Remove="Models\GoogleReminderMetadata.cs" />
     <Compile Remove="Models\TodoMetadata.cs" />

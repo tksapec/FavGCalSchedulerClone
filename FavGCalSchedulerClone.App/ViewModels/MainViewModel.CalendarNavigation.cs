@@ -5,6 +5,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
@@ -154,70 +155,33 @@ public sealed partial class MainViewModel
         return expanded.Where(IsVisible).OrderBy(e => e.Start).ThenBy(e => e.Title).ToArray();
     }
 
-    public async Task<IReadOnlyList<CalendarEvent>> SearchYearEventsAsync(DateTime yearInView, string query)
+    public async Task<IReadOnlyList<CalendarEvent>> SearchYearEventsAsync(
+        DateTime yearInView,
+        string query,
+        CancellationToken cancellationToken = default)
     {
-        return await SearchEventsAsync(new EventListFilter(query, EventKindFilter.All, EventSearchRange.Year, yearInView));
+        return await SearchEventsAsync(
+            new EventListFilter(query, EventKindFilter.All, EventSearchRange.Year, yearInView), cancellationToken);
     }
 
-    public async Task<IReadOnlyList<CalendarEvent>> SearchEventsAsync(EventListFilter filter)
+    public async Task<IReadOnlyList<CalendarEvent>> SearchEventsAsync(
+        EventListFilter filter,
+        CancellationToken cancellationToken = default) =>
+        (await SearchEventsDetailedAsync(filter, cancellationToken)).Events;
+
+    public async Task<CalendarEventSearchResult> SearchEventsDetailedAsync(
+        EventListFilter filter,
+        CancellationToken cancellationToken = default)
     {
-        var (start, end) = ResolveSearchRange(filter);
-        var events = await _repository.LoadEventsAsync(new DateTimeOffset(start), new DateTimeOffset(end), includeDeleted: true);
-        var expanded = RecurrenceExpansionService.ExpandForRange(events, new DateTimeOffset(start), new DateTimeOffset(end));
-        ApplyDisplayColors(expanded);
-        var visible = expanded.AsEnumerable();
-        if (!string.IsNullOrWhiteSpace(filter.CalendarId))
-        {
-            visible = visible.Where(e => string.Equals(e.CalendarId, filter.CalendarId, StringComparison.Ordinal));
-        }
-        else
-        {
-            visible = visible.Where(IsVisible);
-        }
-        visible = visible.Where(item => !TagService.IsDayCellDirective(item));
-
-        visible = filter.KindFilter switch
-        {
-            EventKindFilter.Schedule => visible.Where(e => !e.IsTodoLike),
-            EventKindFilter.Todo => visible.Where(e => e.IsTodoLike),
-            _ => visible
-        };
-
-        var query = filter.Query.Trim();
-        if (string.IsNullOrWhiteSpace(query))
-        {
-            return visible.OrderBy(e => e.Start).ThenBy(e => e.Title).ToArray();
-        }
-
-        return visible
-            .Where(e => e.SearchText.Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            .OrderBy(e => e.Start)
-            .ThenBy(e => e.Title)
-            .ToArray();
-    }
-
-    private static (DateTime Start, DateTime End) ResolveSearchRange(EventListFilter filter)
-    {
-        var date = filter.ReferenceDate.Date;
-        if (filter.Range == EventSearchRange.Custom)
-        {
-            var start = (filter.StartDate ?? date).Date;
-            var end = (filter.EndDate ?? start).Date;
-            if (end < start)
-            {
-                (start, end) = (end, start);
-            }
-
-            return (start, end.AddDays(1));
-        }
-
-        return filter.Range switch
-        {
-            EventSearchRange.Day => (date, date.AddDays(1)),
-            EventSearchRange.Month => (new DateTime(date.Year, date.Month, 1), new DateTime(date.Year, date.Month, 1).AddMonths(1)),
-            EventSearchRange.All => (new DateTime(1900, 1, 1), new DateTime(2100, 1, 1)),
-            _ => (new DateTime(date.Year, 1, 1), new DateTime(date.Year + 1, 1, 1))
-        };
+        var visibleCalendarIds = AvailableCalendars.Count == 0
+            ? null
+            : AvailableCalendars.Where(item => item.IsSelected)
+                .Select(item => item.Id)
+                .ToHashSet(StringComparer.Ordinal);
+        var result = await _eventSearchService.SearchAsync(
+            filter, visibleCalendarIds, TagService.IsDayCellDirective, cancellationToken);
+        ApplyDisplayColors(result.Events);
+        return result;
     }
 
     private void StartRefreshCalendar()

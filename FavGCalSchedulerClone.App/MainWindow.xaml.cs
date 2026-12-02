@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using FavGCalSchedulerClone.Core.Services;
 using FavGCalSchedulerClone.App.Views.Dialogs;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -1538,16 +1539,18 @@ public partial class MainWindow : Window
 
     private async Task ShowEventListDialogAsync(string title, EventListFilter filter)
     {
-        async Task<IReadOnlyList<CalendarEvent>> LoadEventsAsync(EventListFilter requestFilter)
+        Task<CalendarEventSearchResult> LoadEventsAsync(EventListFilter requestFilter, CancellationToken cancellationToken)
         {
-            return await _viewModel.SearchEventsAsync(requestFilter);
+            return _viewModel.SearchEventsDetailedAsync(requestFilter, cancellationToken);
         }
 
+        var initialSearch = await LoadEventsAsync(filter, CancellationToken.None);
         EventListDialog.Show(DialogUi, new EventListDialogRequest(
             title,
-            await LoadEventsAsync(filter),
+            initialSearch.Events,
             filter,
             _viewModel.AvailableCalendars.ToArray(),
+            initialSearch.WasRecurrenceExpansionTruncated,
             LoadEventsAsync,
             calendarEvent => OpenGridEventEditorAsync(calendarEvent),
             async (ids, request) => await _viewModel.BulkUpdateEventsDetailedAsync(ids, request),

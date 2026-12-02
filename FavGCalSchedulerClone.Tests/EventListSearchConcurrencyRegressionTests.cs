@@ -41,7 +41,7 @@ public sealed class EventListSearchConcurrencyRegressionTests
         Assert.Contains("Interlocked.Increment(ref searchGeneration)", source, StringComparison.Ordinal);
         Assert.Contains("generation != Volatile.Read(ref searchGeneration)", source, StringComparison.Ordinal);
 
-        var reloadIndex = source.IndexOf("var refreshed = await request.ReloadEventsAsync(nextFilter);", StringComparison.Ordinal);
+        var reloadIndex = source.IndexOf("var refreshed = await request.ReloadEventsAsync(nextFilter, cancellation.Token);", StringComparison.Ordinal);
         var commitIndex = source.IndexOf("updateCurrentFilter(nextFilter);", StringComparison.Ordinal);
         Assert.True(reloadIndex >= 0, "The search must load results before committing the filter.");
         Assert.True(commitIndex > reloadIndex, "The filter must be committed only after the latest search loads successfully.");

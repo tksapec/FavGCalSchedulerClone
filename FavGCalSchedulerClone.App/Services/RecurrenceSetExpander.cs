@@ -10,13 +10,17 @@ internal static class RecurrenceSetExpander
     public static IReadOnlyList<DateTimeOffset> ExpandOccurrences(
         CalendarEvent masterEvent,
         DateTimeOffset rangeStart,
-        DateTimeOffset rangeEnd)
+        DateTimeOffset rangeEnd,
+        CancellationToken cancellationToken = default,
+        int maxOccurrenceCount = int.MaxValue)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxOccurrenceCount);
+        cancellationToken.ThrowIfCancellationRequested();
         var lines = RecurrenceRuleHelper.ParseLines(masterEvent.RecurrenceJson);
         var inclusionRules = lines.Where(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)).ToArray();
         var exclusionRules = lines.Where(line => line.StartsWith("EXRULE:", StringComparison.OrdinalIgnoreCase)).ToArray();
-        var rDates = ParseDateLines(lines, "RDATE", masterEvent);
-        var exDates = ParseDateLines(lines, "EXDATE", masterEvent);
+        var rDates = ParseDateLines(lines, "RDATE", masterEvent, cancellationToken);
+        var exDates = ParseDateLines(lines, "EXDATE", masterEvent, cancellationToken);
         var duration = masterEvent.End - masterEvent.Start;
         var occurrenceSearchStart = rangeStart - duration;
 
@@ -28,9 +32,11 @@ internal static class RecurrenceSetExpander
         var included = new HashSet<DateTimeOffset>();
         foreach (var ruleLine in inclusionRules)
         {
-            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd))
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken))
             {
                 included.Add(occurrence);
+                EnsureWithinBudget(included.Count, maxOccurrenceCount);
             }
         }
 
@@ -41,13 +47,16 @@ internal static class RecurrenceSetExpander
 
         foreach (var rDate in rDates.Where(value => value < rangeEnd && value + duration > rangeStart))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             included.Add(rDate);
+            EnsureWithinBudget(included.Count, maxOccurrenceCount);
         }
 
         var excluded = new HashSet<DateTimeOffset>(exDates);
         foreach (var ruleLine in exclusionRules)
         {
-            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd))
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken))
             {
                 excluded.Add(occurrence);
             }
@@ -59,11 +68,20 @@ internal static class RecurrenceSetExpander
             .ToArray();
     }
 
+    private static void EnsureWithinBudget(int occurrenceCount, int maxOccurrenceCount)
+    {
+        if (occurrenceCount > maxOccurrenceCount)
+        {
+            throw new RecurrenceExpansionLimitException();
+        }
+    }
+
     private static IEnumerable<DateTimeOffset> ExpandRule(
         CalendarEvent masterEvent,
         string ruleLine,
         DateTimeOffset rangeStart,
-        DateTimeOffset rangeEnd)
+        DateTimeOffset rangeEnd,
+        CancellationToken cancellationToken)
     {
         var separatorIndex = ruleLine.IndexOf(':');
         if (separatorIndex < 0 || separatorIndex >= ruleLine.Length - 1)
@@ -81,8 +99,13 @@ internal static class RecurrenceSetExpander
 
         foreach (var occurrence in recurrenceEvent
                      .GetOccurrences(evaluationStart)
-                     .TakeWhile(item => item.Period.StartTime < evaluationEnd))
+                     .TakeWhile(item =>
+                     {
+                         cancellationToken.ThrowIfCancellationRequested();
+                         return item.Period.StartTime < evaluationEnd;
+                     }))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var candidate = FromCalDateTime(occurrence.Period.StartTime, masterEvent.Start.Offset);
             if (candidate < rangeEnd && candidate + (masterEvent.End - masterEvent.Start) > rangeStart)
             {
@@ -94,11 +117,13 @@ internal static class RecurrenceSetExpander
     private static IReadOnlySet<DateTimeOffset> ParseDateLines(
         IReadOnlyList<string> lines,
         string propertyName,
-        CalendarEvent masterEvent)
+        CalendarEvent masterEvent,
+        CancellationToken cancellationToken)
     {
         var results = new HashSet<DateTimeOffset>();
         foreach (var line in lines)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!line.StartsWith(propertyName, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -115,6 +140,7 @@ internal static class RecurrenceSetExpander
             foreach (var token in line[(separatorIndex + 1)..]
                          .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!TryParseRecurrenceDate(token, masterEvent.Start.Offset, timeZoneId, out var recurrenceDate))
                 {
                     throw new InvalidDataException($"{propertyName} contains an invalid date: {token}");

@@ -348,30 +348,32 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         DateTimeOffset start,
         DateTimeOffset end,
         bool includeDeleted = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? calendarIds = null)
     {
         await using var connection = OpenConnection();
         await using var command = connection.CreateCommand();
         var deletedPredicate = includeDeleted ? "" : " AND is_deleted = 0";
+        var searchPredicate = AddSearchCandidateParameters(command, calendarIds);
         command.CommandText = $"""
             WITH candidate_ids(id) AS (
                 SELECT id
                 FROM events
                 WHERE start_utc_ticks < $end_utc_ticks
-                  AND end_utc_ticks > $start_utc_ticks{deletedPredicate}
+                  AND end_utc_ticks > $start_utc_ticks{deletedPredicate}{searchPredicate}
                 UNION
                 SELECT id
                 FROM events
                 WHERE recurrence_json IS NOT NULL
                   AND is_recurrence_exception = 0
-                  AND start_utc_ticks < $end_utc_ticks{deletedPredicate}
+                  AND start_utc_ticks < $end_utc_ticks{deletedPredicate}{searchPredicate}
                 UNION
                 SELECT id
                 FROM events
                 WHERE is_recurrence_exception = 1
                   AND original_start_utc_ticks IS NOT NULL
                   AND original_start_utc_ticks >= $start_utc_ticks
-                  AND original_start_utc_ticks < $end_utc_ticks{deletedPredicate}
+                  AND original_start_utc_ticks < $end_utc_ticks{deletedPredicate}{searchPredicate}
             )
             SELECT events.id, google_event_id, recurring_event_id, recurring_parent_id, original_start, is_recurrence_exception,
                    calendar_id, title, description, location, start, end, is_all_day,
@@ -383,6 +385,53 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         command.Parameters.AddWithValue("$start_utc_ticks", start.UtcTicks);
         command.Parameters.AddWithValue("$end_utc_ticks", end.UtcTicks);
         return await ReadEventsAsync(command, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<CalendarEvent>> LoadAllEventsAsync(
+        bool includeDeleted = false,
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<string>? calendarIds = null)
+    {
+        await using var connection = OpenConnection();
+        await using var command = connection.CreateCommand();
+        var searchPredicate = AddSearchCandidateParameters(command, calendarIds);
+        var deletedPredicate = includeDeleted ? "" : " AND is_deleted = 0";
+        command.CommandText = $"""
+            SELECT id, google_event_id, recurring_event_id, recurring_parent_id, original_start, is_recurrence_exception,
+                   calendar_id, title, description, location, start, end, is_all_day,
+                   color_id, reminder_minutes_before_start, app_reminder_enabled, google_email_reminder_enabled, recurrence_json, is_deleted, updated_at, last_synced_at, is_dirty, is_todo_like, dirty_fields, google_reminder_metadata_json, app_reminder_minutes_json, google_email_reminder_minutes_json, last_synced_google_etag
+            FROM events
+            WHERE 1 = 1{deletedPredicate}{searchPredicate}
+            ORDER BY start_utc_ticks, title
+            """;
+        return await ReadEventsAsync(command, cancellationToken);
+    }
+
+    private static string AddSearchCandidateParameters(
+        SqliteCommand command,
+        IReadOnlyCollection<string>? calendarIds)
+    {
+        var predicates = new List<string>();
+        if (calendarIds is not null)
+        {
+            var distinctIds = calendarIds.Distinct(StringComparer.Ordinal).ToArray();
+            if (distinctIds.Length == 0)
+            {
+                predicates.Add("1 = 0");
+            }
+            else
+            {
+                var names = new string[distinctIds.Length];
+                for (var index = 0; index < distinctIds.Length; index++)
+                {
+                    names[index] = $"$search_calendar_{index}";
+                    command.Parameters.AddWithValue(names[index], distinctIds[index]);
+                }
+                predicates.Add($"calendar_id IN ({string.Join(", ", names)})");
+            }
+        }
+
+        return predicates.Count == 0 ? "" : $" AND {string.Join(" AND ", predicates)}";
     }
 
     public async Task<IReadOnlyList<CalendarEvent>> LoadTodoEventsAsync()
