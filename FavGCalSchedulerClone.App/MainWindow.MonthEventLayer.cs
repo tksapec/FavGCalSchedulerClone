@@ -8,6 +8,25 @@ namespace FavGCalSchedulerClone.App;
 
 public partial class MainWindow
 {
+    private async void MonthEventLayer_SegmentInvoked(object? sender, MonthEventSegmentInvokedEventArgs e)
+    {
+        await RunUiActionAsync(async () =>
+        {
+            if (e.Segment.Event is not { } calendarEvent) return;
+            if (!e.IsSelected)
+            {
+                _viewModel.SelectedEvent = null;
+                return;
+            }
+            _viewModel.SelectEventSegment(e.Segment);
+            if (!e.Activate) return;
+            if (calendarEvent.IsTodoLike)
+                await OpenSelectedEventEditorAsync();
+            else
+                await OpenSelectedScheduleEditorReliablyAsync();
+        }, nameof(MonthEventLayer_SegmentInvoked));
+    }
+
     private async void MonthDayList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         await RunUiActionAsync(async () =>

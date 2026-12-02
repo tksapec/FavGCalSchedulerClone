@@ -172,4 +172,60 @@ public sealed record SyncDiagnosticsSnapshot(
     IReadOnlyList<SyncCalendarDiagnostic> Calendars,
     int DirtyCount,
     IReadOnlyList<SyncDirtyItem> DirtyItems,
-    IReadOnlyList<SyncFailureDiagnostic> Failures);
+    IReadOnlyList<SyncFailureDiagnostic> Failures)
+{
+    public IReadOnlyList<SyncCreateOperationDiagnostic> CreateOperations { get; init; } = [];
+    public IReadOnlyList<SyncDuplicateMappingDiagnostic> DuplicateMappings { get; init; } = [];
+}
+
+public sealed record SyncCreateOperationDiagnostic(
+    string OperationId,
+    string LocalEventId,
+    string State,
+    string? ReasonCode,
+    string? Diagnostic,
+    string LocalCalendarId,
+    string? IntentCalendarId,
+    string? RemoteEventId,
+    string? AccountBindingId,
+    DateTimeOffset UpdatedAt,
+    int OperationCountForLocal,
+    bool LocalEventExists,
+    bool LocalIsDirty,
+    bool LocalIsDeleted,
+    string? LocalGoogleEventId,
+    bool CanPreviewReconciliation,
+    string ResolutionBlockReason)
+{
+    public string LocalRowStateText => !LocalEventExists ? "孤児 (予定なし)"
+        : LocalIsDeleted ? "削除済み"
+        : LocalIsDirty ? "未同期変更あり"
+        : "ローカル行あり";
+    public string ReasonText => !string.IsNullOrWhiteSpace(Diagnostic) ? Diagnostic!
+        : !string.IsNullOrWhiteSpace(ReasonCode) ? ReasonCode!
+        : ResolutionBlockReason;
+}
+
+public sealed record SyncDuplicateEventMapping(
+    string CalendarId,
+    string GoogleEventId,
+    string LocalEventId,
+    bool IsDeleted,
+    bool IsDirty);
+
+public sealed record SyncDuplicateMappingDiagnostic(
+    string CalendarId,
+    string RemoteEventId,
+    IReadOnlyList<string> LocalEventIds,
+    IReadOnlyList<string> OperationIds,
+    bool IsEventMappingDuplicate,
+    bool IsIntentMappingDuplicate)
+{
+    public string LocalEventIdsText => string.Join(", ", LocalEventIds);
+    public string OperationIdsText => string.Join(", ", OperationIds);
+    public string RelationText => string.Join(" / ", new[]
+    {
+        IsEventMappingDuplicate ? "予定ID重複" : null,
+        IsIntentMappingDuplicate ? "intent重複" : null
+    }.Where(value => value is not null));
+}

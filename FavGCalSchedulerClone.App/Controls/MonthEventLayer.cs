@@ -7,6 +7,9 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Automation;
 using FavGCalSchedulerClone.App.Models;
 
 namespace FavGCalSchedulerClone.App.Controls;
@@ -42,6 +45,7 @@ public sealed class MonthEventLayer : FrameworkElement
     private static readonly Pen NormalBorderPen = CreateFrozenPen("#64748B", 1);
     private static readonly Pen SelectedBorderPen = CreateFrozenPen("#1D4ED8", 2);
     private static readonly Pen TodoBorderPen = CreateFrozenPen("#475569", 1);
+    private static readonly Pen KeyboardFocusPen = CreateFrozenPen("#111827", 1);
     private static readonly Brush TodoCheckBrush = ResolveBrush("#DC2626");
 
     private readonly HashSet<CalendarEventSegment> _observedSegments = [];
@@ -49,6 +53,7 @@ public sealed class MonthEventLayer : FrameworkElement
     private INotifyCollectionChanged? _subscribedCollection;
     private CalendarEventSegment? _toolTipSegment;
     private ToolTip? _activeEventToolTip;
+    private int _keyboardSegmentIndex = -1;
     private readonly System.Windows.Threading.DispatcherTimer _toolTipCloseTimer;
 
     public static readonly DependencyProperty SegmentsProperty = DependencyProperty.Register(
@@ -71,6 +76,7 @@ public sealed class MonthEventLayer : FrameworkElement
     public MonthEventLayer()
     {
         SnapsToDevicePixels = true;
+        Focusable = true;
         _toolTipCloseTimer = new System.Windows.Threading.DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(250)
@@ -91,6 +97,51 @@ public sealed class MonthEventLayer : FrameworkElement
         get => (double)GetValue(EventFontSizeProperty);
         set => SetValue(EventFontSizeProperty, value);
     }
+
+    public event EventHandler<MonthEventSegmentInvokedEventArgs>? SegmentInvoked;
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new MonthEventLayerAutomationPeer(this);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        var segments = GetAccessibleSegments();
+        if (segments.Length == 0) return;
+
+        if (e.Key is Key.Down or Key.Right or Key.Up or Key.Left)
+        {
+            var delta = e.Key is Key.Down or Key.Right ? 1 : -1;
+            var targetIndex = _keyboardSegmentIndex < 0
+                ? delta > 0 ? 0 : segments.Length - 1
+                : _keyboardSegmentIndex + delta;
+            if (targetIndex < 0 || targetIndex >= segments.Length)
+                return;
+            _keyboardSegmentIndex = targetIndex;
+            SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segments[_keyboardSegmentIndex], false));
+            InvalidateVisual();
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Enter or Key.Space)
+        {
+            if (_keyboardSegmentIndex < 0) _keyboardSegmentIndex = 0;
+            SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segments[_keyboardSegmentIndex], true));
+            e.Handled = true;
+        }
+    }
+
+    internal void InvokeAutomationSegment(CalendarEventSegment segment, bool activate = true) =>
+        SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segment, activate));
+
+    internal void RemoveAutomationSelection(CalendarEventSegment segment)
+    {
+        if (segment.IsSelected)
+            SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segment, false, isSelected: false));
+    }
+
+    internal CalendarEventSegment[] GetAccessibleSegments() => Segments?
+        .Where(segment => segment.IsVisible && segment.Event is not null
+            && segment.Lane >= 0 && segment.Lane * LanePitch < RenderSize.Height)
+        .OrderBy(segment => segment.Lane).ToArray() ?? [];
 
     public CalendarEventSegment? HitTestSegment(Point point)
     {
@@ -161,6 +212,17 @@ public sealed class MonthEventLayer : FrameworkElement
             }
 
             DrawSegment(drawingContext, segment, top, pixelsPerDip);
+        }
+
+        if (IsKeyboardFocusWithin)
+        {
+            var keyboardSegments = GetAccessibleSegments();
+            if (_keyboardSegmentIndex >= 0 && _keyboardSegmentIndex < keyboardSegments.Length)
+            {
+                var top = keyboardSegments[_keyboardSegmentIndex].Lane * LanePitch + BarTopOffset;
+                drawingContext.DrawRectangle(null, KeyboardFocusPen, new Rect(0.5, top + 0.5,
+                    Math.Max(0, RenderSize.Width - 1), Math.Max(0, BarHeight - 1)));
+            }
         }
     }
 
@@ -486,4 +548,72 @@ public sealed class MonthEventLayer : FrameworkElement
             }
         });
     }
+}
+
+public sealed class MonthEventSegmentInvokedEventArgs(CalendarEventSegment segment, bool activate, bool isSelected = true) : EventArgs
+{
+    public CalendarEventSegment Segment { get; } = segment;
+    public bool Activate { get; } = activate;
+    public bool IsSelected { get; } = isSelected;
+}
+
+internal sealed class MonthEventLayerAutomationPeer(MonthEventLayer owner) : FrameworkElementAutomationPeer(owner), ISelectionProvider
+{
+    protected override string GetClassNameCore() => nameof(MonthEventLayer);
+    protected override string GetNameCore() => AutomationProperties.GetName(Owner) is { Length: > 0 } name ? name : "月表示の予定";
+    protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.List;
+    public bool CanSelectMultiple => false;
+    public bool IsSelectionRequired => false;
+    public IRawElementProviderSimple[] GetSelection() => owner.GetAccessibleSegments()
+        .Where(segment => segment.IsSelected)
+        .Select(segment => ProviderFromPeer(new MonthEventSegmentAutomationPeer(owner, segment)))
+        .ToArray();
+    public override object? GetPattern(PatternInterface patternInterface) => patternInterface == PatternInterface.Selection ? this : null;
+
+    protected override List<AutomationPeer>? GetChildrenCore()
+    {
+        var children = owner.GetAccessibleSegments()
+            .Select(segment => (AutomationPeer)new MonthEventSegmentAutomationPeer(owner, segment))
+            .ToList();
+        return children is { Count: > 0 } ? children : null;
+    }
+}
+
+internal sealed class MonthEventSegmentAutomationPeer(MonthEventLayer owner, CalendarEventSegment segment) : FrameworkElementAutomationPeer(owner), IInvokeProvider, ISelectionItemProvider
+{
+    protected override string GetClassNameCore() => "CalendarEvent";
+    protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+    protected override string GetNameCore() => $"{segment.Date:yyyy年M月d日} {segment.Event?.Title}".Trim();
+    protected override bool IsContentElementCore() => true;
+    protected override bool IsControlElementCore() => true;
+    protected override List<AutomationPeer>? GetChildrenCore() => null;
+    protected override Rect GetBoundingRectangleCore()
+    {
+        if (segment.Lane < 0 || segment.Lane * MonthEventLayer.LanePitch >= owner.RenderSize.Height || !owner.IsVisible)
+            return Rect.Empty;
+        try
+        {
+            var top = segment.Lane * MonthEventLayer.LanePitch + MonthEventLayer.BarTopOffset;
+            var topLeft = owner.PointToScreen(new Point(0, top));
+            var bottomRight = owner.PointToScreen(new Point(owner.RenderSize.Width, top + MonthEventLayer.BarHeight));
+            return new Rect(topLeft, bottomRight);
+        }
+        catch (InvalidOperationException)
+        {
+            return Rect.Empty;
+        }
+    }
+    protected override bool IsOffscreenCore() => GetBoundingRectangleCore().IsEmpty;
+    public bool IsSelected => segment.IsSelected;
+    public IRawElementProviderSimple SelectionContainer => ProviderFromPeer(FrameworkElementAutomationPeer.CreatePeerForElement(owner)!);
+    public void AddToSelection() => Select();
+    public void RemoveFromSelection() => owner.RemoveAutomationSelection(segment);
+    public void Select() => owner.InvokeAutomationSegment(segment, activate: false);
+    public override object? GetPattern(PatternInterface patternInterface) => patternInterface switch
+    {
+        PatternInterface.Invoke => this,
+        PatternInterface.SelectionItem => this,
+        _ => null
+    };
+    void IInvokeProvider.Invoke() => owner.InvokeAutomationSegment(segment);
 }

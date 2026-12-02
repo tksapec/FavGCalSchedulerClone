@@ -1,4 +1,19 @@
-﻿# Phase 8M～8N Final Cloud closure (2026-12-02)
+﻿# Phase 8O～8P Audit and Functional Gate (2026-12-02)
+
+開発ブランチ `renewal/develop`、開始SHA `ce9b7cd7e514d864cc730990c061c228c60358cb`。指示書SHA `45f696a79d6de62a76cdad9604ea5ea90543f35b` のCOMMON/8M–8N/8O–8Pを参照専用で確認し、指示ブランチはmergeしていない。認証方式、TFM、NuGet版、DB schemaは変更なし。実Google/OAuth/ユーザDB/GitHub Actions不使用。
+
+- **同期センター診断**: `SyncDiagnosticsSnapshot`にcreate operation単位の行を追加し、孤児、clean rowに残るoperation、複数intent、重複mappingを一覧表示する。安全な`Held/OutcomeUnknown`単一operationだけ既存one-use preview→利用者確認→再GET/CAS導線へ接続。それ以外の自動解決・再POST・削除は追加しない。合成SQLiteの診断testで複数intent/孤児/clean row/duplicate mapping、Google API 0回、DB不変を確認。
+- **診断export**: 既定CSV/logをWPF非依存allowlist formatterに切替。共有用は集計/分類/操作/状態/日付/HTTP status/countのみで予定名、local/Google/calendar ID、token、payload、自由記述エラーを出さない。個人用詳細CSVは保存前警告を表示するが、認証情報と生エラーは含めない。synthetic sentinel test通過。実際のWindows保存dialog操作は未実施。
+- **QuickSearch**: MainViewModelから既存`SearchEventsPageAsync`へ接続し、通常予定はDB 200行/pageだけをUIに保持する。前/次、件数・範囲、snapshot invalidation、recurrenceによる部分結果の案内を表示。Core page-state tests通過。全件結果は追加保持しない。
+- **繰返し予定**: 再展開cacheは実装しなかった。現在のrepository fingerprintは各検索時にDB状態を調べるが、expanded resultを再利用する間にevent write、sync、bulk edit、import、restore全てを覆うrevision/epoch契約がない。安全に無効化できる証拠なしのcacheはstale結果を返す恐れがあるため、既存の正確なbounded expansion/cancellationを維持。performance benchmarkと拡張結果再利用は未達。
+- **月表示アクセシビリティ**: DrawingContext描画を維持しつつ、各予定のAutomationPeerで日付/件名、selection/invoke patternを提供。矢印キーで予定を選択、Enter/Spaceで編集を起動。Windows UI Automation tree、NVDA、focus visual、複数週segmentの実機確認は未実施。
+- **配布検証**: 公式PowerShell 7.7.0を既存SHA256照合済み一時環境で使用し、隔離workspaceで`publish-release.ps1`のFDD/SCDを実行。FDD manifest 29 payload/30 checksum、SCD 483/484、全SHA256一致。両manifestの依存18件は全てlicenseが`UNKNOWN`となった。linux cache path/filenameを修正して再検証したが同じ結果で、license抽出不具合は未解決のまま。成果物/tmpのみ、Windows起動/署名/公開なし。
+- **監査**: 現行manifestは366件、326監査完了/40部分調査/0未調査。今回追加5件（QuickSearchPageState、診断formatter、対応するCore tests3件）は全読解・直接test確認で完了へ追加。Windows-targeted test 19件と管理文書3件およびproduction残17件は全件閉鎖できておらず、40件の静的監査完了目標は未達。詳細は`AUDIT_COVERAGE_CURRENT.csv`。
+- **検証**: `DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh test` **433 passed / 0 failed / 0 skipped**。Release Windows-targeted solution buildはMSBuild worker異常終了を一度確認、同一コードを`dotnet build ... -m:1`で再実行し**0 warning / 0 error**で成功。Windows-targeted testsはコンパイルのみで実行していない。
+
+Phase 8O–8P gateは**未達**。同期診断、既定export privacy、DB paging、month keyboard/UIAのCloud実装は接続済みだが、全40件静的監査、recurrence expansion reuse/performance、Windows accessibility runtime、残る同期/restore conflict matrixが未完了。
+
+# Phase 8M～8N Final Cloud closure (2026-12-02)
 
 開始SHA `c5609ac7d125e4ae96c9027d8af0d9de4bfd3d4e`、開発ブランチ `renewal/develop`。指示書SHA `aada07536f1126178b57e2edff1e91d6c1abe989` のCOMMON/8K–8L/8M–8Nを参照専用で読了。認証方式、TFM、依存版、DB schemaは変更なし。Google実データ/OAuth/ユーザDB/GitHub Actionsは不使用。
 

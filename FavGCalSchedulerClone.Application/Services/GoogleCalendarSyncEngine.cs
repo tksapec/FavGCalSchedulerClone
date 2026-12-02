@@ -1016,9 +1016,50 @@ public class GoogleCalendarSyncEngine
         var failures = await LoadFailureDiagnosticsAsync();
         var dirtyEvents = await _repository.LoadDirtyEventsAsync();
         var createOperations = await _repository.LoadSyncCreateOperationsAsync();
+        var localEventsById = new Dictionary<string, CalendarEvent?>(StringComparer.Ordinal);
+        foreach (var localId in createOperations.Select(operation => operation.LocalEventId).Distinct(StringComparer.Ordinal))
+        {
+            localEventsById[localId] = await _repository.FindEventByIdAsync(localId);
+        }
         var createOperationsByLocalId = createOperations
             .GroupBy(operation => operation.LocalEventId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.UpdatedAtUtcTicks).First(), StringComparer.Ordinal);
+        var operationCountsByLocalId = createOperations
+            .GroupBy(operation => operation.LocalEventId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var binding = settings.GoogleCalendarSyncBinding;
+        var diagnosticCalendarIds = ResolveTargetCalendarIds(settings, dirtyEvents)
+            .Concat(createOperations.SelectMany(operation => new[] { operation.CalendarId, operation.LocalCalendarId }))
+            .OfType<string>()
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.Ordinal);
+        if (binding is not null)
+        {
+            diagnosticCalendarIds.Add(binding.PrimaryCalendarId);
+            diagnosticCalendarIds.Add(GoogleCalendarDefaults.PrimaryCalendarId);
+        }
+        var mappingRows = await _repository.LoadGoogleEventMappingsAsync(diagnosticCalendarIds.ToArray());
+        string CanonicalCalendarId(string calendarId) =>
+            string.Equals(calendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(binding?.PrimaryCalendarId)
+                    ? binding.PrimaryCalendarId
+                    : calendarId;
+        var eventMappingsByRemote = mappingRows
+            .GroupBy(item => (CalendarId: CanonicalCalendarId(item.CalendarId), item.GoogleEventId))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var operationsByRemote = createOperations
+            .Where(item => !string.IsNullOrWhiteSpace(item.RemoteEventId)
+                && !string.IsNullOrWhiteSpace(item.CalendarId))
+            .GroupBy(item => (CalendarId: CanonicalCalendarId(item.CalendarId!), RemoteId: item.RemoteEventId!))
+            .ToDictionary(group => group.Key, group => group.ToArray());
+        var duplicateEventKeys = eventMappingsByRemote
+            .Where(pair => pair.Value.Select(item => item.LocalEventId).Distinct(StringComparer.Ordinal).Count() > 1)
+            .Select(pair => pair.Key)
+            .ToHashSet();
+        var duplicateOperationKeys = operationsByRemote
+            .Where(pair => pair.Value.Length > 1)
+            .Select(pair => pair.Key)
+            .ToHashSet();
         var dirtyIds = dirtyEvents.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var activeFailures = failures
             .Where(failure => string.IsNullOrWhiteSpace(failure.LocalId) || dirtyIds.Contains(failure.LocalId))
@@ -1039,7 +1080,102 @@ public class GoogleCalendarSyncEngine
                 activeFailures.LastOrDefault(failure => string.Equals(failure.LocalId, item.Id, StringComparison.Ordinal)),
                 createOperationsByLocalId.GetValueOrDefault(item.Id)))
             .ToArray();
-        return new SyncDiagnosticsSnapshot(history.FirstOrDefault(), history, calendars, dirtyEvents.Count, dirtyItems, activeFailures);
+
+        var operationDiagnostics = new List<SyncCreateOperationDiagnostic>();
+        foreach (var operation in createOperations)
+        {
+            var local = localEventsById[operation.LocalEventId];
+            var count = operationCountsByLocalId[operation.LocalEventId];
+            var canonicalCalendar = CanonicalCalendarId(operation.CalendarId ?? operation.LocalCalendarId ?? string.Empty);
+            var remoteId = operation.RemoteEventId ?? operation.OperationId;
+            var remoteKey = (CalendarId: canonicalCalendar, RemoteId: remoteId);
+            var hasDuplicateRemoteMapping = duplicateEventKeys.Contains(remoteKey)
+                || duplicateOperationKeys.Contains(remoteKey)
+                || (eventMappingsByRemote.TryGetValue(remoteKey, out var existingMappings)
+                    && existingMappings.Any(mapping => local is null || !string.Equals(mapping.LocalEventId, local.Id, StringComparison.Ordinal)));
+            var blockReason = GetCreateReconciliationBlockReason(operation, local, count, settings, canonicalCalendar, hasDuplicateRemoteMapping);
+            var isUnresolved = operation.State != SyncCreateOperationState.Confirmed
+                || local is null
+                || count > 1
+                || hasDuplicateRemoteMapping;
+            if (!isUnresolved) continue;
+            operationDiagnostics.Add(new SyncCreateOperationDiagnostic(
+                operation.OperationId,
+                operation.LocalEventId,
+                operation.State.ToString(),
+                operation.ReasonCode,
+                operation.Diagnostic,
+                operation.LocalCalendarId ?? local?.CalendarId ?? "(不明)",
+                operation.CalendarId,
+                operation.RemoteEventId ?? operation.OperationId,
+                operation.AccountBindingId,
+                new DateTimeOffset(Math.Clamp(operation.UpdatedAtUtcTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), TimeSpan.Zero),
+                count,
+                local is not null,
+                local?.IsDirty ?? false,
+                local?.IsDeleted ?? false,
+                local?.GoogleEventId,
+                string.IsNullOrEmpty(blockReason),
+                blockReason));
+        }
+
+        var duplicateDiagnostics = new List<SyncDuplicateMappingDiagnostic>();
+        foreach (var key in duplicateEventKeys.Union(duplicateOperationKeys))
+        {
+            var eventRows = eventMappingsByRemote.GetValueOrDefault(key) ?? [];
+            var operations = operationsByRemote.GetValueOrDefault(key) ?? [];
+            duplicateDiagnostics.Add(new SyncDuplicateMappingDiagnostic(
+                key.CalendarId,
+                key.Item2,
+                eventRows.Select(item => item.LocalEventId).Concat(operations.Select(item => item.LocalEventId))
+                    .Distinct(StringComparer.Ordinal).OrderBy(item => item, StringComparer.Ordinal).ToArray(),
+                operations.Select(item => item.OperationId).Distinct(StringComparer.Ordinal).OrderBy(item => item, StringComparer.Ordinal).ToArray(),
+                duplicateEventKeys.Contains(key),
+                duplicateOperationKeys.Contains(key)));
+        }
+
+        return new SyncDiagnosticsSnapshot(history.FirstOrDefault(), history, calendars, dirtyEvents.Count, dirtyItems, activeFailures)
+        {
+            CreateOperations = operationDiagnostics.OrderBy(item => item.UpdatedAt).ThenBy(item => item.LocalEventId, StringComparer.Ordinal).ToArray(),
+            DuplicateMappings = duplicateDiagnostics.OrderBy(item => item.CalendarId, StringComparer.Ordinal).ThenBy(item => item.RemoteEventId, StringComparer.Ordinal).ToArray()
+        };
+    }
+
+    private static string GetCreateReconciliationBlockReason(
+        SyncCreateOperation operation,
+        CalendarEvent? local,
+        int operationCount,
+        AppSettings settings,
+        string canonicalCalendarId,
+        bool duplicateRemoteMapping)
+    {
+        if (operationCount != 1)
+            return $"同じローカル予定を参照する作成操作が複数あります ({operationCount} 件)。統合せず保留してください。";
+        if (local is null)
+            return "ローカル予定が見つかりません。孤立操作として保留し、別予定へ割り当てないでください。";
+        if (local.IsDeleted)
+            return "ローカル予定は削除済みです。Google側の予定を自動変更せず保留してください。";
+        if (operation.State is not (SyncCreateOperationState.OutcomeUnknown or SyncCreateOperationState.Held))
+            return $"状態 {operation.State} は明示再照合の対象外です。通常の同期処理を確認してください。";
+        if (!string.Equals(local.CalendarId, operation.LocalCalendarId, StringComparison.Ordinal))
+            return "ローカルカレンダーがintent作成時の値と異なるため保留してください。";
+        if (settings.GoogleCalendarSyncBinding is not { } binding)
+            return "Googleアカウントbindingが設定されていないため、再照合できません。";
+        if (!string.Equals(operation.AccountBindingId, binding.BindingId, StringComparison.Ordinal))
+            return "Googleアカウントbindingが一致しないため、現在のアカウントへ結び付けないでください。";
+        var expectedCalendar = string.Equals(local.CalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+            ? binding.PrimaryCalendarId
+            : local.CalendarId;
+        if (!string.Equals(operation.CalendarId, expectedCalendar, StringComparison.Ordinal)
+            || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal)
+            || !string.Equals(canonicalCalendarId, expectedCalendar, StringComparison.Ordinal))
+            return "canonical calendarまたは安定IDが現在のintentと一致しないため保留してください。";
+        if (!string.IsNullOrWhiteSpace(local.GoogleEventId)
+            && !string.Equals(local.GoogleEventId, operation.OperationId, StringComparison.Ordinal))
+            return "ローカル行に別のGoogle IDが割り当てられているため保留してください。";
+        if (duplicateRemoteMapping)
+            return "安定IDに複数のローカル行または作成操作が関連付いています。自動統合せず保留してください。";
+        return string.Empty;
     }
 
     public async Task<CreateReconciliationPreview> PreviewCreateReconciliationAsync(

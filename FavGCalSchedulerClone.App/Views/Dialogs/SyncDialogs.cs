@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
@@ -129,6 +130,8 @@ internal static class SyncDialogs
         var dirtyItems = new ObservableCollection<SyncDirtyItem>(diagnostics.DirtyItems);
         var failureItems = new ObservableCollection<SyncFailureDiagnostic>(diagnostics.Failures);
         var historyItems = new ObservableCollection<SyncResult>(diagnostics.History);
+        var createOperationItems = new ObservableCollection<SyncCreateOperationDiagnostic>(diagnostics.CreateOperations);
+        var duplicateMappingItems = new ObservableCollection<SyncDuplicateMappingDiagnostic>(diagnostics.DuplicateMappings);
         Action updateRetryFailuresState = static () => { };
         Action updateDirtyActionState = static () => { };
         Action updateOtherActionState = static () => { };
@@ -163,6 +166,8 @@ internal static class SyncDialogs
                 ReplaceAll(dirtyItems, currentDiagnostics.DirtyItems);
                 ReplaceAll(failureItems, currentDiagnostics.Failures);
                 ReplaceAll(historyItems, currentDiagnostics.History);
+                ReplaceAll(createOperationItems, currentDiagnostics.CreateOperations);
+                ReplaceAll(duplicateMappingItems, currentDiagnostics.DuplicateMappings);
                 summary.Text = BuildDiagnosticsSummary(currentDiagnostics);
                 updateRetryFailuresState();
                 updateDirtyActionState();
@@ -196,6 +201,7 @@ internal static class SyncDialogs
         var retryFailures = new Button { Content = "失敗分を再同期", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
         var exportDirty = new Button { Content = "未同期CSV出力", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
         var exportLog = new Button { Content = "診断ログ出力", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
+        var exportPersonal = new Button { Content = "個人用詳細CSV...", MinWidth = 132, Height = 28, Margin = new Thickness(0, 0, 8, 0) };
         var refreshReminders = new Button { Content = "Google通知設定を再取得", MinWidth = 150, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = refreshGoogleRemindersAsync is not null };
         updateOtherActionState = () =>
         {
@@ -237,8 +243,14 @@ internal static class SyncDialogs
                 await RunAndRefreshAsync(async () => await refreshGoogleRemindersAsync(), () => "Google通知設定を更新しました。");
             }
         };
-        exportDirty.Click += (_, _) => ExportText(owner, "unsynced.csv", BuildDirtyCsv(currentDiagnostics.DirtyItems));
-        exportLog.Click += (_, _) => ExportText(owner, "sync-diagnostics.txt", BuildDiagnosticsLog(currentDiagnostics));
+        exportDirty.Click += (_, _) => ExportText(owner, "sync-share-safe.csv", SyncDiagnosticExportFormatter.FormatShareSafeCsv(currentDiagnostics));
+        exportLog.Click += (_, _) => ExportText(owner, "sync-share-safe.txt", SyncDiagnosticExportFormatter.FormatShareSafeLog(currentDiagnostics));
+        exportPersonal.Click += (_, _) =>
+        {
+            var warning = "このCSVには予定名、日時、ローカルID、カレンダーID、Google予定IDが含まれます。共有すると個人の予定情報が伝わります。OAuth token、client_secret、同期payload、自由記述の例外本文は含めません。保存先と共有相手を確認してください。\n\n個人情報を含むCSVを作成しますか？";
+            if (MessageBox.Show(owner, warning, "個人用詳細CSVの確認", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                ExportText(owner, "sync-personal-details.csv", SyncDiagnosticExportFormatter.FormatPersonalCsv(currentDiagnostics));
+        };
         clear.Click += async (_, _) =>
         {
             if (ConfirmBulk(owner, "ログ削除", 1, "同期ログと失敗診断を削除します。未同期データは削除されません。"))
@@ -251,6 +263,7 @@ internal static class SyncDialogs
         buttons.Children.Add(refreshReminders);
         buttons.Children.Add(exportDirty);
         buttons.Children.Add(exportLog);
+        buttons.Children.Add(exportPersonal);
         buttons.Children.Add(clear);
         buttons.Children.Add(close);
         DockPanel.SetDock(buttons, Dock.Bottom);
@@ -300,11 +313,42 @@ internal static class SyncDialogs
                     : item.CreateOperationReason;
             }
         };
+        var createOperationGrid = new DataGrid
+        {
+            ItemsSource = createOperationItems,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            IsReadOnly = true,
+            SelectionMode = DataGridSelectionMode.Single,
+            SelectionUnit = DataGridSelectionUnit.FullRow
+        };
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "状態", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.State)), Width = 110 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "ローカル予定ID", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.LocalEventId)), Width = 160 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "ローカル行", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.LocalRowStateText)), Width = 120 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "intent数", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.OperationCountForLocal)), Width = 65 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "ローカルカレンダー", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.LocalCalendarId)), Width = 140 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "同期先", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.IntentCalendarId)), Width = 140 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "安定ID", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.RemoteEventId)), Width = 180 });
+        createOperationGrid.Columns.Add(new DataGridTextColumn { Header = "保留理由 / 次の対応", Binding = new Binding(nameof(SyncCreateOperationDiagnostic.ReasonText)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        var duplicateMappingGrid = new DataGrid
+        {
+            ItemsSource = duplicateMappingItems,
+            AutoGenerateColumns = false,
+            CanUserAddRows = false,
+            IsReadOnly = true,
+            Height = 112
+        };
+        duplicateMappingGrid.Columns.Add(new DataGridTextColumn { Header = "同期先", Binding = new Binding(nameof(SyncDuplicateMappingDiagnostic.CalendarId)), Width = 140 });
+        duplicateMappingGrid.Columns.Add(new DataGridTextColumn { Header = "Google ID", Binding = new Binding(nameof(SyncDuplicateMappingDiagnostic.RemoteEventId)), Width = 180 });
+        duplicateMappingGrid.Columns.Add(new DataGridTextColumn { Header = "重複関係", Binding = new Binding(nameof(SyncDuplicateMappingDiagnostic.RelationText)), Width = 120 });
+        duplicateMappingGrid.Columns.Add(new DataGridTextColumn { Header = "ローカル予定ID", Binding = new Binding(nameof(SyncDuplicateMappingDiagnostic.LocalEventIdsText)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        duplicateMappingGrid.Columns.Add(new DataGridTextColumn { Header = "intent ID", Binding = new Binding(nameof(SyncDuplicateMappingDiagnostic.OperationIdsText)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         var dirtyPanel = new DockPanel();
         var dirtyButtons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
         var openDirty = new Button { Content = "選択行を開く", MinWidth = 104, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = openDirtyItemAsync is not null };
         var retryDirty = new Button { Content = "選択行を再同期", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = retryDirtyItemsAsync is not null };
         var reconcileCreate = new Button { Content = "安定IDで再照合...", MinWidth = 132, Height = 28, IsEnabled = false };
+        var reconcileOperation = new Button { Content = "選択intentを安定IDで照合...", MinWidth = 176, Height = 28, IsEnabled = false };
         var markSynced = new Button { Content = "同期済み扱い", MinWidth = 110, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = markDirtyItemsSyncedAsync is not null };
         var discardLocal = new Button { Content = "ローカル変更破棄", MinWidth = 120, Height = 28, IsEnabled = discardDirtyItemsAsync is not null };
         var resolveCreate = new Button { Content = "新規として登録...", MinWidth = 126, Height = 28, IsEnabled = resolveAmbiguousCreateAsync is not null };
@@ -322,12 +366,18 @@ internal static class SyncDialogs
             markSynced.IsEnabled = !syncOperationInProgress && hasSelection && markDirtyItemsSyncedAsync is not null;
             discardLocal.IsEnabled = !syncOperationInProgress && hasSelection && discardDirtyItemsAsync is not null;
             var selectedRows = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().ToArray();
+            var selectedOperation = createOperationGrid.SelectedItem as SyncCreateOperationDiagnostic;
             reconcileCreate.IsEnabled = !syncOperationInProgress
                 && previewCreateReconciliationAsync is not null
                 && confirmCreateReconciliationAsync is not null
-                && selectedRows.Length == 1
-                && selectedRows[0].CreateOperationState is nameof(SyncCreateOperationState.OutcomeUnknown)
-                    or nameof(SyncCreateOperationState.Held);
+                && ((selectedRows.Length == 1
+                    && selectedRows[0].CreateOperationState is nameof(SyncCreateOperationState.OutcomeUnknown)
+                        or nameof(SyncCreateOperationState.Held))
+                    || selectedOperation?.CanPreviewReconciliation == true);
+            reconcileOperation.IsEnabled = !syncOperationInProgress
+                && previewCreateReconciliationAsync is not null
+                && confirmCreateReconciliationAsync is not null
+                && selectedOperation?.CanPreviewReconciliation == true;
             resolveCreate.IsEnabled = !syncOperationInProgress
                 && resolveAmbiguousCreateAsync is not null
                 && selectedRows.Length == 1
@@ -336,7 +386,16 @@ internal static class SyncDialogs
         }
 
         updateDirtyActionState = UpdateDirtyActionState;
-        dirtyGrid.SelectionChanged += (_, _) => updateDirtyActionState();
+        dirtyGrid.SelectionChanged += (_, _) =>
+        {
+            if (dirtyGrid.SelectedItems.Count > 0) createOperationGrid.SelectedItem = null;
+            updateDirtyActionState();
+        };
+        createOperationGrid.SelectionChanged += (_, _) =>
+        {
+            if (createOperationGrid.SelectedItem is not null) dirtyGrid.UnselectAll();
+            updateDirtyActionState();
+        };
         updateDirtyActionState();
 
         openDirty.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
@@ -359,15 +418,14 @@ internal static class SyncDialogs
                     () => BuildSyncResultStatus("選択した未同期データの再同期が完了しました。", result, null));
             }
         };
-        reconcileCreate.Click += async (_, _) =>
+        async Task PreviewAndConfirmReconciliationAsync(string localId)
         {
-            var selected = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().SingleOrDefault();
-            if (selected is null || previewCreateReconciliationAsync is null || confirmCreateReconciliationAsync is null) return;
+            if (previewCreateReconciliationAsync is null || confirmCreateReconciliationAsync is null) return;
             var reconciliationConfirmed = false;
             var reconciliationStatus = "";
             await RunAndRefreshAsync(async () =>
             {
-                var preview = await previewCreateReconciliationAsync(selected.LocalId);
+                var preview = await previewCreateReconciliationAsync(localId);
                 if (!preview.CanConfirm)
                 {
                     reconciliationStatus = preview.Message;
@@ -389,6 +447,19 @@ internal static class SyncDialogs
                 reconciliationConfirmed = true;
             }, () => reconciliationConfirmed ? "安定IDの再照合が完了しました。" : reconciliationStatus,
                 () => reconciliationConfirmed ? "再照合は完了しましたが、診断情報を再読み込みできませんでした。" : reconciliationStatus);
+        }
+        reconcileCreate.Click += async (_, _) =>
+        {
+            var operation = createOperationGrid.SelectedItem as SyncCreateOperationDiagnostic;
+            var localId = operation?.CanPreviewReconciliation == true
+                ? operation.LocalEventId
+                : dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().SingleOrDefault()?.LocalId;
+            if (!string.IsNullOrWhiteSpace(localId)) await PreviewAndConfirmReconciliationAsync(localId);
+        };
+        reconcileOperation.Click += async (_, _) =>
+        {
+            if (createOperationGrid.SelectedItem is SyncCreateOperationDiagnostic { CanPreviewReconciliation: true } selected)
+                await PreviewAndConfirmReconciliationAsync(selected.LocalEventId);
         };
         markSynced.Click += async (_, _) =>
         {
@@ -434,6 +505,33 @@ internal static class SyncDialogs
         dirtyPanel.Children.Add(dirtyButtons);
         dirtyPanel.Children.Add(dirtyGrid);
         tabs.Items.Add(new TabItem { Header = "未同期", Content = dirtyPanel });
+
+        var operationPanel = new Grid();
+        operationPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        operationPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        operationPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        operationPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        operationPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(112) });
+        var operationHelp = new TextBlock
+        {
+            Text = "未確定intentは操作単位で表示します。孤児・複数intent・重複mappingは自動変更しません。安定ID照合は対象を1件に特定できる場合だけpreviewし、Google値・ETagを確認して明示承認します。",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        Grid.SetRow(operationHelp, 0);
+        operationPanel.Children.Add(operationHelp);
+        Grid.SetRow(reconcileOperation, 1);
+        reconcileOperation.HorizontalAlignment = HorizontalAlignment.Left;
+        reconcileOperation.Margin = new Thickness(0, 0, 0, 6);
+        operationPanel.Children.Add(reconcileOperation);
+        Grid.SetRow(createOperationGrid, 2);
+        operationPanel.Children.Add(createOperationGrid);
+        var duplicateHelp = new TextBlock { Text = "同一canonical calendar内で複数行または複数intentが参照するID。自動統合・削除は行いません。", Margin = new Thickness(0, 6, 0, 4) };
+        Grid.SetRow(duplicateHelp, 3);
+        operationPanel.Children.Add(duplicateHelp);
+        Grid.SetRow(duplicateMappingGrid, 4);
+        operationPanel.Children.Add(duplicateMappingGrid);
+        tabs.Items.Add(new TabItem { Header = "作成保留・重複", Content = operationPanel });
 
         var failureGrid = new DataGrid
         {
@@ -606,38 +704,4 @@ internal static class SyncDialogs
         }
     }
 
-    private static string BuildDirtyCsv(IEnumerable<SyncDirtyItem> items)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine("LocalId,Kind,Operation,CalendarId,Start,Title,GoogleEventId,UpdatedAt,ChangeFields,FailureReason,ErrorMessage");
-        foreach (var item in items)
-        {
-            builder.AppendLine(string.Join(",", Csv(item.LocalId), Csv(item.Kind), Csv(item.Operation), Csv(item.CalendarId), Csv(item.Start.ToString("O")), Csv(item.Title), Csv(item.GoogleEventId), Csv(item.UpdatedAt.ToString("O")), Csv(item.ChangeFields), Csv(item.FailureReason), Csv(item.ErrorMessage)));
-        }
-
-        return builder.ToString();
-    }
-
-    private static string BuildDiagnosticsLog(SyncDiagnosticsSnapshot diagnostics)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine(diagnostics.LastResult?.SummaryText ?? "No sync result.");
-        builder.AppendLine($"DirtyCount={diagnostics.DirtyCount}");
-        foreach (var dirty in diagnostics.DirtyItems)
-        {
-            builder.AppendLine($"Dirty {dirty.LocalId} {dirty.CalendarId} {dirty.Operation} fields={dirty.ChangeFields ?? "Unknown"} {dirty.Title}");
-        }
-        foreach (var failure in diagnostics.Failures)
-        {
-            builder.AppendLine($"{failure.OccurredAt:O} {failure.Direction} {failure.Operation} {failure.Kind} {failure.CalendarId} syncToken={failure.SyncTokenPresent} pageToken={failure.PageToken} category={failure.FailureCategory} {failure.LocalId} {failure.GoogleEventId} {failure.Title} {failure.FailureReason} {failure.HttpStatusCode} {failure.GoogleErrorMessage} {failure.ExceptionMessage}");
-        }
-
-        return builder.ToString();
-    }
-
-    private static string Csv(string? value)
-    {
-        value = CsvCellSanitizer.NeutralizeForSpreadsheet(value);
-        return "\"" + value.Replace("\"", "\"\"") + "\"";
-    }
 }

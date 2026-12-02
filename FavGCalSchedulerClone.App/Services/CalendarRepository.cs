@@ -1930,6 +1930,32 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         return duplicates;
     }
 
+    public async Task<IReadOnlyList<SyncDuplicateEventMapping>> LoadGoogleEventMappingsAsync(IReadOnlyCollection<string> calendarIds)
+    {
+        ArgumentNullException.ThrowIfNull(calendarIds);
+        var ids = calendarIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (ids.Length == 0) return [];
+        await using var connection = OpenConnection();
+        await using var command = connection.CreateCommand();
+        var parameters = ids.Select((_, index) => $"$calendar{index}").ToArray();
+        command.CommandText = $"""
+            SELECT events.calendar_id, events.google_event_id, events.id, events.is_deleted, events.is_dirty
+            FROM events
+            WHERE events.google_event_id IS NOT NULL
+              AND events.calendar_id IN ({string.Join(", ", parameters)})
+            ORDER BY events.calendar_id, events.google_event_id, events.id
+            """;
+        for (var index = 0; index < ids.Length; index++) command.Parameters.AddWithValue(parameters[index], ids[index]);
+        var mappings = new List<SyncDuplicateEventMapping>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            mappings.Add(new SyncDuplicateEventMapping(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3) != 0, reader.GetInt32(4) != 0));
+        }
+        return mappings;
+    }
+
     public async Task DeleteEventAsync(CalendarEvent calendarEvent)
     {
         calendarEvent.IsDeleted = true;

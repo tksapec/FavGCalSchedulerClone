@@ -469,6 +469,9 @@
                                                 <controls:MonthEventLayer Segments="{Binding Segments}"
                                                                           EventFontSize="{Binding DataContext.CalendarLabelFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
                                                                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ClipToBounds="True"
+                                                                          AutomationProperties.Name="月表示の予定一覧"
+                                                                          AutomationProperties.HelpText="矢印キーで予定を選択し、EnterまたはSpaceで編集画面を開きます。"
+                                                                          SegmentInvoked="MonthEventLayer_SegmentInvoked"
                                                                           PreviewMouseLeftButtonDown="MonthEventLayer_PreviewMouseLeftButtonDown"
                                                                           PreviewMouseMove="MonthEventLayer_PreviewMouseMove"
                                                                           MouseLeftButtonDown="MonthEventLayer_MouseLeftButtonDown"
@@ -701,6 +704,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,6">
@@ -709,7 +713,13 @@
                                 <TextBlock Text="行クリックで日付移動 / Enter・ダブルクリックで編集" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="12,0,0,0" />
                             </DockPanel>
                             <TextBlock Grid.Row="1" Text="{Binding SearchResultsScopeText}" Foreground="#64748B" Margin="0,0,0,6" />
-                            <DataGrid Grid.Row="2" ItemsSource="{Binding SearchResults}" SelectedItem="{Binding SelectedSearchResult, Mode=TwoWay}"
+                            <DockPanel Grid.Row="2" Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Content="次へ" Command="{Binding NextQuickSearchPageCommand}" IsEnabled="{Binding CanNextQuickSearchPage}" MinWidth="64" Margin="6,0,0,0" AutomationProperties.Name="検索結果の次のページ" />
+                                <Button DockPanel.Dock="Right" Content="前へ" Command="{Binding PreviousQuickSearchPageCommand}" IsEnabled="{Binding CanPreviousQuickSearchPage}" MinWidth="64" AutomationProperties.Name="検索結果の前のページ" />
+                                <TextBlock Text="{Binding QuickSearchPageRangeText}" VerticalAlignment="Center" Foreground="#334155" />
+                                <TextBlock Text="{Binding QuickSearchPageStatusText}" VerticalAlignment="Center" Foreground="#64748B" Margin="12,0,0,0" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <DataGrid Grid.Row="3" ItemsSource="{Binding SearchResults}" SelectedItem="{Binding SelectedSearchResult, Mode=TwoWay}"
                                       PreviewMouseLeftButtonUp="SearchResultsGrid_PreviewMouseLeftButtonUp"
                                       MouseDoubleClick="SearchResultsGrid_MouseDoubleClick" KeyDown="SearchResultsGrid_KeyDown">
                                 <DataGrid.Columns>

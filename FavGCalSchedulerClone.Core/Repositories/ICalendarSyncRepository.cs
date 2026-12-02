@@ -10,4 +10,5 @@ public interface ICalendarSyncRepository : IEventRepository, ISettingsRepository
     Task<bool> TryUpsertSyncedEventAsync(CalendarEvent calendarEvent, CalendarEvent? plannedLocalEvent, SyncEventSnapshot? snapshot = null);
     Task<bool> TryHardDeleteEventAsync(CalendarEvent plannedEvent);
     Task<IReadOnlyList<string>> LoadDuplicateGoogleEventIdsAsync(IReadOnlyCollection<string> calendarIds);
+    Task<IReadOnlyList<SyncDuplicateEventMapping>> LoadGoogleEventMappingsAsync(IReadOnlyCollection<string> calendarIds);
 }

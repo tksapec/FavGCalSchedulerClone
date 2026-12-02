@@ -9,6 +9,7 @@ public sealed partial class MainViewModel
     private int _searchGeneration;
     private CancellationTokenSource? _quickSearchCancellation;
     private readonly AsyncOperationTracker _quickSearchOperations = new();
+    private readonly QuickSearchPageState _quickSearchPageState = new();
     private bool _isQuickSearchRunning;
 
     public bool IsQuickSearchRunning
@@ -16,6 +17,11 @@ public sealed partial class MainViewModel
         get => _isQuickSearchRunning;
         private set => SetProperty(ref _isQuickSearchRunning, value);
     }
+
+    public bool CanPreviousQuickSearchPage => _quickSearchPageState.CanPreviousPage && !IsQuickSearchRunning;
+    public bool CanNextQuickSearchPage => _quickSearchPageState.CanNextPage && !IsQuickSearchRunning;
+    public string QuickSearchPageStatusText => _quickSearchPageState.StatusText;
+    public string QuickSearchPageRangeText => _quickSearchPageState.RangeText;
 
     public Task RunCurrentYearSearchAsync()
     {
@@ -34,7 +40,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            if (!await RunSearchForYearAsync(year, query, generation, previousView, cancellation.Token, requireCurrentYearMatch: true))
+            if (!await RunSearchForYearAsync(year, query, generation, previousView, 0, null, cancellation.Token, requireCurrentYearMatch: true))
             {
                 return;
             }
@@ -60,13 +66,19 @@ public sealed partial class MainViewModel
         string query,
         int generation,
         CalendarViewMode expectedView,
+        int pageIndex,
+        string? expectedSnapshot,
         CancellationToken cancellationToken,
         bool requireCurrentYearMatch = false)
     {
-        IReadOnlyList<CalendarEvent> results;
+        CalendarEventSearchPage page;
         try
         {
-            results = await SearchYearEventsAsync(new DateTime(year, 1, 1), query, cancellationToken);
+            page = await SearchEventsPageAsync(
+                new EventListFilter(query, EventKindFilter.All, EventSearchRange.Year, new DateTime(year, 1, 1)),
+                pageIndex,
+                expectedSnapshot,
+                cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -85,8 +97,9 @@ public sealed partial class MainViewModel
         }
 
         _searchResultsYear = year;
+        _quickSearchPageState.Apply(page);
         var selectedSearchResult = SelectedSearchResult;
-        _searchResults.ReplaceAll(results);
+        _searchResults.ReplaceAll(page.Events);
         SelectedSearchResult = null;
         if (selectedSearchResult is not null && ReferenceEquals(SelectedEvent, selectedSearchResult))
         {
@@ -95,9 +108,13 @@ public sealed partial class MainViewModel
 
         IsSearchResultsVisible = true;
         OnPropertyChanged(nameof(SearchResultsScopeText));
+        OnPropertyChanged(nameof(QuickSearchPageStatusText));
+        OnPropertyChanged(nameof(QuickSearchPageRangeText));
+        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+        OnPropertyChanged(nameof(CanNextQuickSearchPage));
         Status = string.IsNullOrWhiteSpace(query)
-            ? $"{year}年の予定を表示しています: {results.Count}件"
-            : $"「{query.Trim()}」の検索結果: {results.Count}件";
+            ? $"{year}年の予定を表示しています: {page.TotalCount:N0}件"
+            : $"「{query.Trim()}」の検索結果: {page.TotalCount:N0}件";
         return true;
     }
 
@@ -121,7 +138,8 @@ public sealed partial class MainViewModel
         var cancellation = BeginQuickSearch(shutdownToken);
         try
         {
-            await RunSearchForYearAsync(year, query, generation, expectedView, cancellation.Token);
+            await RunSearchForYearAsync(year, query, generation, expectedView, _quickSearchPageState.PageIndex,
+                _quickSearchPageState.SnapshotToken, cancellation.Token);
         }
         finally
         {
@@ -138,6 +156,7 @@ public sealed partial class MainViewModel
         SearchQuery = "";
         _searchResults.Clear();
         _searchResultsYear = null;
+        _quickSearchPageState.Reset();
         SelectedSearchResult = null;
         if (selectedSearchResult is not null && ReferenceEquals(SelectedEvent, selectedSearchResult))
         {
@@ -146,6 +165,10 @@ public sealed partial class MainViewModel
 
         IsSearchResultsVisible = false;
         OnPropertyChanged(nameof(SearchResultsScopeText));
+        OnPropertyChanged(nameof(QuickSearchPageStatusText));
+        OnPropertyChanged(nameof(QuickSearchPageRangeText));
+        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+        OnPropertyChanged(nameof(CanNextQuickSearchPage));
 
         if (returnViewMode is { } viewMode && CurrentViewMode == CalendarViewMode.Month)
         {
@@ -155,11 +178,42 @@ public sealed partial class MainViewModel
         Status = "検索結果を閉じました。";
     }
 
+    public Task MoveQuickSearchPageAsync(int delta)
+    {
+        if (Volatile.Read(ref _shutdownRequested) != 0 || !IsSearchResultsVisible || delta is not (-1 or 1))
+            return Task.CompletedTask;
+        var targetPage = _quickSearchPageState.PageIndex + delta;
+        if (targetPage < 0 || targetPage >= _quickSearchPageState.PageCount) return Task.CompletedTask;
+        return _quickSearchOperations.TryStart(token => MoveQuickSearchPageCoreAsync(targetPage, token)) ?? Task.CompletedTask;
+    }
+
+    private async Task MoveQuickSearchPageCoreAsync(int pageIndex, CancellationToken shutdownToken)
+    {
+        var year = _searchResultsYear ?? CurrentMonth.Year;
+        var query = SearchQuery;
+        var expectedView = CurrentViewMode;
+        var generation = Interlocked.Increment(ref _searchGeneration);
+        var cancellation = BeginQuickSearch(shutdownToken);
+        try
+        {
+            await RunSearchForYearAsync(year, query, generation, expectedView, pageIndex,
+                _quickSearchPageState.SnapshotToken, cancellation.Token);
+        }
+        finally
+        {
+            FinishQuickSearch(cancellation);
+            OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+            OnPropertyChanged(nameof(CanNextQuickSearchPage));
+        }
+    }
+
     public void CancelPendingSearch()
     {
         Interlocked.Increment(ref _searchGeneration);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, null));
         IsQuickSearchRunning = false;
+        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+        OnPropertyChanged(nameof(CanNextQuickSearchPage));
     }
 
     private CancellationTokenSource BeginQuickSearch(CancellationToken shutdownToken = default)
@@ -167,6 +221,8 @@ public sealed partial class MainViewModel
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, cancellation));
         IsQuickSearchRunning = true;
+        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+        OnPropertyChanged(nameof(CanNextQuickSearchPage));
         return cancellation;
     }
 
