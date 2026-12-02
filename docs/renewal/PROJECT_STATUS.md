@@ -1,4 +1,19 @@
-﻿# Phase 8Q–8R A2 static audit, distribution and UI closure (2026-12-02)
+# Phase 9A–9B Cloud finalization (2026-12-02)
+
+作業開始 `b75bfa2e15c9bfd504abbf06187c15df298dc1ec`、ブランチ `renewal/develop`。指示書SHA `efd1f6eda35237bc01d94b9901a1f2708e1b47ad` のCOMMON/8Q–8R/9A–9Bは参照専用。開始時の監査台帳369対象（台帳自身を除く）はすべて監査完了済み。変更した領域・直接影響範囲のみ再監査し、今回新規3ファイルも静的確認したため現行372対象/372監査完了。全ファイル監査を繰り返していない。Windows実機試験とは別状態。main、Google認証方式、TFM、NuGet版、DB schemaは変更なし。
+
+- **繰返し検索の実測**: 検索語・calendar・kind・directive条件を展開前に適用し、一致しないmasterのoccurrence clone/SearchText生成を避けた。保存済み例外は個別fieldで判定。same synthetic SQLite、same output ID/order/SHA、同一snapshot/page token、truncation=false、warmup1/5測定で比較。選択queryは平均allocation228.52→179.32 MB (-21.5%)、full-search median145.70→62.14ms (-57%)。全件一致queryはallocation230.41→228.36MB (-0.9%)、first-page median152.65→134.41ms。測定のばらつきと選択条件を併記、詳細は`SEARCH_PERFORMANCE_AUDIT.md`。
+- **通常カレンダー高負荷**: 42日表示・毎分50,000件の合成系列で10,000 work budgetを適用。50,000件/56.90ms/119.95MBからシリーズ1件へfallbackし、5.84ms/16.89MB、`WasTruncated=true`。月・年表示に一部発生予定を表示しない旨のstatusを示す。高密度表示の完全性/閾値は仕様上のトレードオフで、Windows受入が残る。
+- **テストfixture**: 7 suiteを専用一時ディレクトリに隔離し、そのdirectory内のSQLite pool/sidecarだけを清掃。全Core 438件に加え、対象7 fixture suiteをisolated TMPDIRで183件実行。isolated runではfixture用`renewal-*` directoryとSQLite artifact残留なし（別Phaseの`renewal-search-probe`は無関係なため保持）。pull/edit raceの固定Delayは実repositoryのsemaphore waiter通知barrierへ変更。ToDo順序testは合成保存時刻を使う。Windows専用fixtureはRelease compileのみ。
+- **操作エラー/DST**: すべての製品AsyncRelayCommandはMainViewModel共通factoryを使い、安全な一般エラーをStatusへ出す。想定キャンセルは通知対象外、例外本文はDebug出力しない。DST overlap候補APIとLA重複/欠落/通常時刻のCore testを追加し、予定編集dialogで開始/終了別にUTC offsetを選び、重複時刻の未選択保存を拒否する。Cloudではcandidate conversionを実行検証、WPF対話はWindows受入待ち。
+- **検索フォールバック正確性**: 不正recurrenceを持つmasterの例外が、展開失敗fallbackで検索predicateを迂回してfalse positiveになる問題をsynthetic SQLiteで再現。追加testが修正前に失敗し、fallbackの例外にもpredicate適用後に成功。
+- **同期・通知・復元故障試験**: Core 437件に既存のsynthetic sync/recovery/reminder/database testsを含め全成功。Cloudでは過去の安定Create/preview/CAS/diagnostic、restore crash journal、snooze atomicity/trigger faultsの成果を再利用。今回のコードではtimeout/statusのGoogle real API、Windows通知、電源断、ACL/disk-full、全restore/sync競合matrixは追加の再現・完了を主張しない。残件はISSUE_REGISTERの新分類で識別。
+- **Windows受入手順**: `WINDOWS_ACCEPTANCE.md`にDPI/IME/high contrast/UIA/NVDA/QuickSearch/DST/IPC/tray/通知/同期/backup/CSV/ICS/FDD-SCDを記載。実施結果ではなく手順書。
+- **36 issue gate**: ISSUE_REGISTER全36項目にPhase9区分（1 Cloud完了、2 Cloud作業残、3 Windows専用、4 仕様判断/技術制約）を付与。静的監査完了は未完了実装やWindows実動作の完了を意味しない。
+
+最終検証: `./scripts/cloud-env.sh test` 438 passed / 0 failed / 0 skipped。`./scripts/cloud-env.sh build` Release Windows solution cross-build 0 warning / 0 error (Windows test assembly compile only)。`./scripts/search-benchmark.sh --recurrence` は結果・page snapshot正確性を確認。git diff review/check、ledger↔tracked reconciliationを最終gateで再確認する。実Google/OAuth/user DB、GitHub Actions、Windows実機は未使用。現在のコードから一時領域へwin-x64 FDD/SCDを再publishし、Pythonでassets-relativeの18 package license metadata (UNKNOWN 0)とmanifest/SHA256を照合。FDD 29 payload/30 checksum、SCD 483/484 checksum全一致。publish script自体はpwsh不在で実行せず、metadata resolverの過去synthetic fixture結果を再利用。SCDにSDK/runtimeのLICENSE/ThirdPartyNoticesが同梱されないことを確認。必要noticeの追加は未実装かつ法的再配布適合未評価のため、distribution/cloud exit gateは未完了。SCD/FDD起動・署名・公開なし。
+
+# Phase 8Q–8R A2 static audit, distribution and UI closure (2026-12-02)
 
 作業は指定開始SHA `31faf64da8aa3bf4676d72d92a1994263ce9d559`、`renewal/develop`を基準に継続。指示書SHA `cfa6dc6986564120ffe9454fcd413b3c52745d23` を読み取り専用で参照しmergeしていない。A1 independent commit `9300651cde439a03cc232dcb9688af451a37f4eb`で初めに22/40 (Windows test 19 + documents 3)を完了。今回さらに残production 18/18を全読解し、開始時40 filesの静的監査は40/40完了。Windows実機検証とは別状態。current ledgerは新規3 filesを含む369 pathsすべて静的完了/0 partial/0 uninspected。新規追加3件（release metadata helper/PowerShell fixture/MonthEventLayer UIA test）は元40件と別集計。
 
