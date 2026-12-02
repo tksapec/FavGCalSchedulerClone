@@ -158,25 +158,24 @@ public sealed class BackupService
             await MoveFileWithRetryAsync(preparedRestorePath, databasePath, overwrite: true, cancellationToken);
             return new RestoreResult(databasePath, currentMoved ? rollbackPath : null);
         }
-        catch
+        catch (Exception restoreException)
         {
             SqliteConnection.ClearAllPools();
+            var rollbackFailures = new List<Exception>();
 
-            // Once the current database has been displaced, rollback is recovery work and
-            // must not be aborted just because the caller's cancellation token was canceled.
-            if (currentMoved && !File.Exists(databasePath) && File.Exists(rollbackPath))
-            {
-                await MoveFileWithRetryAsync(rollbackPath, databasePath, overwrite: false, CancellationToken.None);
-            }
+            // Attempt every recovery move independently: a failed DB move must not prevent
+            // recovery of its WAL/SHM sidecars. Ignore caller cancellation during recovery.
+            await TryRestoreFileAsync(currentMoved, rollbackPath, databasePath, rollbackFailures);
+            await TryRestoreFileAsync(walMoved, rollbackWalPath, databaseWalPath, rollbackFailures);
+            await TryRestoreFileAsync(shmMoved, rollbackShmPath, databaseShmPath, rollbackFailures);
 
-            if (walMoved && !File.Exists(databaseWalPath) && File.Exists(rollbackWalPath))
+            if (rollbackFailures.Count > 0)
             {
-                await MoveFileWithRetryAsync(rollbackWalPath, databaseWalPath, overwrite: false, CancellationToken.None);
-            }
-
-            if (shmMoved && !File.Exists(databaseShmPath) && File.Exists(rollbackShmPath))
-            {
-                await MoveFileWithRetryAsync(rollbackShmPath, databaseShmPath, overwrite: false, CancellationToken.None);
+                throw new BackupRestoreRecoveryException(
+                    databasePath,
+                    new[] { rollbackPath, rollbackWalPath, rollbackShmPath }.Where(File.Exists).ToArray(),
+                    restoreException,
+                    rollbackFailures);
             }
 
             throw;
@@ -186,6 +185,19 @@ public sealed class BackupService
             SqliteConnection.ClearAllPools();
             TryDeleteSqliteFiles(tempRestorePath);
             TryDeleteSqliteFiles(preparedRestorePath);
+        }
+    }
+
+    private async Task TryRestoreFileAsync(bool wasMoved, string rollbackPath, string livePath, List<Exception> failures)
+    {
+        if (!wasMoved || File.Exists(livePath) || !File.Exists(rollbackPath)) return;
+        try
+        {
+            await MoveFileWithRetryAsync(rollbackPath, livePath, overwrite: false, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
         }
     }
 
@@ -724,6 +736,26 @@ public sealed class BackupService
 public sealed record BackupManifest(string ApplicationName, int FormatVersion, DateTimeOffset CreatedAt, string SourceDatabaseFileName);
 public sealed record BackupResult(string BackupPath);
 public sealed record RestoreResult(string DatabasePath, string? PreviousDatabaseBackupPath);
+
+/// <summary>Restore failed and at least one displaced live file could not be moved back.</summary>
+public sealed class BackupRestoreRecoveryException : IOException
+{
+    public BackupRestoreRecoveryException(string databasePath, IReadOnlyList<string> recoveryFiles,
+        Exception restoreFailure, IReadOnlyList<Exception> rollbackFailures)
+        : base($"バックアップ復元に失敗し、元データの完全なロールバックにも失敗しました。アプリを再起動する前に、復旧ファイルを保全してください。DB: {databasePath} 復旧ファイル: {string.Join(", ", recoveryFiles)}",
+            new AggregateException(new[] { restoreFailure }.Concat(rollbackFailures)))
+    {
+        DatabasePath = databasePath;
+        RecoveryFiles = recoveryFiles;
+        RestoreFailure = restoreFailure;
+        RollbackFailures = rollbackFailures;
+    }
+
+    public string DatabasePath { get; }
+    public IReadOnlyList<string> RecoveryFiles { get; }
+    public Exception RestoreFailure { get; }
+    public IReadOnlyList<Exception> RollbackFailures { get; }
+}
 
 public interface IBackupFileOperations
 {

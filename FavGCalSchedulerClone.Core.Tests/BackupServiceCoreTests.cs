@@ -106,6 +106,85 @@ public sealed class BackupServiceCoreTests
     }
 
     [Fact]
+    public async Task RestoreBackup_WhenDatabaseRollbackMoveFails_PreservesRecoveryDatabaseAndRestoresSidecars()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-rollback-fault-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.db");
+        var targetPath = Path.Combine(directory, "target.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        var walMarker = new byte[] { 10, 20, 30 };
+        var shmMarker = new byte[] { 40, 50, 60 };
+        try
+        {
+            var source = new CalendarRepository(sourcePath);
+            await source.InitializeAsync();
+            await new BackupService().CreateBackupAsync(sourcePath, backupPath);
+            var target = new CalendarRepository(targetPath);
+            await target.InitializeAsync();
+            await target.SaveSettingsAsync(new AppSettings { StartupTabIndex = 19 });
+            SqliteConnection.ClearAllPools();
+
+            var exception = await Assert.ThrowsAsync<BackupRestoreRecoveryException>(() =>
+                new BackupService(fileOperations: new FailPreparedAndDatabaseRollback(targetPath, walMarker, shmMarker))
+                    .RestoreBackupAsync(backupPath, targetPath));
+
+            Assert.False(File.Exists(targetPath));
+            Assert.Equal(walMarker, await File.ReadAllBytesAsync(targetPath + "-wal"));
+            Assert.Equal(shmMarker, await File.ReadAllBytesAsync(targetPath + "-shm"));
+            var recoveryDatabase = Assert.Single(exception.RecoveryFiles);
+            Assert.True(File.Exists(recoveryDatabase));
+            Assert.Contains("target.db", recoveryDatabase, StringComparison.Ordinal);
+            Assert.Single(exception.RollbackFailures);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("-wal")]
+    [InlineData("-shm")]
+    public async Task RestoreBackup_WhenMovingSidecarAsideFails_RestoresOriginalDatabaseGeneration(string failedSuffix)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-sidecar-fault-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.db");
+        var targetPath = Path.Combine(directory, "target.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        var walMarker = new byte[] { 71, 72, 73 };
+        var shmMarker = new byte[] { 81, 82, 83 };
+        try
+        {
+            var source = new CalendarRepository(sourcePath);
+            await source.InitializeAsync();
+            await new BackupService().CreateBackupAsync(sourcePath, backupPath);
+            var target = new CalendarRepository(targetPath);
+            await target.InitializeAsync();
+            await target.SaveSettingsAsync(new AppSettings { StartupTabIndex = 29 });
+            SqliteConnection.ClearAllPools();
+
+            await Assert.ThrowsAsync<IOException>(() => new BackupService(
+                fileOperations: new FailSidecarMove(targetPath, failedSuffix, walMarker, shmMarker))
+                .RestoreBackupAsync(backupPath, targetPath));
+
+            Assert.True(File.Exists(targetPath));
+            Assert.Equal(walMarker, await File.ReadAllBytesAsync(targetPath + "-wal"));
+            Assert.Equal(shmMarker, await File.ReadAllBytesAsync(targetPath + "-shm"));
+            File.Delete(targetPath + "-wal");
+            File.Delete(targetPath + "-shm");
+            Assert.Equal(29, (await target.LoadSettingsAsync()).StartupTabIndex);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RestoreBackup_RejectsArchiveOverInjectedLimitBeforeTouchingLiveDatabase()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"backup-limit-{Guid.NewGuid():N}");
@@ -469,6 +548,58 @@ public sealed class BackupServiceCoreTests
                 File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
             }
 
+            File.Move(sourcePath, destinationPath, overwrite);
+        }
+    }
+
+    private sealed class FailPreparedAndDatabaseRollback : IBackupFileOperations
+    {
+        private readonly string _databasePath;
+        private readonly byte[] _walMarker;
+        private readonly byte[] _shmMarker;
+
+        public FailPreparedAndDatabaseRollback(string databasePath, byte[] walMarker, byte[] shmMarker)
+        {
+            _databasePath = databasePath;
+            _walMarker = walMarker;
+            _shmMarker = shmMarker;
+        }
+
+        public void Move(string sourcePath, string destinationPath, bool overwrite)
+        {
+            if (sourcePath.Contains("restore-prepared-", StringComparison.Ordinal))
+            {
+                throw new IOException("Synthetic prepared swap failure.");
+            }
+            if (sourcePath.Contains("restore-backup-", StringComparison.Ordinal)
+                && string.Equals(destinationPath, _databasePath, StringComparison.Ordinal))
+            {
+                throw new IOException("Synthetic database rollback failure.");
+            }
+            if (string.Equals(sourcePath, _databasePath, StringComparison.Ordinal)
+                && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
+            {
+                File.WriteAllBytes(_databasePath + "-wal", _walMarker);
+                File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
+            }
+            File.Move(sourcePath, destinationPath, overwrite);
+        }
+    }
+
+    private sealed class FailSidecarMove(string databasePath, string failedSuffix, byte[] walMarker, byte[] shmMarker)
+        : IBackupFileOperations
+    {
+        public void Move(string sourcePath, string destinationPath, bool overwrite)
+        {
+            if (sourcePath == databasePath && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
+            {
+                File.WriteAllBytes(databasePath + "-wal", walMarker);
+                File.WriteAllBytes(databasePath + "-shm", shmMarker);
+            }
+            if (sourcePath == databasePath + failedSuffix)
+            {
+                throw new IOException("Synthetic sidecar move failure.");
+            }
             File.Move(sourcePath, destinationPath, overwrite);
         }
     }

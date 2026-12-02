@@ -117,6 +117,14 @@ public sealed partial class MainViewModel
         catch (Exception ex)
         {
             restoreFailure = ex;
+            if (ex is BackupRestoreRecoveryException recoveryFailure)
+            {
+                // The live DB/sidecar generation could not be fully restored. Keep the
+                // repository maintenance latch and do not restart reminders against it.
+                reminderWasRunning = false;
+                MarkDatabaseRestartRequired();
+                Status = recoveryFailure.Message;
+            }
             throw;
         }
         finally
