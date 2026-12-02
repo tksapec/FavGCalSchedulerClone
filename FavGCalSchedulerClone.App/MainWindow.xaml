@@ -353,31 +353,29 @@
             </MenuItem>
         </Menu>
 
-        <Grid DockPanel.Dock="Top" Height="32" Background="{StaticResource ChromeBrush}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="72" />
-                <ColumnDefinition Width="72" />
-                <ColumnDefinition Width="220" />
-                <ColumnDefinition Width="72" />
-                <ColumnDefinition Width="72" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="1" Style="{StaticResource MonthNavCompactButton}" Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" />
-            <Button Grid.Column="2" Style="{StaticResource MonthNavCompactButton}" Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" />
-            <Button Grid.Column="3" Style="{StaticResource MonthPeriodButton}"
-                    Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" />
-            <Button Grid.Column="4" Style="{StaticResource MonthNavCompactButton}" Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" />
-            <Button Grid.Column="5" Style="{StaticResource MonthNavCompactButton}" Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" />
-            <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,8,0">
-                <TextBox x:Name="SearchTextBox" Width="180" VerticalContentAlignment="Center"
-                         Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown" />
-                <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" MinWidth="56" Margin="4,0,0,0" />
-                <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" MinWidth="48" Margin="4,0,0,0" />
-                <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" MinWidth="56" Margin="4,0,0,0" />
-            </StackPanel>
-        </Grid>
+        <WrapPanel DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Margin="0,0,0,2">
+            <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示" />
+            <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示" />
+            <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示" />
+            <Button Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" />
+            <Button Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" AutomationProperties.Name="前年へ" />
+            <Button Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="前の月 (PageUp)" AutomationProperties.Name="前の期間へ" />
+            <Button Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" />
+            <Button Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="次の月 (PageDown)" AutomationProperties.Name="次の期間へ" />
+            <Button Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" AutomationProperties.Name="翌年へ" />
+            <Button Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" />
+            <Button Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" />
+            <TextBox x:Name="SearchTextBox" Width="170" VerticalContentAlignment="Center"
+                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown"
+                     AutomationProperties.Name="表示中の年を検索" />
+            <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" />
+            <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" />
+            <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" />
+            <Button Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" />
+            <Button Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" />
+            <Button x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" />
+        </WrapPanel>
 
         <StatusBar DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,1,0,0" Height="26">
             <StatusBarItem>
@@ -395,9 +393,9 @@
         <Grid Margin="8,4,8,4">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" />
-                    <ColumnDefinition Width="6" />
-                    <ColumnDefinition Width="0.85*" MinWidth="250" MaxWidth="380" />
+                <ColumnDefinition x:Name="CalendarColumn" Width="2*" />
+                    <ColumnDefinition x:Name="RightPaneSplitterColumn" Width="6" />
+                    <ColumnDefinition x:Name="RightPaneColumn" Width="0.85*" MinWidth="250" MaxWidth="380" />
                 </Grid.ColumnDefinitions>
 
                 <Grid Grid.Column="0">
@@ -619,13 +617,13 @@
                     </Border>
                 </Grid>
 
-                <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                <GridSplitter x:Name="RightPaneSplitter" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               ShowsPreview="True" />
 
-                <Border Grid.Column="2" Margin="8,0,0,0" BorderBrush="{StaticResource GridLineBrush}" BorderThickness="1"
+                <Border x:Name="RightPaneBorder" Grid.Column="2" Margin="8,0,0,0" BorderBrush="{StaticResource GridLineBrush}" BorderThickness="1"
                         Background="{StaticResource PanelBrush}"
-                        Visibility="{Binding IsMonthView, Converter={StaticResource BoolToVisibilityConverter}}">
+                        >
                     <Grid>
                         <Grid Style="{StaticResource NormalRightPane}">
                         <Grid.RowDefinitions>

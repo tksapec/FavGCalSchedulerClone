@@ -8,7 +8,7 @@ namespace FavGCalSchedulerClone.App.Views.Dialogs;
 
 internal static class TodoEditorDialog
 {
-    internal const double DueDateColumnPhysicalWidth = 230;
+    internal const double DueDateColumnWeight = 1.6;
     internal const double UpperDueColumnWeight = 2.4;
     private const double TodoMinWidthPhysical = 560;
     private const double TodoMinHeightPhysical = 400;
@@ -117,6 +117,11 @@ internal static class TodoEditorDialog
             VerticalContentAlignment = VerticalAlignment.Top
         };
         TextEditingBehavior.Attach(description);
+        System.Windows.Automation.AutomationProperties.SetName(dueDateEditor, "ToDoの期限");
+        System.Windows.Automation.AutomationProperties.SetName(priority, "ToDoの優先度");
+        System.Windows.Automation.AutomationProperties.SetName(complete, "ToDoの完了状態");
+        System.Windows.Automation.AutomationProperties.SetName(title, "ToDo名");
+        System.Windows.Automation.AutomationProperties.SetName(description, "ToDoの内容");
         KeyboardNavigation.SetTabIndex(title, 0);
         KeyboardNavigation.SetTabIndex(dueDate, 1);
         KeyboardNavigation.SetTabIndex(priority, 2);
@@ -285,9 +290,9 @@ internal static class TodoEditorDialog
     {
         var dueGroup = new GroupBox { Header = "期限／進捗", Padding = ui.Thickness(16, 16, 16, 8), Margin = new Thickness(0, 0, ui.X(10), ui.Y(10)) };
         var dueGrid = new Grid();
-        dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(DueDateColumnPhysicalWidth)) });
+        dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(DueDateColumnWeight, GridUnitType.Star) });
         dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(16)) });
-        dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(110)) });
+        dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.9, GridUnitType.Star) });
         dueGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         dueGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         dueGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -314,9 +319,9 @@ internal static class TodoEditorDialog
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(214)) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(16)) });
-        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.8, GridUnitType.Star) });
         ui.AddLabeledField(details, 0, 0, "件名", title, columnSpan: 3);
         ui.AddLabeledField(details, 1, 0, "予定の色", color, rightMarginPhysicalPixels: 0);
         ui.AddLabeledField(details, 1, 2, "カレンダー", calendar);

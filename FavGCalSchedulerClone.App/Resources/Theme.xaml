@@ -6,6 +6,16 @@
     <SolidColorBrush x:Key="RenewalControlBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
     <SolidColorBrush x:Key="RenewalBorderBrush" Color="{DynamicResource {x:Static SystemColors.ControlDarkColorKey}}" />
     <SolidColorBrush x:Key="RenewalAccentBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <Style x:Key="RenewalKeyboardFocusVisual" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border BorderBrush="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"
+                            BorderThickness="2" CornerRadius="2" Margin="1" IsHitTestVisible="False" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <Style TargetType="Button">
         <Setter Property="MinHeight" Value="30" />
@@ -14,7 +24,7 @@
         <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
         <Setter Property="Background" Value="{DynamicResource RenewalControlBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RenewalBorderBrush}" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource RenewalKeyboardFocusVisual}" />
     </Style>
     <Style TargetType="TextBox">
         <Setter Property="MinHeight" Value="28" />

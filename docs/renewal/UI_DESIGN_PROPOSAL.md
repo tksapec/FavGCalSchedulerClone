@@ -121,3 +121,11 @@ KOrganizerはcalendarとToDoを統合するPIM機能の参考、WPF UIはWPF内t
 共通ResourceDictionary `FavGCalSchedulerClone.App/Resources/Theme.xaml`を追加し、Window/TextBox/ComboBox/DataGridの標準リソース、system colorに追従するsemantic brush、DataGrid recycling virtualizationを定義した。App.xamlでmergeし、MainWindowは比率レイアウトのカレンダー/右ペイン（右250–380 DIP）とsystem surfaceを使う。既存のcalendar event-specific色tokenと設定opacityは維持。
 
 Phase 5Aは部分実装。ツールバーのwrap/reflow、pane collapse/toggle、all controlsのhigh contrast/color migration、AutomationPropertiesとscreen-reader/keyboard runtime acceptanceは未実施。Phase 5Bは部分実装。検索中止/再検索の状態、Create intentの安定ID・操作状態・理由表示を加えた。結果page controls、競合のbase/local/remote比較と安全な解決UI、明示承認を伴うcreate reconciliation UIは残る。Cloud Release buildではWPF XAML compileのみ確認可能で、Windowsの実描画・DPI・IME・高コントラストは未検証。
+
+## Phase 5C implementation follow-up (2026-12-02)
+
+Implemented: MainWindow toolbar now wraps and exposes current month/week/day, today/navigation, new schedule/ToDo, quick search/cancel, sync/sync center, and right-pane visibility; right pane can collapse/reopen. Schedule and ToDo editors use flexible column sizing and scrolling; major fields expose AutomationProperties. Common button keyboard focus visual is defined, and dialogs use the OS window background resource.
+
+Detailed search now has visible page navigation at 200 results/page. This is UI paging over a fully materialized result, and only current-page selection participates in bulk operations. Stable row order includes event ID. Sync center exposes explicit stable-ID reconciliation only for one selected OutcomeUnknown create, with preview details and user approval.
+
+Release WPF cross-build succeeded. No WPF runtime is available in this Linux environment; 960/1180/1600 DIP, multi-monitor, IME, high contrast, keyboard traversal, screen reader, and actual editor operation remain Windows acceptance items. Editor behavior/data contract is retained, but visual polish is partial rather than a completed whole-app redesign.

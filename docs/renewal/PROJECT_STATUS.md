@@ -136,3 +136,15 @@ Release solution cross-buildは0 warning/0 error、Linux Core.Testsは**258 pass
 検索の全期間以外の繰り返し展開にも50,000候補budgetを導入し、RRULE/RDATE/EXRULE/EXDATEの作業量を制限。検索キャンセル状態と詳細検索中止操作を実装。WPF共通Theme.xamlを追加し、SystemColorsをDynamicResourceとして利用、標準Button/TextBox/ComboBox/DataGridスタイルとDataGrid recycling virtualizationを定義。メイン画面の右ペインは固定330 DIPから2*:0.85*の比率（250–380 DIP）へ変更し、Window背景をシステム色へ追従させる。同期センターではCreate intentの状態・安定ID・理由を未同期行へ追加し、結果不明系に説明tooltipを表示する。
 
 本作業中であり、検索結果のdata paging、競合差分の利用者解決、Stable-ID再照合のread-only preview→明示承認→CAS導線、Windows上の操作確認は未完了。LinuxではWPF画面を表示できない。
+
+## Phase 4C–5C closure work (指示SHA 276e6d8, 2026-12-02)
+
+作業基準 `renewal/develop` 42b934bd7d5661d2d22f7020377d1902cc2000bc。詳細検索に200件ごとの前/次UIページ、ページ範囲/総数/選択数を追加。検索結果は全件取得後に表示ページだけ切り出すためDB pagingではない。一括操作の対象は現ページ選択のみ。イベント順は開始/件名/ID。
+
+同期センターにOutcomeUnknown単一作成操作の安定ID再照合を追加。GET-only previewの後に利用者の明示承認を取り、再GETでbinding/operation/local revision/remote ID/marker/ETag/payloadを検証し、local revision CAS付きSQLite確定を行う。別ID POSTやremote deleteを行わない。対象合成テスト2件追加。
+
+メインtoolbarはwrap/reflow化しright pane表示切替を追加。予定/ToDo editorの固定幅を緩和し、ScrollViewer内の比率幅、AutomationProperties、共通keyboard focus visualを追加。Release Windows cross-build 0 warning/error、Cloud Core suite 326/326 pass。Windows実画面、IME、DPI、高contrast、支援技術は未検証。
+
+全監査基準282 filesは29完了/110部分調査/143未調査。今回15の未調査UI/ViewModel/Dialog sourceを実読し、同期/検索/UI変更の関連sourceとeditor test assertionも台帳反映。結果17件が未調査から部分調査へ移行。根拠・残観点はAUDIT_COVERAGE.csv/DELTAに記録。作業ファイル別根拠はAUDIT_COVERAGE_DELTA.csv。
+
+未完了: DB data paging、検索UI/WPF実動作、Google API実通信、別account/restore/orphan/moved/remote raceの全同期復旧行列、editorのWindows操作受入、残143未調査を含む全体コード監査。次はこれらをCloudで可能な合成試験から継続し、Windows受入項目は未検証として引き継ぐ。

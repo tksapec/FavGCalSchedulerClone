@@ -60,7 +60,7 @@ internal sealed class DialogUiFactory
             MinHeight = minHeight ?? height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = resizeMode,
-            Background = Brushes.White
+            Background = SystemColors.WindowBrush
         };
     }
 

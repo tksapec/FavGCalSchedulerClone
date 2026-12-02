@@ -92,9 +92,9 @@ public sealed class DialogDtoTests
     }
 
     [Fact]
-    public void TodoEditorDialog_UsesScheduleSizedDueDateColumn()
+    public void TodoEditorDialog_UsesFlexibleDueDateColumnWeight()
     {
-        Assert.True(TodoEditorDialog.DueDateColumnPhysicalWidth >= 230);
+        Assert.True(TodoEditorDialog.DueDateColumnWeight > 1.0);
         Assert.True(TodoEditorDialog.UpperDueColumnWeight > 2);
     }
 

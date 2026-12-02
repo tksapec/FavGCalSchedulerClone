@@ -97,3 +97,13 @@ Core検索サービス移設、キャンセル伝播、Allの単発データ範�
 追加動作テスト: `CustomRange_BoundsRecurrenceExpansionAndReportsPartialResults`、`RecurrenceExpansion_BoundsExclusionRuleWorkToo`。検索ViewModelは実行中状態と明示キャンセルcommandを提供し、世代が古くなった検索例外を画面へ出さない。詳細検索一覧も中止ボタンを追加した。
 
 未完了: 結果全件のメモリsort/materializeとdata pagingは残る。DataGridのUI virtualizationは共通Themeで明示したが、これはdata virtualizationではない。ページ移動/結果件数の契約や同一検索snapshotの継続表示は今回未実装。100k/日本語/recurrence densityを含む同一production benchmark 10 trialは未実行。Ical.Net iterator内部の非協調処理はCancellationTokenで強制停止できない。
+
+## Phase 5C 検索結果paging follow-up (2026-12-02)
+
+EventListDialogは安定順序 (Start, Title, Id) の検索結果を200件ごとにページ移動でき、表示範囲・総数・ページ番号・現在ページの選択数を表示する。ページを移動すると選択を解除し、一括変更/削除は現ページ内の明示選択だけを対象とする。paging stateのCore testsは0/1/400/401件、次ページとresetを検証。
+
+これはUI pagingである。SearchAsyncの全件materialize/sort/結果保持は残り、DBからのchunk取得、snapshot continuation、bounded first-pageは実装していない。従って検索ピークメモリや初回表示時間の改善を主張しない。Core.Testsは325/325 pass。WPF操作実機未実施。
+
+### Synthetic benchmark rerun (2026-12-02)
+
+`TZ=Asia/Tokyo DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH ./scripts/search-benchmark.sh` succeeded on Debian 13, .NET runtime 10.0.15, SQLite 3.53.4, one warmup and four measured runs per variant. At 100k synthetic events (100 selected-calendar candidates), reference median/p95 was 678.6/698.2 ms with 169.1 MB median allocation; calendar-prefilter median/p95 was 331.8/345.5 ms with 86.0 MB. This repeats the existing repository-level prefilter comparison; the new UI paging does not change those measurements or reduce full-result materialization. Corpus is synthetic and does not model recurring density/Japanese query distribution.

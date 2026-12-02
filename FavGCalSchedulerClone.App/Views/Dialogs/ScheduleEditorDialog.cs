@@ -9,8 +9,8 @@ namespace FavGCalSchedulerClone.App.Views.Dialogs;
 
 internal static class ScheduleEditorDialog
 {
-    private const double ScheduleMinWidthPhysical = 860;
-    private const double ScheduleMinHeightPhysical = 560;
+    private const double ScheduleMinWidthPhysical = 760;
+    private const double ScheduleMinHeightPhysical = 500;
     private const double ScheduleDescriptionMinHeightPhysical = 96;
 
     public static ScheduleEditorResult? Show(
@@ -77,6 +77,14 @@ internal static class ScheduleEditorDialog
             VerticalContentAlignment = VerticalAlignment.Top
         };
         TextEditingBehavior.Attach(description);
+        System.Windows.Automation.AutomationProperties.SetName(title, "予定名");
+        System.Windows.Automation.AutomationProperties.SetName(location, "場所");
+        System.Windows.Automation.AutomationProperties.SetName(calendar, "保存先カレンダー");
+        System.Windows.Automation.AutomationProperties.SetName(startDate, "開始日");
+        System.Windows.Automation.AutomationProperties.SetName(endDate, "終了日");
+        System.Windows.Automation.AutomationProperties.SetName(startTime, "開始時刻");
+        System.Windows.Automation.AutomationProperties.SetName(endTime, "終了時刻");
+        System.Windows.Automation.AutomationProperties.SetName(description, "予定の内容");
         KeyboardNavigation.SetTabIndex(title, 0);
         KeyboardNavigation.SetTabIndex(location, 1);
         KeyboardNavigation.SetTabIndex(calendar, 2);
@@ -178,9 +186,9 @@ internal static class ScheduleEditorDialog
 
         var timeGroup = new GroupBox { Header = "開始時間／終了時間", Margin = new Thickness(0, 0, ui.X(10), ui.Y(10)), Padding = ui.Thickness(14, 14, 14, 6) };
         var timeGrid = new Grid();
-        timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(230)) });
+        timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(28)) });
-        timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(230)) });
+        timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -234,10 +242,10 @@ internal static class ScheduleEditorDialog
         alarmGroup.Content = alarmGrid;
 
         var upper = new Grid();
-        upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(620)) });
-        upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(timeGroup, 0);
-        Grid.SetColumn(alarmGroup, 1);
+        upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(timeGroup, 0);
+        Grid.SetRow(alarmGroup, 1);
         upper.Children.Add(timeGroup);
         upper.Children.Add(alarmGroup);
 
@@ -246,11 +254,11 @@ internal static class ScheduleEditorDialog
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         details.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(16)) });
-        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(214)) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
         details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(16)) });
-        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(260)) });
+        details.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) });
         ui.AddLabeledField(details, 0, 0, "件名", title, columnSpan: 5);
         ui.AddLabeledField(details, 1, 0, "場所", location);
         ui.AddLabeledField(details, 1, 2, "予定の色", color, rightMarginPhysicalPixels: 0);

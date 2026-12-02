@@ -81,3 +81,9 @@ Cloud `./scripts/cloud-env.sh test`: **265 passed/0 failed/0 skipped**（Phase 2
 ## Phase 4C–5A–5B update (2026-12-02)
 
 Cloud Linux behavior tests added: custom date range high-frequency RRULE budget and EXRULE work-budget enforcement (2 new cases, both pass). Release WPF cross-build validates Theme.xaml/App resource merge and XAML compilation. Search ViewModel/EventListDialog and SyncDialogs tests remain Windows-host dependent; these visual/interaction behaviors were not executed here. MainWindow pane ratio, DynamicResource/high contrast behavior, keyboard focus, DPI and screen-reader checks require Windows runtime.
+
+## Phase 5C Cloud verification (2026-12-02)
+
+- `TZ=Asia/Tokyo DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH ./scripts/cloud-env.sh test`: 326 passed, 0 failed, 0 skipped. Added paging boundary behavior and stable-ID create-reconciliation approval/revision-race tests.
+- `dotnet build FavGCalSchedulerClone.sln --configuration Release -p:EnableWindowsTargeting=true`: succeeded, 0 warnings, 0 errors; this confirms WPF compilation only, not execution.
+- Windows-targeted test assembly compiles as part of the solution, but the Windows desktop test suite was not run on Linux.
