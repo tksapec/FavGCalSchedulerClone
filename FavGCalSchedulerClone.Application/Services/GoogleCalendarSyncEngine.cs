@@ -959,6 +959,142 @@ public class GoogleCalendarSyncEngine
         return new SyncDiagnosticsSnapshot(history.FirstOrDefault(), history, calendars, dirtyEvents.Count, dirtyItems, activeFailures);
     }
 
+    public async Task<CreateReconciliationPreview> PreviewCreateReconciliationAsync(
+        AppSettings settings,
+        string localEventId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(localEventId);
+        try
+        {
+            var candidate = await LoadCreateReconciliationCandidateAsync(settings, localEventId, cancellationToken);
+            return ToCreateReconciliationPreview(candidate, canConfirm: true,
+                "Google上の安定ID・marker・作成時フィールドを読み取り確認しました。まだローカル状態は変更していません。");
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            var operation = (await _repository.LoadSyncCreateOperationsAsync(localEventId)).SingleOrDefault();
+            var localEvent = await _repository.FindEventByIdAsync(localEventId);
+            return new CreateReconciliationPreview(
+                localEventId, operation?.OperationId ?? "", operation?.State.ToString() ?? "Missing",
+                operation?.UpdatedAtUtcTicks ?? 0, localEvent?.UpdatedAt.UtcTicks ?? 0,
+                operation?.AccountBindingId ?? "", operation?.CalendarId ?? "",
+                operation?.RemoteEventId ?? operation?.OperationId ?? "", operation?.Marker ?? "", "",
+                localEvent?.Title ?? "(予定なし)", "(未確認)", localEvent?.Start.ToString("O") ?? "", "",
+                false, $"安全に再照合できません。データは変更していません。理由: {exception.Message}");
+        }
+    }
+
+    public async Task<bool> ConfirmCreateReconciliationAsync(
+        AppSettings settings,
+        CreateReconciliationPreview approvedPreview,
+        bool userApproved,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(approvedPreview);
+        if (!userApproved || !approvedPreview.CanConfirm) return false;
+
+        var current = await LoadCreateReconciliationCandidateAsync(settings, approvedPreview.LocalEventId, cancellationToken);
+        var currentPreview = ToCreateReconciliationPreview(current, canConfirm: true, "再確認済み");
+        if (!SameCreateReconciliationPreview(approvedPreview, currentPreview))
+        {
+            throw new InvalidOperationException("確認画面を表示した後に予定・操作・Google側の状態が変わりました。最新の内容を再確認してください。");
+        }
+
+        var completed = current.Operation with
+        {
+            State = SyncCreateOperationState.Confirmed,
+            Diagnostic = null,
+            ReasonCode = null
+        };
+        var saved = await _repository.CompleteSyncCreateOperationAsync(
+            completed,
+            current.Operation.UpdatedAtUtcTicks,
+            current.Remote.ETag!,
+            JsonSerializer.Serialize(current.Remote),
+            approvedPreview.CurrentLocalRevisionUtcTicks);
+        if (!saved)
+        {
+            throw new InvalidOperationException("承認後にローカルrevisionまたは同期操作が変わったため確定しませんでした。再照合をやり直してください。");
+        }
+
+        return true;
+    }
+
+    private async Task<CreateReconciliationCandidate> LoadCreateReconciliationCandidateAsync(
+        AppSettings settings,
+        string localEventId,
+        CancellationToken cancellationToken)
+    {
+        var operations = await _repository.LoadSyncCreateOperationsAsync(localEventId);
+        if (operations.Count != 1) throw new InvalidOperationException("対象の安定ID作成操作が一意にありません。");
+        var operation = operations[0];
+        if (operation.State != SyncCreateOperationState.OutcomeUnknown)
+            throw new InvalidOperationException($"状態 {operation.State} はこの再照合操作の対象外です。状態を自動解除しません。");
+        var binding = settings.GoogleCalendarSyncBinding
+            ?? throw new InvalidOperationException("Googleアカウントbindingが未確定です。復元データを現在のアカウントへ結び付けません。");
+        if (!string.Equals(operation.AccountBindingId, binding.BindingId, StringComparison.Ordinal))
+            throw new InvalidOperationException("作成操作と現在のGoogleアカウントbindingが一致しません。");
+        var client = await CreateBoundClientAsync(settings, cancellationToken);
+        var localEvent = await _repository.FindEventByIdAsync(localEventId)
+            ?? throw new InvalidOperationException("未同期のローカル予定が見つからないため、孤児操作として保留します。");
+        if (localEvent.IsDeleted || !string.Equals(localEvent.CalendarId, operation.LocalCalendarId, StringComparison.Ordinal))
+            throw new InvalidOperationException("予定の削除状態またはローカルカレンダーが操作時の値と異なります。");
+        var expectedCalendar = string.Equals(localEvent.CalendarId, GoogleCalendarDefaults.PrimaryCalendarId, StringComparison.Ordinal)
+            ? binding.PrimaryCalendarId
+            : localEvent.CalendarId;
+        if (!string.Equals(operation.CalendarId, expectedCalendar, StringComparison.Ordinal)
+            || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal))
+            throw new InvalidOperationException("canonical calendarまたは安定IDが作成操作と一致しません。");
+
+        var remote = await client.GetEventAsync(operation.CalendarId!, operation.OperationId, cancellationToken);
+        ValidateCreateResponse(remote, operation);
+        if (string.IsNullOrWhiteSpace(remote.ETag)) throw new InvalidOperationException("Google予定にETagがなく、条件付き確定できません。");
+        var payload = JsonSerializer.Deserialize<Event>(operation.PayloadJson,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidOperationException("保存済み作成payloadを読み取れません。");
+        if (!CreateAppFieldsMatch(payload, remote))
+            throw new InvalidOperationException("安定IDとmarkerは一致しましたが、Google側の作成フィールドが送信payloadと異なるため確定を保留します。");
+        return new CreateReconciliationCandidate(operation, localEvent, remote);
+    }
+
+    private static CreateReconciliationPreview ToCreateReconciliationPreview(
+        CreateReconciliationCandidate candidate,
+        bool canConfirm,
+        string message) => new(
+            candidate.Operation.LocalEventId,
+            candidate.Operation.OperationId,
+            candidate.Operation.State.ToString(),
+            candidate.Operation.UpdatedAtUtcTicks,
+            candidate.LocalEvent.UpdatedAt.UtcTicks,
+            candidate.Operation.AccountBindingId!,
+            candidate.Operation.CalendarId!,
+            candidate.Remote.Id!,
+            candidate.Operation.Marker,
+            candidate.Remote.ETag!,
+            candidate.LocalEvent.Title,
+            candidate.Remote.Summary ?? "(件名なし)",
+            candidate.LocalEvent.Start.ToString("O"),
+            candidate.Remote.Start?.DateTimeDateTimeOffset?.ToString("O") ?? candidate.Remote.Start?.Date ?? "(日時なし)",
+            canConfirm,
+            message);
+
+    private static bool SameCreateReconciliationPreview(CreateReconciliationPreview left, CreateReconciliationPreview right) =>
+        left.CanConfirm && right.CanConfirm
+        && left.LocalEventId == right.LocalEventId
+        && left.OperationId == right.OperationId
+        && left.State == right.State
+        && left.OperationUpdatedAtUtcTicks == right.OperationUpdatedAtUtcTicks
+        && left.CurrentLocalRevisionUtcTicks == right.CurrentLocalRevisionUtcTicks
+        && left.AccountBindingId == right.AccountBindingId
+        && left.CalendarId == right.CalendarId
+        && left.StableRemoteId == right.StableRemoteId
+        && left.Marker == right.Marker
+        && left.RemoteETag == right.RemoteETag;
+
+    private sealed record CreateReconciliationCandidate(SyncCreateOperation Operation, CalendarEvent LocalEvent, Event Remote);
+
     public async Task<SyncResult> RecordFailedSyncAsync(string message, bool keepHistory)
     {
         var result = new SyncResult(0, 0, 0, 0, 1, 0, 0, DateTimeOffset.Now, DateTimeOffset.Now, message);

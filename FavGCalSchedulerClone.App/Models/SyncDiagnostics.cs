@@ -94,6 +94,24 @@ public sealed record SyncDirtyItem(
     }
 }
 
+public sealed record CreateReconciliationPreview(
+    string LocalEventId,
+    string OperationId,
+    string State,
+    long OperationUpdatedAtUtcTicks,
+    long CurrentLocalRevisionUtcTicks,
+    string AccountBindingId,
+    string CalendarId,
+    string StableRemoteId,
+    string Marker,
+    string RemoteETag,
+    string LocalTitle,
+    string RemoteTitle,
+    string LocalStart,
+    string RemoteStart,
+    bool CanConfirm,
+    string Message);
+
 public sealed record SyncFailureDiagnostic(
     DateTimeOffset OccurredAt,
     string Title,

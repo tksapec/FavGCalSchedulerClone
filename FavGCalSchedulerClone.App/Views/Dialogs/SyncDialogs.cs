@@ -108,7 +108,9 @@ internal static class SyncDialogs
         Func<IReadOnlyList<string>, Task<int>>? markDirtyItemsSyncedAsync = null,
         Func<IReadOnlyList<string>, Task<SyncResult>>? discardDirtyItemsAsync = null,
         Func<Task<int>>? refreshGoogleRemindersAsync = null,
-        Func<string, Task<SyncResult>>? resolveAmbiguousCreateAsync = null)
+        Func<string, Task<SyncResult>>? resolveAmbiguousCreateAsync = null,
+        Func<string, Task<CreateReconciliationPreview>>? previewCreateReconciliationAsync = null,
+        Func<CreateReconciliationPreview, bool, Task<bool>>? confirmCreateReconciliationAsync = null)
     {
         var currentDiagnostics = diagnostics;
         var window = CreateOwnedDialog(owner, "Google同期センター", 820, 540);
@@ -299,9 +301,10 @@ internal static class SyncDialogs
             }
         };
         var dirtyPanel = new DockPanel();
-        var dirtyButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
+        var dirtyButtons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
         var openDirty = new Button { Content = "選択行を開く", MinWidth = 104, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = openDirtyItemAsync is not null };
         var retryDirty = new Button { Content = "選択行を再同期", MinWidth = 116, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = retryDirtyItemsAsync is not null };
+        var reconcileCreate = new Button { Content = "安定IDで再照合...", MinWidth = 132, Height = 28, IsEnabled = false };
         var markSynced = new Button { Content = "同期済み扱い", MinWidth = 110, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = markDirtyItemsSyncedAsync is not null };
         var discardLocal = new Button { Content = "ローカル変更破棄", MinWidth = 120, Height = 28, IsEnabled = discardDirtyItemsAsync is not null };
         var resolveCreate = new Button { Content = "新規として登録...", MinWidth = 126, Height = 28, IsEnabled = resolveAmbiguousCreateAsync is not null };
@@ -319,6 +322,11 @@ internal static class SyncDialogs
             markSynced.IsEnabled = !syncOperationInProgress && hasSelection && markDirtyItemsSyncedAsync is not null;
             discardLocal.IsEnabled = !syncOperationInProgress && hasSelection && discardDirtyItemsAsync is not null;
             var selectedRows = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().ToArray();
+            reconcileCreate.IsEnabled = !syncOperationInProgress
+                && previewCreateReconciliationAsync is not null
+                && confirmCreateReconciliationAsync is not null
+                && selectedRows.Length == 1
+                && selectedRows[0].CreateOperationState == SyncCreateOperationState.OutcomeUnknown.ToString();
             resolveCreate.IsEnabled = !syncOperationInProgress
                 && resolveAmbiguousCreateAsync is not null
                 && selectedRows.Length == 1
@@ -349,6 +357,37 @@ internal static class SyncDialogs
                     () => BuildSyncResultStatus("選択した未同期データの再同期が完了しました。", result, currentDiagnostics.DirtyCount),
                     () => BuildSyncResultStatus("選択した未同期データの再同期が完了しました。", result, null));
             }
+        };
+        reconcileCreate.Click += async (_, _) =>
+        {
+            var selected = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().SingleOrDefault();
+            if (selected is null || previewCreateReconciliationAsync is null || confirmCreateReconciliationAsync is null) return;
+            var reconciliationConfirmed = false;
+            var reconciliationStatus = "";
+            await RunAndRefreshAsync(async () =>
+            {
+                var preview = await previewCreateReconciliationAsync(selected.LocalId);
+                if (!preview.CanConfirm)
+                {
+                    reconciliationStatus = preview.Message;
+                    return;
+                }
+
+                var detail = $"ローカル: {preview.LocalTitle} / {preview.LocalStart}\n"
+                    + $"Google: {preview.RemoteTitle} / {preview.RemoteStart}\n"
+                    + $"カレンダー: {preview.CalendarId}\n安定ID: {preview.StableRemoteId}\nETag: {preview.RemoteETag}\n\n"
+                    + "この安定IDとmarkerの一致を確認しました。承認すると、同じ予定へローカル情報を関連付けます。新しい予定の登録やGoogle側の変更は行いません。";
+                if (MessageBox.Show(owner, detail, "安定IDの再照合を承認", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                {
+                    reconciliationStatus = "再照合の確定をキャンセルしました。ローカル状態は変更していません。";
+                    return;
+                }
+
+                if (!await confirmCreateReconciliationAsync(preview, true))
+                    throw new InvalidOperationException("再照合を確定できませんでした。もう一度プレビューして状態を確認してください。");
+                reconciliationConfirmed = true;
+            }, () => reconciliationConfirmed ? "安定IDの再照合が完了しました。" : reconciliationStatus,
+                () => reconciliationConfirmed ? "再照合は完了しましたが、診断情報を再読み込みできませんでした。" : reconciliationStatus);
         };
         markSynced.Click += async (_, _) =>
         {
@@ -386,6 +425,7 @@ internal static class SyncDialogs
         };
         dirtyButtons.Children.Add(openDirty);
         dirtyButtons.Children.Add(retryDirty);
+        dirtyButtons.Children.Add(reconcileCreate);
         dirtyButtons.Children.Add(markSynced);
         dirtyButtons.Children.Add(discardLocal);
         dirtyButtons.Children.Add(resolveCreate);

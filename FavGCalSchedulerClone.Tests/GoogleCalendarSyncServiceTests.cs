@@ -520,6 +520,74 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
+    public async Task ReconcileUnknownCreate_RequiresApprovalAndAtomicallyConfirmsSameStableId()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowAfterInsertCommit = true, ThrowOnGet = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("reconcile-approved", "reconcile me");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var service = new GoogleCalendarSyncService(repository, api);
+        var first = await service.SyncAsync(settings);
+        Assert.Equal(1, first.Failed);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+
+        api.ThrowOnGet = false;
+        api.ThrowAfterInsertCommit = false;
+        var preview = await service.PreviewCreateReconciliationAsync(settings, local.Id);
+        Assert.True(preview.CanConfirm, preview.Message);
+        Assert.Equal(local.Id, preview.LocalEventId);
+        Assert.Equal(preview.OperationId, preview.StableRemoteId);
+        Assert.Equal(1, api.InsertAttempts);
+
+        Assert.False(await service.ConfirmCreateReconciliationAsync(settings, preview, userApproved: false));
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        Assert.Null((await repository.FindEventByIdAsync(local.Id))!.GoogleEventId);
+
+        Assert.True(await service.ConfirmCreateReconciliationAsync(settings, preview, userApproved: true));
+        var stored = (await repository.FindEventByIdAsync(local.Id))!;
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(preview.OperationId, stored.GoogleEventId);
+        Assert.False(stored.IsDirty);
+        Assert.Equal(SyncCreateOperationState.Confirmed, operation.State);
+        Assert.Equal(1, api.InsertAttempts);
+    }
+
+    [Fact]
+    public async Task ReconcileUnknownCreate_RefusesApprovalWhenLocalRevisionChangesAfterPreview()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowAfterInsertCommit = true, ThrowOnGet = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("reconcile-stale-local", "original");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var service = new GoogleCalendarSyncService(repository, api);
+        await service.SyncAsync(settings);
+        api.ThrowOnGet = false;
+        api.ThrowAfterInsertCommit = false;
+        var preview = await service.PreviewCreateReconciliationAsync(settings, local.Id);
+        Assert.True(preview.CanConfirm, preview.Message);
+
+        var changed = (await repository.FindEventByIdAsync(local.Id))!;
+        changed.Title = "edited after preview";
+        changed.UpdatedAt = DateTimeOffset.UtcNow.AddSeconds(1);
+        changed.IsDirty = true;
+        await repository.SaveEventAsync(changed);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConfirmCreateReconciliationAsync(settings, preview, userApproved: true));
+        var remains = (await repository.FindEventByIdAsync(local.Id))!;
+        Assert.Null(remains.GoogleEventId);
+        Assert.True(remains.IsDirty);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        Assert.Equal(1, api.InsertAttempts);
+    }
+
+    [Fact]
     public async Task SyncAsync_CancelledRemoteAtStableIdIsNotConfirmedAsCreated()
     {
         var repository = await CreateRepositoryAsync();

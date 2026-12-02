@@ -32,10 +32,26 @@ public partial class MainWindow : Window
     private Task? _pendingSearchNavigationTask;
     private MediaPlayer? _previewSoundPlayer;
     private bool _exitRequested;
+    private bool _rightPaneShown = true;
     private Point? _dragStartPoint;
     private CalendarEventSegment? _dragSegment;
     private CalendarDay? _dragOverDay;
     private DialogUiFactory DialogUi => new(this, _viewModel.EventColorOptions, _viewModel.SideListFontSize);
+
+    private void RightPaneToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _rightPaneShown = !_rightPaneShown;
+        RightPaneColumn.Width = _rightPaneShown ? new GridLength(0.85, GridUnitType.Star) : new GridLength(0);
+        RightPaneColumn.MinWidth = _rightPaneShown ? 250 : 0;
+        RightPaneColumn.MaxWidth = _rightPaneShown ? 380 : double.PositiveInfinity;
+        RightPaneSplitterColumn.Width = _rightPaneShown ? new GridLength(6) : new GridLength(0);
+        RightPaneSplitter.Visibility = _rightPaneShown ? Visibility.Visible : Visibility.Collapsed;
+        RightPaneBorder.Visibility = _rightPaneShown ? Visibility.Visible : Visibility.Collapsed;
+        RightPaneToggleButton.Content = _rightPaneShown ? "予定/ToDoペインを隠す" : "予定/ToDoペインを表示";
+        System.Windows.Automation.AutomationProperties.SetHelpText(RightPaneToggleButton, _rightPaneShown
+            ? "選択日とToDoのペインを隠します。"
+            : "選択日とToDoのペインを再表示します。");
+    }
 
     public MainWindow(MainViewModel viewModel, ReminderNotificationService reminderService,
         IApplicationInteractionGuard applicationInteractionGuard, IAppLogger? logger = null)
@@ -1589,7 +1605,9 @@ public partial class MainWindow : Window
             async ids => await _viewModel.MarkDirtyItemsSyncedAsync(ids),
             async ids => await _viewModel.DiscardLocalChangesAsync(ids),
             _viewModel.RefreshGoogleReminderMetadataAsync,
-            async id => await _viewModel.ResolveAmbiguousCreateAsNewAsync(id));
+            async id => await _viewModel.ResolveAmbiguousCreateAsNewAsync(id),
+            async id => await _viewModel.PreviewCreateReconciliationAsync(id),
+            async (preview, approved) => await _viewModel.ConfirmCreateReconciliationAsync(preview, approved));
     }
 
     private async Task OpenDirtyItemFromDiagnosticsAsync(string localId)

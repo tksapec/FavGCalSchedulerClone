@@ -1105,7 +1105,8 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         SyncCreateOperation operation,
         long expectedUpdatedAtUtcTicks,
         string etag,
-        string remoteSnapshotJson)
+        string remoteSnapshotJson,
+        long? requiredLocalRevisionUtcTicks = null)
     {
         ArgumentNullException.ThrowIfNull(operation);
         if (operation.State is not (SyncCreateOperationState.Confirmed or SyncCreateOperationState.Held)
@@ -1141,6 +1142,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                         WHERE id = $local_event_id
                           AND calendar_id = $local_calendar_id
                           AND (google_event_id IS NULL OR google_event_id = $remote_event_id)
+                          AND ($required_local_revision IS NULL OR updated_at_utc_ticks = $required_local_revision)
                         """;
                     updateEvent.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
                     updateEvent.Parameters.AddWithValue("$etag", etag);
@@ -1150,6 +1152,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                     updateEvent.Parameters.AddWithValue("$local_revision", operation.LocalRevisionUtcTicks);
                     updateEvent.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
                     updateEvent.Parameters.AddWithValue("$local_calendar_id", operation.LocalCalendarId!);
+                    updateEvent.Parameters.AddWithValue("$required_local_revision", (object?)requiredLocalRevisionUtcTicks ?? DBNull.Value);
                     if (await updateEvent.ExecuteNonQueryAsync() != 1)
                     {
                         await transaction.RollbackAsync();

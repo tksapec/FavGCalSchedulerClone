@@ -217,6 +217,30 @@ public sealed partial class MainViewModel
     public Task<SyncDiagnosticsSnapshot> LoadSyncDiagnosticsAsync() =>
         RunExclusiveSyncDataOperationAsync(LoadSyncDiagnosticsCoreAsync);
 
+    public Task<CreateReconciliationPreview> PreviewCreateReconciliationAsync(string localEventId) =>
+        RunExclusiveSyncDataOperationAsync(async () =>
+        {
+            await SaveOAuthPathAsync();
+            if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+                throw new InvalidOperationException("Googleアカウント確認をキャンセルしました。予定は変更していません。");
+            return await _syncService.PreviewCreateReconciliationAsync(CreateSettingsSnapshot(), localEventId);
+        });
+
+    public Task<bool> ConfirmCreateReconciliationAsync(CreateReconciliationPreview preview, bool userApproved) =>
+        RunExclusiveSyncDataOperationAsync(async () =>
+        {
+            await SaveOAuthPathAsync();
+            if (!await EnsureGoogleCalendarBindingAsync(allowUserConfirmation: true))
+                throw new InvalidOperationException("Googleアカウント確認をキャンセルしました。予定は変更していません。");
+            var confirmed = await _syncService.ConfirmCreateReconciliationAsync(CreateSettingsSnapshot(), preview, userApproved);
+            if (confirmed)
+            {
+                await RefreshCalendarAsync();
+                Status = "安定IDの再照合を承認し、同じ予定へローカルデータを関連付けました。";
+            }
+            return confirmed;
+        });
+
     private async Task<SyncDiagnosticsSnapshot> LoadSyncDiagnosticsCoreAsync()
     {
         await SaveOAuthPathAsync();

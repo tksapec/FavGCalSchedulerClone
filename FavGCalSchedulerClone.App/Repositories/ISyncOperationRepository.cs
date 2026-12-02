@@ -11,7 +11,12 @@ public interface ISyncOperationRepository
     Task<bool> CancelPendingSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks);
     Task<bool> CancelUnsentDeletedSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks, long expectedLocalRevisionUtcTicks);
     Task<bool> TryUpdateSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks);
-    Task<bool> CompleteSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks, string etag, string remoteSnapshotJson);
+    Task<bool> CompleteSyncCreateOperationAsync(
+        SyncCreateOperation operation,
+        long expectedUpdatedAtUtcTicks,
+        string etag,
+        string remoteSnapshotJson,
+        long? requiredLocalRevisionUtcTicks = null);
     Task SaveSyncEventSnapshotAsync(SyncEventSnapshot snapshot);
     Task<SyncEventSnapshot?> FindSyncEventSnapshotAsync(string localEventId, string accountBindingId, string calendarId, string remoteEventId);
     Task<bool> TryCommitMergedTextEventAsync(
