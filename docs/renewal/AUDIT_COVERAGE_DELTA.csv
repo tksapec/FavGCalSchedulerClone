@@ -10,7 +10,7 @@ FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.EventEditing.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,"split creates future master, retires old exceptions, stages moved local exceptions; engine order now master→moved exception→old master",Cross-operation partial success/restart/undo/DST matrix and Windows behavior not executed
-FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,OutcomeUnknown stable ID read-only reconcile、marker/payload/ETag/revision validationとCAS confirmationを確認。,Google実API、全競合状態/operation/account test matrix未完
+FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,Create preview failure cardinality、binding/operation/latest mapping revalidation、Pull reserved IDs、sync plan integrationを確認しCore suiteで実行。,同期全体・全race/recurrence・実Google APIは別監査未完了
 FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
 FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,Phase 3B/3C変更差分と関連動作テストを確認,全入口・競合行列またはWindows runtime検証が残る
@@ -67,3 +67,9 @@ FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,部分調査,再照合previe
 FavGCalSchedulerClone.Core/Services/EventSearchPaging.cs,部分調査,"new pure UI paging state, reset/boundaries inspected.",DB pagingは意図的に未実装
 FavGCalSchedulerClone.Core.Tests/EventSearchPagingTests.cs,部分調査,0/1/400/401件、ページ境界/Resetのsynthetic behavioral tests追加。,WPF selection and hidden-row operation integration not behavior-tested
 FavGCalSchedulerClone.Tests/DialogDtoTests.cs,部分調査,Updated Todo editor width assertion to verify the new star sizing weight; Windows test assembly cross-compiled,Other tests not fully audited; WPF runtime unavailable
+FavGCalSchedulerClone.Core/Services/AsyncOperationTracker.cs,監査完了,本番起動/停止と検索が使用するcancel/drain coordinatorを全体読解。Core suite中tracker race/fault drain tests実行。,WPF dispatcher/session endingとの統合、all-owner enumerationは未完了
+FavGCalSchedulerClone.Core.Tests/AsyncOperationTrackerTests.cs,監査完了,5 test casesでcancel/drain/reject-new-work/cooperative cancel/concurrent stop/fault propagationを実行。,実timer・UI dispatcher/WPF shutdown runtimeは対象外
+FavGCalSchedulerClone.Core/Services/ReminderDeliveryLedger.cs,監査完了,通知状態、回復、automatic block、explicit retry pure policyを全体読解。,既存production JSON migration/backup compatibility/fault matrixは部分的
+FavGCalSchedulerClone.Core.Tests/ReminderDeliveryLedgerTests.cs,監査完了,ledger state recovery/retry block assertionsを確認しLinuxで実行。,WPF notifier/SQLite production dispatch integrationはWindows test compileのみ
+FavGCalSchedulerClone.Core/Services/ReminderSchedulePolicy.cs,監査完了,時間帯/終日/期限日/zero-minute grace pure calculationを全体読解。,Clock change/DST zone matrixは未完了
+FavGCalSchedulerClone.Core.Tests/ReminderSchedulePolicyTests.cs,監査完了,"3 pure timing tests (timed/all-day, Tokyo 08:15, grace/end boundary) Linux実行。",Production WPF TimeProvider injection behaviorはWindows tests未実行

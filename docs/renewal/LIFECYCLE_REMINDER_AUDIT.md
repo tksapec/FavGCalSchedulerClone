@@ -55,3 +55,25 @@ WPF event handlerと`DispatcherTimer.Tick`にasync voidがあるが、主要なe
 |テスト可能性|明示now引数、fake notifier、temporary SQLite|`TimeProvider`/clock注入、Linuxで動くpure decision tests|
 
 次の実装設計では`TimeProvider`とpure ReminderDecision service、永続notification intent、Windows delivery adapter、非同期停止/drain、有限retryとdiagnosticを比較する。Windows OS toastのexactly-onceは受入条件にしない。
+
+## Phase 5C–6A–6B追補（2026-12-02、開始HEAD c4b02852）
+
+### 起動・終了 lifecycle の変更
+
+- `ApplicationStartupService`は初期化taskと自動同期をtrackerで所有する。MainViewModel初期化に成功した後の通知初期化失敗は起動失敗として返し、Appのretry/exit選択へ戻る。ViewModel初期化を成功後のretryで二重実行しない。
+- トレイ終了はUI dispatcherを同期Waitで塞がず、MainViewModelの検索停止/検索処理・同期データ操作gate・設定永続化gateとStartupServiceの起動/自動同期、Window状態更新、Reminder serviceをawaitする。15秒超過時は利用者に「待つ」か「処理中断して終了」を選ばせる。強制終了選択ではDI dispose/設定flushを行わないため、明示的に結果不明同期を次回照合へ残す。
+- Reminder timerはcallback Taskを保持し、前回未完了なら新規tickを積まず、停止時は受付を閉じてcallback/gateをdrain後に診断保存する。通常終了で`DisposeAsync`がtimer/gate/IDisposable notifier（SoundReminderNotifierのMediaPlayer.Stop/Close）を解放する。MainWindow closeは共有reminder serviceを独自Disposeしない。
+- 検索の終了後の再受付を抑止し、停止後tracker disposedに対する新規検索を避ける。同期/設定経路全体、MainViewModelの全非同期処理、OS session ending、mutex二次起動からのactivation IPCは未統合/未検証。I-023は改善したが完了扱いしない。I-022のactivationは未対応。
+
+### 通知の耐久性・判定
+
+- `reminder:attempts`をSQLite setting keyへ保存する。通知前に`InFlight`を永続化し、成功後は`Delivered`を書いてから既存fired/historyを更新。再起動時InFlightを`OutcomeUnknown`へ回復し、自動配送対象から除外する。送達結果を断定できない場合は履歴/通知センターに保留表示し、利用者が重複の可能性を確認して明示再通知する。再通知前には元予定の存在、削除、revision、calendar、ToDo完了を検証し、異なれば止める。snoozeは独立した意図的再通知予約として`RetryScheduled`にする。
+- 配送結果とSQLite commitを原子的に結合できずexactly-onceは保証しない。InFlight ledger書込み失敗時は配送前に失敗し、結果不明は自動再送しない。履歴50/発火60日の既存保持規則を維持。台帳JSON破損時は空扱いで再送せずfail-closedにする。
+- `TimeProvider`が本番ReminderNotificationServiceへ接続され、純`ReminderSchedulePolicy`がCoreから使われる。予定開始、終日9時、期限日08:15、0分通知の既存grace/end判定をCore.Testsで検査する。今回test実行はCoreのpolicyのみ。DST gap/overlap、WPF service clock injection、startup時刻変更、通知の全設定/履歴/Snooze/restore matrixはWindows/runtime受入が残る。
+- 履歴画面に配信状態/対象時刻/明示再通知を追加。READMEは「Windows通知ON/OFF」を「予定ごとのアプリ内右下popupと通知音設定」に訂正した。Windows Action Center toast、旧未使用Toast settingの削除/移行、複数monitor/DPI/screen reader/実音声は未検証。
+
+### 同期・監査の追補
+
+OutcomeUnknownのpreview失敗時、複数operationを`SingleOrDefault`で再例外にせず、複数件を明示して確定不可にする。Preview/confirmation両方で現在binding・予定/operation/remoteを再読込し、Google ID重複mappingを確認する。最終SQLite transactionでも別local行へのmappingが存在する場合に確定拒否する。通常Pullが未確定Create intentの安定IDを別ローカル行として先に作る回帰をfake API+SQLiteテストで再現し、intent所有IDはPull適用から除外、marker検証/既存作成処理へ委ねた。失敗時404の自動別ID再送は行わない。
+
+本PhaseのCloud Core.Testsは339 passed / 0 failed / 0 skipped。Release solution Windows cross-buildは0 warning / 0 error。Windows test assemblyはcompileのみで動作未実行。Cloud環境にWindows Desktop runtimeがなく、Google/OAuth実データも使用していない。

@@ -1,3 +1,11 @@
+## Phase 5C継続・6A～6B（指示SHA ae18fa37、2026-12-02）
+
+開始HEAD `c4b02852fb1304389dd8cb9b5d4139b3a6bffc0d`、開発ブランチ `renewal/develop`。`renewal/instructions`のCOMMON/前Phase/Phase 5C-6A-6Bを指示SHA `ae18fa376053cd56eeff675f31ebe30a66ab00c2`から参照し、mergeしていない。起動・終了をasync drain化し、終了中の操作受付停止、startup/automatic sync/reminder/search/refresh/task persistence drain、15秒後の明示的終了/待機選択、初期化失敗後の再試行を接続。reminder serviceにin-flight attempt ledgerを加え、終了前InFlight記録、配送結果unknownの自動再送抑止、通知センターからの明示再通知と予定revision検査を行う。時刻処理をTimeProvider注入可能にし、予定/終日/ToDoの純スケジュール計算をCoreへ抽出した。Google Calendar同期再照合で複数operation時の例外再発を防ぎ、安定ID重複mappingをpreview/最終transactionで保護し、intent予約IDを通常Pullで二重取り込みしない。READMEの通知方式記述を実装に合わせた。
+
+Cloud Core.Tests **339 passed / 0 failed / 0 skipped**。Release solution Windows cross-build成功（warning/error 0）。WPF/Windows test assemblyはcompileのみ。IPCによる二次起動window activation、OS終了/DPI/monitor/音声実機、通知の完全なfailure/restart/restore/TimeProvider注入service matrix、検索の真のDB pagingとWindows操作、全同期race、旧issueを含む全コード監査は未完了。監査基準282ファイルは31完了/115部分調査/136未調査。新規コード6ファイルとApplication側同期engineの増分監査をAUDIT_COVERAGE_DELTA.csvに記録する。Google実データ、OAuth、ユーザーDB、GitHub Actionsは使っていない。
+
+本作業は6A/6Bの中核sliceおよびC同期修正は実装済みだが全要件の完了ではない。I-022はIPC activation未対応、I-023はアプリ所有taskのdrain改善済みだがOS終了/全非同期所有者を未検証、I-024はledger/explicit retryありだがpopupとDBを跨ぐexactly-onceなし、I-029 README文言訂正済みだが実機確認と旧Toast設定整理は残る、I-030 command全箇所監査は継続。Windows実行はlocal Windows gateに残す。
+
 ## Phase 3B継続・Phase 4A–4B検索基盤（2026-12-02）
 
 開発ブランチ`renewal/develop`、開始SHA`52fb484ea24de4c859ff77da13c72373362b3c19`。指示書SHA`9e00616e3e75f91f920f4632d0fb4e0d0148eef0`は参照のみで使用。最新の監査内容とベンチ結果は`SEARCH_PERFORMANCE_AUDIT.md`。
