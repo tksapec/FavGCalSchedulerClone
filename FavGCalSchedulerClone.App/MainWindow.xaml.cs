@@ -1596,8 +1596,8 @@ public partial class MainWindow : Window
             _viewModel.AvailableCalendars.ToArray(),
             LoadPageAsync,
             calendarEvent => OpenGridEventEditorAsync(calendarEvent),
-            async (ids, request) => await _viewModel.BulkUpdateEventsDetailedAsync(ids, request),
-            async ids => await _viewModel.BulkDeleteEventsDetailedAsync(ids)));
+            async (ids, request, expected) => await _viewModel.BulkUpdateEventsDetailedAsync(ids, request, expected),
+            async (ids, expected) => await _viewModel.BulkDeleteEventsDetailedAsync(ids, expected)));
     }
 
     private async Task ShowReminderHistoryDialogAsync()

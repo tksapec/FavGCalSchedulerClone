@@ -192,6 +192,7 @@ public sealed partial class MainViewModel
             }
 
             var settings = CreateSettingsSnapshot();
+            var previewWasConfirmed = false;
             if (settings.ShowSyncPreviewBeforeManualSync && _confirmManualSyncPreviewAsync is not null)
             {
                 var preview = await CreateSyncPreviewAsync();
@@ -200,9 +201,13 @@ public sealed partial class MainViewModel
                     Status = "同期をキャンセルしました。";
                     return null;
                 }
+                previewWasConfirmed = true;
             }
 
-            return await SynchronizeManuallyAsync();
+            return await SynchronizeAsync(
+                reportErrors: true,
+                SyncInvocationKind.Manual,
+                allowUntrustedConflictPolicyOverride: previewWasConfirmed);
         }
         finally
         {
@@ -298,7 +303,9 @@ public sealed partial class MainViewModel
         }
         var targetIds = localIds.ToHashSet(StringComparer.Ordinal);
         await EnsureGoogleIdentityIntegrityAsync(targetIds);
-        var result = await _syncService.SyncDirtyEventsAsync(CreateSettingsSnapshot(), targetIds);
+        var result = await _syncService.SyncDirtyEventsAsync(
+            CreateSettingsSnapshot(), targetIds,
+            allowUntrustedConflictPolicyOverride: false);
         await RefreshCalendarAsync();
         Status = $"{result.Message} / 未同期残数 {(await _repository.LoadDirtyEventsAsync()).Count}";
         return result;
@@ -415,7 +422,10 @@ public sealed partial class MainViewModel
             + " Google同期診断またはバックアップから紐付けを確認してください。");
     }
 
-    private async Task<SyncResult?> SynchronizeAsync(bool reportErrors, SyncInvocationKind invocationKind)
+    private async Task<SyncResult?> SynchronizeAsync(
+        bool reportErrors,
+        SyncInvocationKind invocationKind,
+        bool allowUntrustedConflictPolicyOverride = false)
     {
         if (Volatile.Read(ref _databaseMaintenanceInProgress) != 0)
         {
@@ -489,7 +499,8 @@ public sealed partial class MainViewModel
             IsSynchronizing = true;
             var result = await _syncService.SyncAsync(
                 syncSettings,
-                refreshReminderMetadataAfterSync: invocationKind == SyncInvocationKind.Manual);
+                refreshReminderMetadataAfterSync: invocationKind == SyncInvocationKind.Manual,
+                allowUntrustedConflictPolicyOverride: allowUntrustedConflictPolicyOverride);
             var finishedAt = DateTimeOffset.Now;
             SettingsPersistenceRequest settingsSnapshot;
             lock (_settingsStateLock)

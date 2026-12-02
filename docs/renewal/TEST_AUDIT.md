@@ -1,3 +1,9 @@
+## Phase 8C–8D final-audit continuation (2026-12-02)
+
+Core.Tests atomicity regressionはsynthetic SQLite内で確認後の並行event editを注入し、stale selection snapshot writeが拒否され最新値を保持することを確認。同期testはsynthetic DB/fake APIでuntrusted baselineの両値保持、Held createのstable-ID/marker/original payload条件、mismatch拒否、明示復旧後POST一回・remote updateなしを検証。全Core suite 376件成功。
+
+ReminderNotificationServiceTestsにfallback failureを再試行しない呼出回数testを追加。Windows targetのためLinuxでそのtestは実行していない。Release solution cross-buildはtest assemblyのcompileだけを検証。
+
 # テスト品質監査（Phase 0I closure 1A）
 
 ## Phase 3B継続 / Phase 4A–4B（2026-12-02）

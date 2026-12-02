@@ -853,6 +853,17 @@ public sealed class ReminderNotificationServiceTests
     }
 
     [Fact]
+    public async Task FallbackReminderNotifier_DoesNotRetryFallbackWhenFallbackAfterPrimarySuccessFails()
+    {
+        var fallback = new ThrowingCountingNotifier();
+        var notifier = new FallbackReminderNotifier(new MetadataNotifier(), fallback, alwaysShowFallback: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => notifier.ShowAsync(CreateTestNotification()));
+
+        Assert.Equal(1, fallback.Count);
+    }
+
+    [Fact]
     public async Task CustomPopupReminderNotifier_ReportsPopupDeliveryWithoutMessageBoxFallback()
     {
         var displayed = false;
@@ -995,6 +1006,17 @@ public sealed class ReminderNotificationServiceTests
         public Task ShowAsync(ReminderNotification notification, CancellationToken cancellationToken = default)
         {
             throw new InvalidOperationException("toast failed");
+        }
+    }
+
+    private sealed class ThrowingCountingNotifier : IReminderNotifier
+    {
+        public int Count { get; private set; }
+
+        public Task ShowAsync(ReminderNotification notification, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            throw new InvalidOperationException("fallback failed");
         }
     }
 }

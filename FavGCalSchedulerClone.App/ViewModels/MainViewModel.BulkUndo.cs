@@ -12,11 +12,13 @@ public sealed partial class MainViewModel
 
     public async Task<BulkEventOperationResult> BulkUpdateEventsDetailedAsync(
         IReadOnlyCollection<string> localIds,
-        BulkEventUpdateRequest request)
+        BulkEventUpdateRequest request,
+        IReadOnlyCollection<CalendarEvent>? expectedSelection = null)
     {
         var outcome = await RunExclusiveSyncDataOperationAsync(async () =>
         {
             var targets = await LoadBulkOperationTargetsAsync(localIds);
+            var expectedSnapshots = expectedSelection?.Select(UndoService.Clone).ToArray();
             if (!request.HasUpdates)
             {
                 return (Result: CreateBulkOperationResult(targets, affectedCount: 0, unchangedCount: targets.Events.Count), Persisted: false);
@@ -71,7 +73,8 @@ public sealed partial class MainViewModel
                 return (Result: result, Persisted: false);
             }
 
-            await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes);
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+                _repository, writes, expectedEvents: expectedSnapshots);
             CaptureUndo("一括編集", undoSnapshots);
             return (Result: result, Persisted: true);
         });
@@ -91,11 +94,14 @@ public sealed partial class MainViewModel
     public async Task<int> BulkDeleteEventsAsync(IReadOnlyCollection<string> localIds)
         => (await BulkDeleteEventsDetailedAsync(localIds)).AffectedCount;
 
-    public async Task<BulkEventOperationResult> BulkDeleteEventsDetailedAsync(IReadOnlyCollection<string> localIds)
+    public async Task<BulkEventOperationResult> BulkDeleteEventsDetailedAsync(
+        IReadOnlyCollection<string> localIds,
+        IReadOnlyCollection<CalendarEvent>? expectedSelection = null)
     {
         var outcome = await RunExclusiveSyncDataOperationAsync(async () =>
         {
             var targets = await LoadBulkOperationTargetsAsync(localIds);
+            var expectedSnapshots = expectedSelection?.Select(UndoService.Clone).ToArray();
             var undoSnapshots = new List<CalendarEvent>();
             var writes = new List<CalendarEvent>();
             var unchanged = 0;
@@ -119,7 +125,8 @@ public sealed partial class MainViewModel
                 return (Result: result, Persisted: false);
             }
 
-            await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes);
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+                _repository, writes, expectedEvents: expectedSnapshots);
             CaptureUndo("一括削除", undoSnapshots);
             return (Result: result, Persisted: true);
         });

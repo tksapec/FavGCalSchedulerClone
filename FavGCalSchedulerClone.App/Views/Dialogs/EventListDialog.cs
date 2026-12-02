@@ -450,9 +450,10 @@ internal static class EventListDialog
             await RunBulkOperationAsync(async () =>
             {
                 var state = getPageState();
-                if (!await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator))
+                var verifiedSelection = await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator);
+                if (verifiedSelection is null)
                     return;
-                var result = await request.BulkEditAsync(ids, update);
+                var result = await request.BulkEditAsync(ids, update, verifiedSelection);
                 await ReloadAsync(request, status, publishResults, getCurrentFilter(), 0, null, searchCoordinator);
                 status.Text = result.FormatStatus("一括編集", "変更");
             });
@@ -476,9 +477,10 @@ internal static class EventListDialog
             await RunBulkOperationAsync(async () =>
             {
                 var state = getPageState();
-                if (!await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator))
+                var verifiedSelection = await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator);
+                if (verifiedSelection is null)
                     return;
-                var result = await request.BulkDeleteAsync(ids);
+                var result = await request.BulkDeleteAsync(ids, verifiedSelection);
                 await ReloadAsync(request, status, publishResults, getCurrentFilter(), 0, null, searchCoordinator);
                 status.Text = result.FormatStatus("一括削除", "削除");
             });
@@ -547,7 +549,7 @@ internal static class EventListDialog
         publishResults(result, filter);
     }
 
-    private static async Task<bool> ConfirmSelectionStillCurrentAsync(
+    private static async Task<IReadOnlyList<CalendarEvent>?> ConfirmSelectionStillCurrentAsync(
         EventListDialogRequest request,
         IReadOnlyList<string> selectedIds,
         int pageIndex,
@@ -559,17 +561,17 @@ internal static class EventListDialog
     {
         using var operation = coordinator.Begin();
         var latest = await request.SearchPageAsync(filter, pageIndex, snapshot, operation.Token);
-        if (!operation.IsCurrent) return false;
+        if (!operation.IsCurrent) return null;
 
         var selected = latest.Events.Where(item => selectedIds.Contains(item.Id, StringComparer.Ordinal)).ToArray();
         var selectionIsSame = !latest.WasInvalidated
             && selected.Length == selectedIds.Count
             && selected.All(item => !item.IsDeleted);
-        if (selectionIsSame) return true;
+        if (selectionIsSame) return selected;
 
         publishResults(latest, filter);
         status.Text = "選択した行が最新データと一致しないため、一括処理を中止しました。結果を確認して再選択してください。";
-        return false;
+        return null;
     }
 
     private static void ReplaceEventItems(
@@ -678,5 +680,5 @@ internal sealed record EventListDialogRequest(
     IReadOnlyList<GoogleCalendarSelectionItem> Calendars,
     Func<EventListFilter, int, string?, CancellationToken, Task<CalendarEventSearchPage>> SearchPageAsync,
     Func<CalendarEvent, Task> EditEventAsync,
-    Func<IReadOnlyList<string>, BulkEventUpdateRequest, Task<BulkEventOperationResult>>? BulkEditAsync = null,
-    Func<IReadOnlyList<string>, Task<BulkEventOperationResult>>? BulkDeleteAsync = null);
+    Func<IReadOnlyList<string>, BulkEventUpdateRequest, IReadOnlyList<CalendarEvent>, Task<BulkEventOperationResult>>? BulkEditAsync = null,
+    Func<IReadOnlyList<string>, IReadOnlyList<CalendarEvent>, Task<BulkEventOperationResult>>? BulkDeleteAsync = null);

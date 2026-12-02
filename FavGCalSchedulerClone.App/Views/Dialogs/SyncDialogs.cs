@@ -326,7 +326,8 @@ internal static class SyncDialogs
                 && previewCreateReconciliationAsync is not null
                 && confirmCreateReconciliationAsync is not null
                 && selectedRows.Length == 1
-                && selectedRows[0].CreateOperationState == SyncCreateOperationState.OutcomeUnknown.ToString();
+                && selectedRows[0].CreateOperationState is nameof(SyncCreateOperationState.OutcomeUnknown)
+                    or nameof(SyncCreateOperationState.Held);
             resolveCreate.IsEnabled = !syncOperationInProgress
                 && resolveAmbiguousCreateAsync is not null
                 && selectedRows.Length == 1

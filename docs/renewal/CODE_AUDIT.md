@@ -1,3 +1,13 @@
+## Phase 8C–8D final-audit continuation (2026-12-02)
+
+信頼できるbaselineのない同期競合がPreferLocal/PreferGoogleの予定全体上書きへ落ちる危険を再現し、defaultでは両側を保留しpreviewへfield diffを表示するよう変更。preview確認済みの手動操作のみ既存policyを適用できる。利用者が明示選択すれば片側を置換し得るため、baseline不明の競合を無損失解決する機能ではない。
+
+Held create recoveryは、binding/calendar/stable ID/marker/ETag/元payload一致/unique mappingを確認し、明示承認とatomic revision/operation CASに限る。遠隔payload不一致は自動採用しない。Bulk edit/deleteはconfirmation時のrow snapshotを同一SQLite write transactionで照合し、競合を全件拒否する。
+
+I-033: primary通知成功後のoptional fallback例外でfallbackを再実行するcode pathを確認・修正。test source追加はWindows-targetedのためLinux runtime未実施。
+
+基準282 pathsは開始時137完了/145部分/0未調査。既存監査に全source読解根拠が記録され残件がruntimeのみだった31 fileに加え、今回8 fileをsource全読解後static audit完了へ移し、現在176完了/106部分/0未調査。今回差分source/testをcoverage deltaへ記録した。114 partialの静的監査全件は未完了。Windows runtimeは別状態であり、未確認内容を完了扱いにしない。
+
 # コード監査（途中）
 
 ## Phase 8A–8B closure update (2026-12-02)

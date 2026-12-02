@@ -22,11 +22,6 @@ public sealed class FallbackReminderNotifier : IReminderNotifier, IReminderNotif
         try
         {
             await _primary.ShowAsync(notification, cancellationToken);
-            if (_alwaysShowFallback)
-            {
-                _lastUsedFallback = true;
-                await _fallback.ShowAsync(notification, cancellationToken);
-            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -35,6 +30,13 @@ public sealed class FallbackReminderNotifier : IReminderNotifier, IReminderNotif
         catch
         {
             _lastPrimaryFailed = true;
+            _lastUsedFallback = true;
+            await _fallback.ShowAsync(notification, cancellationToken);
+            return;
+        }
+
+        if (_alwaysShowFallback)
+        {
             _lastUsedFallback = true;
             await _fallback.ShowAsync(notification, cancellationToken);
         }

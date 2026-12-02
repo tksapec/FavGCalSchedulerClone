@@ -7,6 +7,103 @@ namespace FavGCalSchedulerClone.Core.Tests;
 public sealed class RepositoryAtomicityCoreTests
 {
     [Fact]
+    public async Task BulkAtomicWriter_AcceptsUnchangedTodoRecurrenceSelectionSnapshot()
+    {
+        var (directory, repository) = await CreateRepositoryAsync("bulk-cas-series");
+        try
+        {
+            var originalStart = new DateTimeOffset(2026, 11, 4, 9, 0, 0, TimeSpan.FromHours(9));
+            var original = new CalendarEvent
+            {
+                Id = "bulk-cas-series-event",
+                CalendarId = "primary",
+                GoogleEventId = "google-bulk-cas-series-event",
+                RecurringEventId = "google-series",
+                RecurringParentId = "local-series",
+                OriginalStart = originalStart,
+                IsRecurrenceException = true,
+                IsTodoLike = true,
+                Title = "Series todo",
+                Description = "#todoA20%",
+                Start = originalStart,
+                End = originalStart.AddHours(1),
+                IsDirty = false
+            };
+            await repository.UpsertSyncedEventAsync(original);
+            var expected = await repository.FindEventByIdAsync(original.Id);
+            Assert.NotNull(expected);
+            Assert.True(expected!.IsTodoLike);
+            Assert.True(expected.IsRecurrenceException);
+            Assert.Equal("google-series", expected.RecurringEventId);
+            Assert.Equal("local-series", expected.RecurringParentId);
+            Assert.Equal(originalStart, expected.OriginalStart);
+
+            var mutation = System.Text.Json.JsonSerializer.Deserialize<CalendarEvent>(
+                System.Text.Json.JsonSerializer.Serialize(expected))!;
+            mutation.ColorId = "4";
+            mutation.IsDirty = true;
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [mutation], expectedEvents: [expected]);
+
+            var stored = (await repository.FindEventByIdAsync(original.Id))!;
+            Assert.Equal("4", stored.ColorId);
+            Assert.True(stored.IsTodoLike);
+            Assert.True(stored.IsRecurrenceException);
+            Assert.Equal("google-series", stored.RecurringEventId);
+            Assert.Equal("local-series", stored.RecurringParentId);
+            Assert.Equal(originalStart, stored.OriginalStart);
+        }
+        finally
+        {
+            await DeleteRepositoryDirectoryAsync(directory);
+        }
+    }
+
+    [Fact]
+    public async Task BulkAtomicWriter_RejectsSelectionChangedAfterConfirmationWithoutOverwritingIt()
+    {
+        var (directory, repository) = await CreateRepositoryAsync("bulk-cas");
+        try
+        {
+            var original = new CalendarEvent
+            {
+                Id = "bulk-cas-event",
+                CalendarId = "primary",
+                GoogleEventId = "google-bulk-cas-event",
+                Title = "Before confirmation",
+                Start = new DateTimeOffset(2026, 11, 4, 9, 0, 0, TimeSpan.FromHours(9)),
+                End = new DateTimeOffset(2026, 11, 4, 10, 0, 0, TimeSpan.FromHours(9)),
+                IsDirty = false
+            };
+            await repository.UpsertSyncedEventAsync(original);
+            var expected = System.Text.Json.JsonSerializer.Deserialize<CalendarEvent>(
+                System.Text.Json.JsonSerializer.Serialize((await repository.FindEventByIdAsync(original.Id))!))!;
+
+            var concurrentEdit = (await repository.FindEventByIdAsync(original.Id))!;
+            concurrentEdit.Title = "Concurrent remote edit";
+            concurrentEdit.ColorId = "3";
+            concurrentEdit.UpdatedAt = DateTimeOffset.UtcNow.AddSeconds(2);
+            concurrentEdit.IsDirty = true;
+            await repository.SaveEventAsync(concurrentEdit);
+
+            var staleMutation = System.Text.Json.JsonSerializer.Deserialize<CalendarEvent>(
+                System.Text.Json.JsonSerializer.Serialize(expected))!;
+            staleMutation.ColorId = "5";
+            staleMutation.IsDirty = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+                repository, [staleMutation], expectedEvents: [expected]));
+
+            var stored = (await repository.FindEventByIdAsync(original.Id))!;
+            Assert.Equal("Concurrent remote edit", stored.Title);
+            Assert.Equal("3", stored.ColorId);
+            Assert.True(stored.IsDirty);
+        }
+        finally
+        {
+            await DeleteRepositoryDirectoryAsync(directory);
+        }
+    }
+
+    [Fact]
     public async Task TryUpsertSyncedEventAsync_RejectsAStaleSnapshotAfterLocalEdit()
     {
         var (directory, repository) = await CreateRepositoryAsync("cas");

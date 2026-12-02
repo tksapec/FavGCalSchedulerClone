@@ -12,7 +12,8 @@ internal static class CalendarRepositoryAtomicWriter
         IEnumerable<CalendarEvent> events,
         IEnumerable<string>? hardDeleteIds = null,
         CancellationToken cancellationToken = default,
-        IReadOnlyCollection<SyncCreateOperation>? createOperations = null)
+        IReadOnlyCollection<SyncCreateOperation>? createOperations = null,
+        IReadOnlyCollection<CalendarEvent>? expectedEvents = null)
     {
         await repository.InitializeAsync();
         var items = events.ToArray();
@@ -21,7 +22,8 @@ internal static class CalendarRepositoryAtomicWriter
             .Distinct(StringComparer.Ordinal)
             .ToArray() ?? [];
         var operationsByEventId = (createOperations ?? []).ToDictionary(operation => operation.LocalEventId, StringComparer.Ordinal);
-        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0)
+        var expectedItems = expectedEvents?.ToArray() ?? [];
+        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0)
         {
             return;
         }
@@ -48,6 +50,16 @@ internal static class CalendarRepositoryAtomicWriter
             await using var transaction = connection.BeginTransaction();
             try
             {
+                foreach (var expected in expectedItems)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var current = await LoadExistingAsync(connection, transaction, expected.Id, cancellationToken);
+                    if (!MatchesExpectedMutationState(expected, current))
+                    {
+                        throw new InvalidOperationException("一括処理の確認後に予定が変更されました。対象を再読み込みしてからやり直してください。");
+                    }
+                }
+
                 foreach (var calendarEvent in items)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -177,6 +189,39 @@ internal static class CalendarRepositoryAtomicWriter
         current.LastSyncedGoogleEtag = existing.LastSyncedGoogleEtag;
     }
 
+    private static bool MatchesExpectedMutationState(CalendarEvent expected, CalendarEvent? current) =>
+        current is not null
+        && string.Equals(expected.Id, current.Id, StringComparison.Ordinal)
+        && expected.UpdatedAt.UtcTicks == current.UpdatedAt.UtcTicks
+        && string.Equals(expected.CalendarId, current.CalendarId, StringComparison.Ordinal)
+        && string.Equals(expected.GoogleEventId, current.GoogleEventId, StringComparison.Ordinal)
+        && string.Equals(expected.LastSyncedGoogleEtag, current.LastSyncedGoogleEtag, StringComparison.Ordinal)
+        && expected.IsDeleted == current.IsDeleted
+        && expected.IsDirty == current.IsDirty
+        && string.Equals(expected.DirtyFields, current.DirtyFields, StringComparison.Ordinal)
+        && string.Equals(expected.RecurringEventId, current.RecurringEventId, StringComparison.Ordinal)
+        && string.Equals(expected.RecurringParentId, current.RecurringParentId, StringComparison.Ordinal)
+        && expected.OriginalStart?.Ticks == current.OriginalStart?.Ticks
+        && expected.OriginalStart?.Offset == current.OriginalStart?.Offset
+        && expected.IsRecurrenceException == current.IsRecurrenceException
+        && string.Equals(expected.Title, current.Title, StringComparison.Ordinal)
+        && string.Equals(expected.Description, current.Description, StringComparison.Ordinal)
+        && string.Equals(expected.Location, current.Location, StringComparison.Ordinal)
+        && expected.Start.Ticks == current.Start.Ticks
+        && expected.Start.Offset == current.Start.Offset
+        && expected.End.Ticks == current.End.Ticks
+        && expected.End.Offset == current.End.Offset
+        && expected.IsAllDay == current.IsAllDay
+        && string.Equals(expected.StartTimeZoneId, current.StartTimeZoneId, StringComparison.Ordinal)
+        && string.Equals(expected.EndTimeZoneId, current.EndTimeZoneId, StringComparison.Ordinal)
+        && string.Equals(expected.ColorId, current.ColorId, StringComparison.Ordinal)
+        && string.Equals(expected.RecurrenceJson, current.RecurrenceJson, StringComparison.Ordinal)
+        && expected.IsTodoLike == current.IsTodoLike
+        && expected.ReminderMinutesBeforeStart == current.ReminderMinutesBeforeStart
+        && expected.EffectiveAppReminderMinutesBeforeStart.SequenceEqual(current.EffectiveAppReminderMinutesBeforeStart)
+        && expected.EffectiveGoogleEmailReminderMinutesBeforeStart.SequenceEqual(current.EffectiveGoogleEmailReminderMinutesBeforeStart)
+        && string.Equals(JsonSerializer.Serialize(expected.GoogleReminderMetadata), JsonSerializer.Serialize(current.GoogleReminderMetadata), StringComparison.Ordinal);
+
     private static async Task<CalendarEvent?> LoadExistingAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -190,7 +235,8 @@ internal static class CalendarRepositoryAtomicWriter
                    start, end, is_all_day, color_id, reminder_minutes_before_start,
                    app_reminder_enabled, google_email_reminder_enabled, recurrence_json,
                    is_deleted, last_synced_at, is_dirty, dirty_fields, google_reminder_metadata_json,
-                   app_reminder_minutes_json, google_email_reminder_minutes_json, updated_at
+                   app_reminder_minutes_json, google_email_reminder_minutes_json, updated_at,
+                   recurring_event_id, recurring_parent_id, original_start, is_recurrence_exception, is_todo_like
             FROM events WHERE id = $id LIMIT 1
             """;
         command.Parameters.AddWithValue("$id", id);
@@ -224,7 +270,12 @@ internal static class CalendarRepositoryAtomicWriter
             GoogleReminderMetadata = reader.IsDBNull(18) ? null : DeserializeGoogleReminderMetadata(reader.GetString(18)),
             AppReminderMinutesBeforeStart = reader.IsDBNull(19) ? [] : DeserializeReminderMinutes(reader.GetString(19)),
             GoogleEmailReminderMinutesBeforeStart = reader.IsDBNull(20) ? [] : DeserializeReminderMinutes(reader.GetString(20)),
-            UpdatedAt = ParseDateTimeOffset(reader.GetString(21))
+            UpdatedAt = ParseDateTimeOffset(reader.GetString(21)),
+            RecurringEventId = reader.IsDBNull(22) ? null : reader.GetString(22),
+            RecurringParentId = reader.IsDBNull(23) ? null : reader.GetString(23),
+            OriginalStart = reader.IsDBNull(24) ? null : ParseDateTimeOffset(reader.GetString(24)),
+            IsRecurrenceException = reader.GetInt32(25) != 0,
+            IsTodoLike = reader.GetInt32(26) != 0
         };
     }
 

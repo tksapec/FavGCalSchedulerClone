@@ -1,3 +1,19 @@
+# Phase 8C–8D final-audit continuation (2026-12-02)
+
+開始SHA `a6922d354a955e843661d80d83a73c59312a3231`、開発branch `renewal/develop`。指示書SHA `80f20ce878815de90752e23b516833d3e32ea486`のCOMMON/closure/final-audit指示を参照のみで確認し、instructions branchはmergeしていない。
+
+信頼できるsync snapshot/schema/remote identity/ETagがないdirty conflictでは、旧経路がPreferLocal/PreferGoogleにfall throughし得ることをsynthetic SQLite/fake API testで再現。default経路ではpush/pullを止め、previewに両値とfield diffsを表示する。previewを確認した手動操作だけアプリhostがpolicy overrideを有効化する。MainViewModelは通常/自動/dirty-only recoveryでfalseを明示する。Application engineのpublic legacy overloadは既存直接呼出し互換のためoverride=true既定値を維持するため、別hostは保守的に動作させる場合falseを明示する。
+
+Held stable-ID createは、current binding/canonical calendar/stable event ID/private marker/ETag/original create payload/duplicate mapping absenceを再検証し、original payloadと一致した場合だけ同期センターで明示確定できる。別payloadは保留し、Googleへ新しいPOSTや更新を送らない。最終SQLite transactionはoperation stateとlocal revisionをCASする。orphan/multiple operation/mismatchは自動復旧しない。
+
+一括編集/削除はdialogで最新pageを確認したrow snapshotをViewModelへ渡す。DB write transaction内でselectionのrevision、remote identity/ETag、dirty/tombstone、recurrence、datetime/text/color/todo/reminder stateを再比較し、一つでも変われば全bulkを拒否する。合成SQLiteでstale selectionの拒否と最新行保持を確認。
+
+通知helperの静的監査でprimary成功後optional fallbackの例外がfallback再呼び出しを起こす経路を修正しtest sourceを追加した。Windows-targeted test runtimeはCloudで未実施。
+
+検証: Core suite **376 passed / 0 failed / 0 skipped**。Release Windows cross-build **0 warnings / 0 errors**。Held filtered test 1/1、bulk atomicity filtered test 1/1成功。Windows実機のWPF/通知、Google実データ/OAuth/ユーザーDB未使用。GitHub Actions未起動。
+
+監査manifest 282基準pathsは開始時 **137監査完了 / 145部分調査 / 0未調査**。既存監査に全source読解根拠が記録され、残件が実機操作のみの31 fileに加えて8 fileを静的読解の完了により監査完了へ移行した。現在 **176監査完了 / 106部分調査 / 0未調査**。今回の変更source/test pathsを`AUDIT_COVERAGE_DELTA.csv`へ追加。114部分調査は未完了であり、静的監査とWindows実機検証は別扱い。`ISSUE_REGISTER.csv` I-002/I-004/I-009を更新し、fallback retryをI-033へ登録。
+
 # Phase 8A–8B closure (2026-12-02)
 
 開始SHA `375eaff0c1f77ab8a5a1259828890e35286c95e1`、branch `renewal/develop`。指示書SHA `5c209ce73a41cf2354f81212e2867595612a38c1`を参照のみで取得。
