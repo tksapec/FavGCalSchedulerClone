@@ -1,11 +1,14 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class BulkEventOperationRegressionTests
+public sealed class BulkEventOperationRegressionTests : IDisposable
 {
+    private readonly List<string> _databasePaths = [];
+
     [Fact]
     public async Task BulkUpdateEventsAsync_NoOpDoesNotDirtyOrCountEvent()
     {
@@ -310,12 +313,26 @@ public sealed class BulkEventOperationRegressionTests
         Assert.False(master.IsDirty);
     }
 
-    private static async Task<(MainViewModel ViewModel, CalendarRepository Repository)> CreateViewModelAsync()
+    private async Task<(MainViewModel ViewModel, CalendarRepository Repository)> CreateViewModelAsync()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        _databasePaths.Add(dbPath);
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         return (viewModel, repository);
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        foreach (var databasePath in _databasePaths)
+        {
+            foreach (var path in new[] { databasePath, $"{databasePath}-wal", $"{databasePath}-shm" })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
     }
 }

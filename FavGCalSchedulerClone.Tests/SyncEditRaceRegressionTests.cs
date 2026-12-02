@@ -1,13 +1,16 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using Microsoft.Data.Sqlite;
 #if CORE_RUNTIME_TESTS
 using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine;
 #endif
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncEditRaceRegressionTests
+public sealed class SyncEditRaceRegressionTests : IDisposable
 {
+    private readonly List<string> _databasePaths = [];
+
     [Fact]
     public async Task SaveEventAsync_AssignsRevisionAfterExistingTimestampWhenClockIsEarlier()
     {
@@ -211,12 +214,26 @@ public sealed class SyncEditRaceRegressionTests
         Assert.Equal("#todoA50% Edited todo", stored.Title);
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        _databasePaths.Add(dbPath);
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         return repository;
+    }
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        foreach (var databasePath in _databasePaths)
+        {
+            foreach (var path in new[] { databasePath, $"{databasePath}-wal", $"{databasePath}-shm" })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
     }
 
     private static CalendarEvent CreateEvent(string id, string? googleEventId, string? etag)
