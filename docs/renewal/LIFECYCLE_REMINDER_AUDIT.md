@@ -79,6 +79,12 @@ OutcomeUnknownのpreview失敗時、複数operationを`SingleOrDefault`で再例
 本PhaseのCloud Core.Testsは339 passed / 0 failed / 0 skipped。Release solution Windows cross-buildは0 warning / 0 error。Windows test assemblyはcompileのみで動作未実行。Cloud環境にWindows Desktop runtimeがなく、Google/OAuth実データも使用していない。
 
 
-## Phase 7A backup/restore通知状態の補足（2026-12-02）
+## Phase 7A backup/restore通知状態の初期実装（後続Phase 7Cで修正）
 
-復元前の現在DBが存在するとき、restore準備段階に限り通知stateを復元DBへ保守的に引き継ぐ。fired/snoozeはOccurrenceKey単位。delivery attemptは同じsource event ID・calendar・revisionが復元DBに存在する場合のみ採用し、同じOccurrenceKeyに対してevent/calendar/todo/revision identityを照合して `Delivered` / uncertain系を `RetryScheduled` より優先。破損・null JSONは空dictへ無害化せず復元前にエラーとし、現DBを置換しない。テストは同一予定revisionの合成ケース。時刻変更、古いbackup、異なるrevision/no-event、履歴UIの全行列やWindows通知実機は未検証。通知機能自体を恒久停止していない。
+初期mergeは同じOccurrenceKeyの安全性rankを優先し、古いDelivered attemptが後からの明示RetryScheduled/snoozeを上書きする不具合があった。Phase 7CでUpdatedAt順と明示snoozeを考慮するよう修正した。復元DB上で同一source event ID・calendar・revisionを照合する制約は継続。
+
+## Phase 7C/8A再確認（2026-12-02）
+
+Restore reminder mergeでは、JSON null/malformed value・不正日時・OccurrenceKey/stateの不一致をrestore前に拒否し、現在DBをswapしない。fired/snoozeをlegacy keyだけで移行せず、復元された同一予定ID・calendar・revisionを持つattempt経由に限定する。同一identityならattempt UpdatedAtを比較し、後からの明示RetryScheduledと未来snoozeを古いDelivered attemptで上書きしない。synthetic testsは新しいsnooze保持と異revision拒否。移動段階ごとのWAL/SHM/DB fault injection、power loss、Windows ACLとfull malformed state matrixは未実施。
+
+二次起動IPCは固定message/CurrentUserOnly/timeout/cancel protocolを追加し、既存window activation callbackが停止状態を拒否する。Cloud protocol testでaccepted/rejected/stopped serverを確認したが、WPF/Windows foreground policy・別session・rapid launch・session endingは未実施。

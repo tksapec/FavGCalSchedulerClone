@@ -1,13 +1,13 @@
 ﻿path,status,scope,remaining
 .github/workflows/build-test.yml,監査完了,Windows full-suite/coverage jobとLinux Core.Tests job、setup-dotnet 10.x、artifact pathsを静的確認,GitHub Actions未実行
-.gitignore,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+.gitignore,監査完了,ignore規則を全読解し、build/test artifact、IDE状態、credential pattern、worktree除外を確認。,ignore設定のみでは実credential不在やruntime安全性を証明できない。
 FavGCalSchedulerClone.App/App.xaml,監査完了,Application entry/resourcesを全体確認。resource dictionaryは空、StartupUriなし。起動順序はApp.xaml.cs,XAML runtime起動・resource lookupはWindows未実行
-FavGCalSchedulerClone.App/App.xaml.cs,部分調査,App startup retry、tray async shutdown、15秒timeout/force choice、OnExit fallbackを確認。,Mutex/IPC activation、session-ending/実Windows動作、全例外経路の受入が未確認
+FavGCalSchedulerClone.App/App.xaml.cs,部分調査,Phase 8A startup、mutex/AbandonedMutexException、SID/session bounded IPC、UI activationを確認。Cloud protocol testsとWindows cross-build成功。,Windows foreground activation、user/session ACL、startup/exit UI受入は未確認。
 FavGCalSchedulerClone.App/AssemblyInfo.cs,監査完了,InternalsVisibleToとThemeInfo属性を全体確認。テストassembly nameとの契約,WPF theme resource lookupはWindows未実行
 FavGCalSchedulerClone.App/Commands/AsyncRelayCommand.cs,監査完了,CanExecute/reentrancy、async void例外捕捉、任意handler失敗、finally reset/event発火を全体確認。I-030,全生成箇所のhandler設定・Dispatcher実動作は未監査
 FavGCalSchedulerClone.App/Commands/RelayCommand.cs,監査完了,ICommandのexecute/canExecute/event通知の全体確認。例外は呼出側へ伝播,全binding/callerとUI dispatcher挙動は未監査
 FavGCalSchedulerClone.App/Controls/MonthEventLayer.cs,監査完了,489行全体確認。DrawingContext描画/clip/ellipsis/hit-test、DP/collection/segment subscriptions、brush cache、tooltip timerとLoaded/Unloaded cleanup。現行DPI scale使用、AutomationPeerなしをI-025へ,Windows描画/hover/DPI/UIA性能は未実測
-FavGCalSchedulerClone.App/Data/JapaneseHolidays.csv,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Data/JapaneseHolidays.csv,部分調査,"CP932 CSV全体を解析。1,067行の日付/名称が有効、日付重複なし、1955/01/01～2027/09/23。",公式sourceとの照合、将来の祝日更新、Windows encoding/runtime path、カレンダー反映は未確認。
 FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,部分調査,EventSearchOptions compile link exclusion moved to Core project; diff reviewed,Full WPF resource/packaging runtime remains
 FavGCalSchedulerClone.App/GlobalUsings.cs,監査完了,IO global using一件。namespace/project全域への影響を確認,他global usingの有無は各project設定監査に残る
 FavGCalSchedulerClone.App/MainWindow.MonthEventLayer.cs,部分調査,0E month event interactions,Windows mouse/keyboard実操作未検証
@@ -16,73 +16,73 @@ FavGCalSchedulerClone.App/MainWindow.ReturnToTodayQuickToggle.cs,部分調査,Lo
 FavGCalSchedulerClone.App/MainWindow.ScheduleEditorReliability.cs,監査完了,382行を通読。選択event ID/start/originalStartの復元、dialog hide/activate、再帰防止、購読/閉鎖、titleによるedit/new判定を確認,Windows nested modal/keyboard操作は未実行。title文字列依存は構造変更リスク
 FavGCalSchedulerClone.App/MainWindow.TrayCloseNotification.cs,監査完了,初回閉じる案内、表示後のfire-and-forget設定保存、logger経路と例外処理を全体確認,強制終了前のsetting flush未実行
 FavGCalSchedulerClone.App/MainWindow.xaml,部分調査,検索/同期/表示切替のwrap toolbar、right pane toggle、command/event namesを静的確認。,Windows画面/DPI/keyboard runtime未検証
-FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,backup create/restore dialogs reviewed; plaintext ZIP warning/explicit confirmation added before backup create.,"Windows dialog, accessibility and actual user flow not run"
+FavGCalSchedulerClone.App/MainWindow.xaml.cs,部分調査,イベント一覧初回ロードはsearch pageだけを取得しdialogへpage loaderを渡す。,WPF dialog end-to-end/runtimeと大規模カレンダー応答は未確認。
 FavGCalSchedulerClone.App/Models/AppSettings.cs,部分調査,Core net10.0 Compile Link and 3A-1 binding JSON property; existing settings properties retained,3A-1 binding serialization shape checked; other settings behavior remains unaudited
-FavGCalSchedulerClone.App/Models/BulkEventOperationResult.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/BulkEventUpdateRequest.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/CalendarDay.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/BulkEventOperationResult.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
+FavGCalSchedulerClone.App/Models/BulkEventUpdateRequest.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
+FavGCalSchedulerClone.App/Models/CalendarDay.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
 FavGCalSchedulerClone.App/Models/CalendarEvent.cs,監査完了,全property/getter/setter、recurrence JSON normalization、reminder normalization、Todo metadata projectionを確認。Core.Tests実動作検証あり,SQLite/Google JSON互換性と全表示projectionの統合挙動はWindows suite未実行
-FavGCalSchedulerClone.App/Models/CalendarEventSegment.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/CalendarEventSegment.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
 FavGCalSchedulerClone.App/Models/CalendarTag.cs,監査完了,CalendarTag plain modelを全確認しCoreへCompile Link,タグ優先度/色の利用者契約は関連UI監査に残る
-FavGCalSchedulerClone.App/Models/CalendarViewMode.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/CalendarViewMode.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
 FavGCalSchedulerClone.App/Models/CalendarWeekNumber.cs,監査完了,全public API/ISOWeek使用/6行生成/date normalization/weekday referenceを確認。App callsites 3箇所参照,ISO境界の全Calendar system/invalid DateTime範囲は未実験
-FavGCalSchedulerClone.App/Models/EventDisplayColors.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/EventDisplayColors.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
 FavGCalSchedulerClone.App/Models/EventSearchOptions.cs,部分調査,0F search filters,全filter semantics未監査
 FavGCalSchedulerClone.App/Models/GoogleCalendarDefaults.cs,監査完了,全定数/CalendarScopes定義を確認,scope利用先のOAuth統合検証は別監査
-FavGCalSchedulerClone.App/Models/GoogleCalendarInfo.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/GoogleCalendarSelectionItem.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/GoogleCalendarInfo.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
+FavGCalSchedulerClone.App/Models/GoogleCalendarSelectionItem.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
 FavGCalSchedulerClone.App/Models/GoogleReminderMetadata.cs,監査完了,全property、effective reminder条件、Cloneを確認。Core.Testsでclone/JSON/list normalization実測,SQLite serializerの実database互換性は別監査
-FavGCalSchedulerClone.App/Models/RecurrenceEditScope.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/ReminderHistoryItem.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/ReminderMonitoringSnapshot.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/ReminderOption.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Models/ReminderSnoozeState.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/RecurrenceEditScope.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
+FavGCalSchedulerClone.App/Models/ReminderHistoryItem.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
+FavGCalSchedulerClone.App/Models/ReminderMonitoringSnapshot.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
+FavGCalSchedulerClone.App/Models/ReminderOption.cs,監査完了,immutable value/enum契約を全読解。直接利用箇所と対象testsを検索し、この型自体に永続化/OS依存処理がないことを確認。,この型自体の残観点なし。利用workflow/test/runtimeは別ファイルの監査対象。
+FavGCalSchedulerClone.App/Models/ReminderSnoozeState.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
 FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,部分調査,再照合preview DTOを確認。,全モデル/serialization compatibility未監査
 FavGCalSchedulerClone.App/Models/TodoMetadata.cs,監査完了,record property/derived stateを全確認,なし
-FavGCalSchedulerClone.App/Models/TodoQuickFilter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Models/TodoQuickFilter.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,serialization compatibility、全UI binding caller、platform testsは未完。
 FavGCalSchedulerClone.App/Models/UndoOperation.cs,部分調査,0C Undo snapshot model,全operation state未監査
-FavGCalSchedulerClone.App/Repositories/IEventRepository.cs,部分調査,Added all-event and calendar-candidate query interface contract reviewed with implementation,All repository implementations/adapters and callers remain
-FavGCalSchedulerClone.App/Repositories/ISettingsRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Repositories/ISyncStateRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Repositories/ITagRepository.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Repositories/IEventRepository.cs,部分調査,search page contractと既存repository向けdefault fallbackを追加。production CalendarRepositoryはSQL LIMIT/OFFSETを提供。,検索page contractと既存repository向けdefault fallbackを追加。production CalendarRepositoryはSQL LIMIT/OFFSET、他repositoryは互換full-load fallback。
+FavGCalSchedulerClone.App/Repositories/ISettingsRepository.cs,監査完了,repository interfaceを全読解し、実装登録/caller検索、async/cancellation契約を確認。,実装側のtransaction/failure全行列はrepository実装ファイルの監査に残る。
+FavGCalSchedulerClone.App/Repositories/ISyncStateRepository.cs,監査完了,repository interfaceを全読解し、実装登録/caller検索、async/cancellation契約を確認。,実装側のtransaction/failure全行列はrepository実装ファイルの監査に残る。
+FavGCalSchedulerClone.App/Repositories/ITagRepository.cs,監査完了,repository interfaceを全読解し、実装登録/caller検索、async/cancellation契約を確認。,実装側のtransaction/failure全行列はrepository実装ファイルの監査に残る。
 FavGCalSchedulerClone.App/Services/AppPaths.cs,監査完了,全pathとEnsureを確認。InfrastructureへCompile Linkしexplicit DB pathではEnsureしないことを実動作test,Windows profile path/ACL/DPAPI scopeは未検証
-FavGCalSchedulerClone.App/Services/AppSettingsNormalizer.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/ApplicationInteractionGuard.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/AppSettingsNormalizer.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/ApplicationInteractionGuard.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/ApplicationStartupService.cs,部分調査,Initialize/Retry、auto-sync task tracker、timer stop、Reminder drain/disposeを全体読解。,DI実終了、startup retryのWPF画面、初期化依存先の全race/Windows runtime未確認
-FavGCalSchedulerClone.App/Services/AsyncOperationGate.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,Restore/create全処理、ZIP bounds/actual stream count/free-space/pre-swap validation/rollback/notification ledger mergeを実読解。Linux合成DB/ZIP restore tests実行。,"Power-loss/kill, every I/O fault, Windows ACL, large valid backup and WAL/SHM lock fault injection not verified"
-FavGCalSchedulerClone.App/Services/BulkEventUpdatePreviewFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/AsyncOperationGate.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,Phase 7C restore mergeのidentity/revisionとfired/snooze/attempt validationを確認。synthetic SQLite snooze regression成功。,JSON corruption matrix、WAL/SHM move fault injection、rollback中断、Windows filesystem/ACLは未確認。
+FavGCalSchedulerClone.App/Services/BulkEventUpdatePreviewFormatter.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/CalendarCsvService.cs,部分調査,0C CSV import/export,全文字コード/大量入力/外部sheet試験未実施
-FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,create reconciliation transactionへduplicate Google ID mapping queryを加え、別local行時の確定拒否を確認。,全Repository transaction/schema concurrency/backupsはDB監査対象として残る
+FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,Phase 8A通常予定検索をCOUNT/fingerprint/LIMIT-OFFSETの単一read transactionへ接続。SQLite UDFで検索/日セルfilter、culture/ordinal順を維持。synthetic parity tests成功。,Phase 8A通常予定検索をCOUNT/fingerprint/LIMIT-OFFSETの単一read transactionへ接続。SQLite UDFで検索/日セルfilter、culture/ordinal順を維持。synthetic parity tests成功。
 FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,"Phase 3A2: hard-delete checks create operation; cancels PendingBinding atomically, preserves possibly-sent/confirmed event as dirty tombstone; Linux regression",全bulk/undo/move callers・failure scheduleは未監査
 FavGCalSchedulerClone.App/Services/CalendarSegmentLayoutService.cs,部分調査,0E/0F month layout/performance,高密度表示のWindows計測未実施
-FavGCalSchedulerClone.App/Services/CalendarStatusFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/CalendarStatusFormatter.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/CalendarTagAtomicWriter.cs,部分調査,0C tag transaction,入力異常/障害注入は未検証
-FavGCalSchedulerClone.App/Services/CalendarVisibleRangeService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/CalendarVisibleRangeService.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/CsvCellSanitizer.cs,監査完了,全formula prefix/round-trip escape処理を確認。Core.TestsでASCII/fullwidth prefixesとapostrophe round-tripを実行,CSV全体の外部ツール挙動/fuzzは未実施
-FavGCalSchedulerClone.App/Services/CustomPopupReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/CustomReminderPopupWindow.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/DataGridDoubleClickHelper.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/CustomPopupReminderNotifier.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/CustomReminderPopupWindow.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/DataGridDoubleClickHelper.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
 FavGCalSchedulerClone.App/Services/DateRangeHelper.cs,監査完了,all-day end-exclusive、timed overlap、6-week month range全実装を確認しCore.Testsで実測,全timezone/極値日は未試験
 FavGCalSchedulerClone.App/Services/EventDirtyFieldTracker.cs,監査完了,field merge/order/change normalization/display logicを確認。既存動作testをCore.Testsで実行,同期競合全体との統合は別監査
-FavGCalSchedulerClone.App/Services/EventMoveConfirmationFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/FallbackReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/EventMoveConfirmationFormatter.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/FallbackReminderNotifier.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
 FavGCalSchedulerClone.App/Services/FavGCalSchedulerImportService.cs,部分調査,0C 旧形式import staging,全旧形式互換・巨大/破損fileは未検証
 FavGCalSchedulerClone.App/Services/FileAppLogger.cs,監査完了,全実装を読解。例外本文/stack omitted、CRLF/control sanitization、record/file cap、daily rotation/30-day cleanupを合成試験。,Production log ACL/retention across concurrent processes not tested
 FavGCalSchedulerClone.App/Services/GoogleCalendarApi.cs,部分調査,OAuth/API同期操作・If-Match・一覧/Instancesページング,OAuth composition remains App; HTTP adapter moved to Infrastructure. OAuth/account-change audit and broader API error taxonomy remain.
-FavGCalSchedulerClone.App/Services/GoogleCalendarExportCompareService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/GoogleCalendarExportCompareService.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
 FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,部分調査,同期制御・計画・Pull/Push・token/410・競合・診断（SYNC_AUDIT.md）,"Sync implementation moved into Application engine. Phase 2B/2C behavior focused and tested; full source audit, I-002/I-004 and broader sync error taxonomy remain."
 FavGCalSchedulerClone.App/Services/GoogleCalendarTimeZone.cs,部分調査,Windows/IANA resolution、DST invalid/ambiguous wall clock、offset preference、fallbackを確認。Linux TZ動作testあり,Windows timezone database/OS別変換は未検証
 FavGCalSchedulerClone.App/Services/GoogleEventMapper.cs,部分調査,0D Google event dates/TZ/recurrence mapping,Phase 2B dependency relocation/build/runtime tests reviewed; comprehensive behavior audit remains in Phase 2C and later focused phases
-FavGCalSchedulerClone.App/Services/GoogleReminderDisplayFormatter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/IAppLogger.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/GoogleReminderDisplayFormatter.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
+FavGCalSchedulerClone.App/Services/IAppLogger.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/IApplicationStartupService.cs,監査完了,Initialize/Stop/StopAsync/Dispose契約を全体読解し呼出側と照合。,DI disposal orderとWindows実行は別範囲
 FavGCalSchedulerClone.App/Services/IGoogleCalendarApi.cs,部分調査,primary calendar lookup contract and sync-facing client API,Phase 2B dependency relocation/build/runtime tests reviewed; full API audit remains
-FavGCalSchedulerClone.App/Services/IReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/JapaneseHolidayService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/MessageBoxReminderNotifier.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/Services/MonthLaneCapacityCalculator.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/IReminderNotifier.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
+FavGCalSchedulerClone.App/Services/JapaneseHolidayService.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/MessageBoxReminderNotifier.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/Services/MonthLaneCapacityCalculator.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/NewScheduleTimeDefaults.cs,監査完了,half-hour round-up、秒/ミリ秒、日跨ぎ、1時間 durationを実装/testで確認,DST連携は呼び出し元監査
 FavGCalSchedulerClone.App/Services/ProtectedFileDataStore.cs,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.App/Services/RecurrenceExpansionService.cs,部分調査,複数masterに対する残work budget累積とtruncation fallbackを確認。,WPF hostのrecurrence full/DST/performance matrix未実行
@@ -91,50 +91,50 @@ FavGCalSchedulerClone.App/Services/RecurrenceSetExpander.cs,部分調査,RRULE/R
 FavGCalSchedulerClone.App/Services/ReminderNotificationService.cs,部分調査,Timer callback追跡、停止drain、ledger InFlight/Delivered/Unknown、retry/snooze/clock経路を確認。,全failure/restore/setting migration/TimeProvider service tests、Windows notifier/maintenance raceを未確認
 FavGCalSchedulerClone.App/Services/SoundReminderNotifier.cs,監査完了,MediaPlayer生成/再生/Stop/Close/Dispose、dispatcher marshal、fallback metadataを全体読解。,実Windows音声/dispatcher shutdown時の再生・複数monitor確認は未実施
 FavGCalSchedulerClone.App/Services/TagService.cs,部分調査,WPF color handlingとTodo pure logic分離箇所、既存static API delegationを確認,全tag/color/display behavior testは未完了
-FavGCalSchedulerClone.App/Services/TodoDisplayFilter.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/TodoDisplayFilter.cs,監査完了,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。,caller/UI Windows runtimeは別監査範囲。
 FavGCalSchedulerClone.App/Services/TodoReminderPolicy.cs,部分調査,ToDo reminder key/08:15 pure schedule delegation とGoogle reminder cleanup entryを確認。,ToDoの同期/recurrence全体は別監査。DST service/runtime未検証
 FavGCalSchedulerClone.App/Services/UndoService.cs,部分調査,0C Undo snapshot,全operation/cross restartは未検証
-FavGCalSchedulerClone.App/Services/WindowPlacementService.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/ViewModels/BulkObservableCollection.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/ViewModels/CalendarViewModel.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Services/WindowPlacementService.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,fileにより外部入力/故障/size limit、Windows動作、全caller契約の調査が残る。
+FavGCalSchedulerClone.App/ViewModels/BulkObservableCollection.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
+FavGCalSchedulerClone.App/ViewModels/CalendarViewModel.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.BackupRestore.cs,部分調査,0C restore flow,関連state/再起動の全挙動未監査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.BulkUndo.cs,部分調査,0C bulk/Undo caller,全分岐・failure injectionは未検証
-FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,部分調査,Search call path updated to use Core search service with visible calendars/directive callback/cancellation; diff reviewed,"Other navigation, UI refresh, multi-window and Windows runtime audit remains"
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,部分調査,production search page endpointからCore serviceを呼び、display color/cancel/page接続を確認。,production SQL search page endpointからCore serviceを呼び、display color/cancel/page接続を確認。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.EventEditing.cs,部分調査,Phase 3A2: ordinary schedule create uses atomic event+intent repository boundary,paste/import/recurrence split/undo全経路未監査; Windows view runtime未実施
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs,部分調査,0C CSV/import commit boundary,全利用フロー未監査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Maintenance.cs,部分調査,全メソッド/状態遷移、復元後再起動必須ゲート、PropertyChanged通知と例外ログを実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
-FavGCalSchedulerClone.App/ViewModels/MainViewModel.MonthBoundaryNavigation.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.MonthBoundaryNavigation.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,0D recurrence scope/split,全分岐/障害時挙動未監査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Reminder.cs,部分調査,通知診断とテスト通知予定の生成・Undo・通知状態の経路を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ReturnToTodaySetting.cs,部分調査,設定読込、lock/revision、保存失敗時rollbackを実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ScheduleEditorReliability.cs,部分調査,カレンダーID解決と既存イベント維持、新規予定の表示カレンダー選択を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Search.cs,部分調査,検索tracker経由実行とshutdown後受付抑止を確認。,全search paging/cancel/DB restore race、Windows dispatcher behavior未確認
-FavGCalSchedulerClone.App/ViewModels/MainViewModel.Settings.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Settings.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Sync.cs,部分調査,shutdown gate/drain と reconciliation orchestration callbackを確認。,全ViewModel command/state/exception user surface audit未完了
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Tags.cs,部分調査,0D tag editing,全view state未監査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Todo.cs,部分調査,Phase 3A2: ordinary new Todo save stores atomic create intent; Windows ViewModel test source builds,runtime UI/ViewModel test not runnable on Linux; all Todo state paths未監査
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.TrayCloseNotification.cs,部分調査,通知表示状態保存と失敗時rollback、logger呼び出しを実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.cs,部分調査,Search service construction and query-change cancellation diff reviewed,Full ViewModel responsibilities/state/event handlers audit remains
-FavGCalSchedulerClone.App/ViewModels/ObservableObject.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/ViewModels/ReminderHistoryViewModel.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/ViewModels/ScheduleSummaryViewModel.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.App/ViewModels/SettingsViewModel.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/ViewModels/ObservableObject.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
+FavGCalSchedulerClone.App/ViewModels/ReminderHistoryViewModel.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
+FavGCalSchedulerClone.App/ViewModels/ScheduleSummaryViewModel.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
+FavGCalSchedulerClone.App/ViewModels/SettingsViewModel.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
 FavGCalSchedulerClone.App/ViewModels/SyncViewModel.cs,部分調査,同期診断/preview表示境界,同期範囲に限定。ファイル全体の監査は未完了
-FavGCalSchedulerClone.App/ViewModels/TodoViewModel.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/ViewModels/TodoViewModel.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,end-to-end ViewModel stateと全WPF binding/async race testsは未監査。
 FavGCalSchedulerClone.App/Views/Dialogs/AboutDialog.cs,部分調査,表示内容とversion取得、静的dialog生成を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/BulkEventUpdateDialog.cs,部分調査,選択列のみの更新要求、enable旗と入力値検証を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/DialogAsyncGuard.cs,部分調査,async例外/OCE/MessageBox・ログ経路を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/DialogUiFactory.cs,部分調査,OS Window brushを使用するdialog background変更を確認。,高contrast/WPF resource runtime未検証
 FavGCalSchedulerClone.App/Views/Dialogs/EditableHistoryComboBoxBehavior.cs,部分調査,Loaded後のtemplate部品探索とeditable ComboBox接続を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
-FavGCalSchedulerClone.App/Views/Dialogs/EventListDialog.cs,部分調査,200件UIページング、表示ページだけの選択/一括操作、ページ移動・編集後reloadを確認。,DB data paging未実装。WPF実操作/大量データUI未検証
+FavGCalSchedulerClone.App/Views/Dialogs/EventListDialog.cs,部分調査,next/previous/search/edit reloadからsearch page callbackを使用。page単位選択とrecurrence fallback statusを確認。,next/previous/search/edit reloadからSQL search page callbackを使用。page単位選択とrecurrence fallback statusを確認。
 FavGCalSchedulerClone.App/Views/Dialogs/EventListSelectionRestore.cs,部分調査,選択ID復元時の現行イベント照合を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
-FavGCalSchedulerClone.App/Views/Dialogs/FavGCalImportDialog.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Views/Dialogs/FavGCalImportDialog.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,Windows accessibility、全interaction、実OAuth/import flowは未実行。
 FavGCalSchedulerClone.App/Views/Dialogs/MonthJumpDialog.cs,部分調査,年/月入力範囲と不正値拒否を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/RecurrenceScopeDialog.cs,部分調査,0D/0E scope interaction,実操作/keyboard accessibility未検証
 FavGCalSchedulerClone.App/Views/Dialogs/ReminderHistoryDialog.cs,部分調査,保留通知tab、状態表示、明示再通知callback、選択/Automation nameを確認。,Windows操作、キーボード/スクリーンリーダー、表示サイズ実機未検証
 FavGCalSchedulerClone.App/Views/Dialogs/ScheduleEditorDialog.cs,部分調査,responsive proportion columns/group rows/scrollingと主要入力AutomationPropertiesを確認。,WPF focus order/IME/DPI/実入力未検証
 FavGCalSchedulerClone.App/Views/Dialogs/SearchDialog.cs,部分調査,0E/0F search controls,操作/IME/large results未検証
-FavGCalSchedulerClone.App/Views/Dialogs/SettingsDialog.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.App/Views/Dialogs/SettingsDialog.cs,部分調査,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。,Windows accessibility、全interaction、実OAuth/import flowは未実行。
 FavGCalSchedulerClone.App/Views/Dialogs/SettingsDialogNotificationHelper.cs,部分調査,通知方式とサウンド表示分類を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/SettingsDisplayOptions.cs,部分調査,未知の設定値に対するoption fallbackを実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.App/Views/Dialogs/SyncDialogs.cs,部分調査,OutcomeUnknown単一選択にread-only再照合preview→明示承認→再検証導線を追加。,Windows UI runtimeと全operation state受入は未検証
@@ -143,9 +143,9 @@ FavGCalSchedulerClone.App/Views/Dialogs/TodoEditorDialog.cs,部分調査,respons
 FavGCalSchedulerClone.App/Views/Dialogs/UnsavedChangesCloseGuard.cs,部分調査,変更確認promptとclose/cancel分岐を実読。,関連ViewModel/呼出元の統合動作、Windows WPF実行/操作は未検証。
 FavGCalSchedulerClone.Tests/AppSettingsTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/AppStartupTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/ApplicationInteractionGuardTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/ApplicationInteractionGuardTests.cs,監査完了,"2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: nested scopes, suppression, idempotent dispose。",Windows-targeted test assembly was build-checked but not run in Linux; no concurrent/reentrant stress.
 FavGCalSchedulerClone.Tests/AssemblyInfo.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/AsyncRelayCommandTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/AsyncRelayCommandTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: async exception callback and callback-failure containment。,"Windows-targeted test assembly was build-checked but not run; reentrancy, dispatcher affinity and cancellation are not covered here."
 FavGCalSchedulerClone.Tests/AtomicWriterCallerMutationRegressionTests.cs,部分調査,本番Infrastructure/SQLiteでatomic rollback caller-state testをLinux実行,atomic write全異常系網羅は未完了
 FavGCalSchedulerClone.Tests/AutomaticSyncRerunRegressionTests.cs,部分調査,同期関連テストのアサーション確認（未実行）,他テスト/分岐は未確認。全テスト分類・実行可否はPhase 0I
 FavGCalSchedulerClone.Tests/BackupRestoreConcurrencyRegressionTests.cs,部分調査,0C restore concurrency assertions,全interleaving/実行未確認
@@ -155,12 +155,12 @@ FavGCalSchedulerClone.Tests/BranchIntegrationRegressionTests.cs,未調査,,Phase
 FavGCalSchedulerClone.Tests/BuildWorkflowTests.cs,監査完了,workflow source assertionを読み、Linux+Windows jobとSDK10 assertionsへ更新,Windows test runner未実行
 FavGCalSchedulerClone.Tests/BulkEventOperationRegressionTests.cs,部分調査,0C bulk operation assertions,全branches/実行未確認
 FavGCalSchedulerClone.Tests/BulkEventUpdateDialogSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/BulkEventUpdatePreviewFormatterTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/BulkObservableCollectionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/BulkEventUpdatePreviewFormatterTests.cs,監査完了,"2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: generated preview target, calendar, color and reminder text。",Windows-targeted test assembly was not run; other preview fields and localization variants are not covered.
+FavGCalSchedulerClone.Tests/BulkObservableCollectionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: reset notifications for ReplaceAll and CalendarDay event replacement。,Windows-targeted test assembly was not run; subscriber mutation/exception behavior is not covered.
 FavGCalSchedulerClone.Tests/BulkOperationUiSafetyTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,0C CSV behavior assertions,fuzz/大規模/実行未確認
-FavGCalSchedulerClone.Tests/CalendarDayTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/CalendarDuplicateOffsetRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/CalendarDayTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Mixed behavior/source test: hidden event count plus XAML structural assertions (D)。,XAML assertions inspect strings and do not prove rendered geometry/accessibility; Windows suite not run.
+FavGCalSchedulerClone.Tests/CalendarDuplicateOffsetRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: SQLite duplicate detection for equal instants with different offsets。,Windows-targeted assembly not run on Linux; additional duplicate identity fields are outside this test.
 FavGCalSchedulerClone.Tests/CalendarEventDisplayTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarEventToolTipFormatterTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarMoveUndoRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -173,10 +173,10 @@ FavGCalSchedulerClone.Tests/CalendarSegmentLayoutServiceTests.cs,部分調査,0E
 FavGCalSchedulerClone.Tests/CalendarSelectionPersistenceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarUiServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/CalendarWeekNumberTests.cs,監査完了,3 Factを通読。年境界ISO year、日曜gridで月曜基準、6行個数を実コードにassert,行ごとの全週連続性/4-5週表示/CalendarView integrationなし。旧Windows testは未実行
-FavGCalSchedulerClone.Tests/DataGridDoubleClickHelperTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/DataGridDoubleClickHelperTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: helper accepts DataGridRow type names and rejects blank/header targets。,Windows-targeted assembly not run; no real routed mouse input or WPF hit-test is exercised.
 FavGCalSchedulerClone.Tests/DateRangeHelperTests.cs,監査完了,全3 testを通読。all-day end-exclusiveとweekday/month rangeをCore.Testsで実行,境界時刻/offset組合せ未確認
-FavGCalSchedulerClone.Tests/DescriptionClipboardRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/DescriptionPersistenceRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/DescriptionClipboardRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Source-structure test (D): multiline editor wiring and native TextBox behavior marker。,"String assertions do not exercise clipboard, paste, WPF routing or actual editor interaction."
+FavGCalSchedulerClone.Tests/DescriptionPersistenceRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: SQLite/ViewModel schedule save preserves whitespace and CRLF description。,Windows-targeted suite not run; other persistence entry points and unusual Unicode are not covered.
 FavGCalSchedulerClone.Tests/DialogDtoTests.cs,部分調査,editor sizing regression assertion updated from unused fixed pixel width to production flexible star weight; build compiled Windows test assembly,Other dialog DTO/editor tests not fully audited; Windows runtime not executed
 FavGCalSchedulerClone.Tests/DialogUiFactoryTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/EditorTimeParserTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -184,7 +184,7 @@ FavGCalSchedulerClone.Tests/EventDirtyFieldTrackerTests.cs,監査完了,全4 tes
 FavGCalSchedulerClone.Tests/EventEditorCalendarIdentityRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/EventListBulkOperationIntegrationSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/EventListSearchConcurrencyRegressionTests.cs,部分調査,Updated structural assertion for production search callback signature,Structural assertion remains nonbehavioral; Windows UI cancellation behavior not exercised
-FavGCalSchedulerClone.Tests/FallbackReminderNotifierCancellationTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/FallbackReminderNotifierCancellationTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: canceled primary notifier propagates cancellation without fallback call。,Windows-targeted test assembly not run; non-cancellation primary failures are not part of this test.
 FavGCalSchedulerClone.Tests/FavGCalSchedulerClone.Tests.csproj,監査完了,net10 Windows TFM、既存xUnit/test SDK/package refsとApp project refを全体確認,Windows test runtime未実行
 FavGCalSchedulerClone.Tests/FavGCalSchedulerImportAtomicityTests.cs,部分調査,0C import atomicity assertions,legacy all versions/実行未確認
 FavGCalSchedulerClone.Tests/FavGCalSchedulerImportServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -203,8 +203,8 @@ FavGCalSchedulerClone.Tests/MainViewModelRecurrenceReminderTests.cs,未調査,,P
 FavGCalSchedulerClone.Tests/MainViewModelTodoTests.cs,部分調査,ordinary schedule and Todo save assertions now verify pending intent linkage; Release cross-build verifies compile,WindowsDesktop runtime unavailable on Linux; these ViewModel cases not executed
 FavGCalSchedulerClone.Tests/MainViewModelViewModeTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/MainWindowMenuTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/MonthBoundaryNavigationRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/MonthEventLayerDragStateRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/MonthBoundaryNavigationRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: month navigation from adjacent-grid dates targets displayed month boundary。,Windows-targeted suite not run; tests do not dispose repository or cover calendar extremes.
+FavGCalSchedulerClone.Tests/MonthEventLayerDragStateRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Source-structure test (D): previous drag state is cleared before hit testing。,Source ordering is not a routed mouse regression test; Windows interaction remains unverified.
 FavGCalSchedulerClone.Tests/MonthViewFastPathSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/NewScheduleTimeDefaultsTests.cs,監査完了,全4 theory/fact caseを通読しCore.Testsで実行,DST caller interaction not covered
 FavGCalSchedulerClone.Tests/NoOpEditRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -231,9 +231,9 @@ FavGCalSchedulerClone.Tests/ReminderFailureContainmentRegressionTests.cs,未調�
 FavGCalSchedulerClone.Tests/ReminderHistoryResilienceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/ReminderMaintenancePauseTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/ReminderNotificationServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/ReminderNotifierCancellationSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/ReminderNotifierCancellationSourceTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Source-structure test (D): cancellation check appears between dispatcher and MessageBox。,String order does not prove dispatcher cancellation/runtime behavior; no WPF test was run.
 FavGCalSchedulerClone.Tests/ReminderPreservationRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/ReminderStartGraceRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/ReminderStartGraceRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: zero-minute reminder grace boundary around start and positive offset。,"Windows-targeted suite not run; exact boundary is covered at 59/61 seconds, not exhaustive."
 FavGCalSchedulerClone.Tests/RestoreMaintenanceBoundaryRegressionTests.cs,部分調査,0C restore maintenance assertions,全異常条件/実行未確認
 FavGCalSchedulerClone.Tests/RestoreRestartRequiredLatchRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/RestoreSettingsPersistenceBehaviorTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
@@ -247,9 +247,9 @@ FavGCalSchedulerClone.Tests/ScheduleEditorDayCountTests.cs,未調査,,Phase 0A�
 FavGCalSchedulerClone.Tests/ScheduleHistoryResilienceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/SearchEventListTests.cs,部分調査,0F search behavior assertions,range edges/scale/実行未確認
 FavGCalSchedulerClone.Tests/SecondaryReliabilityRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/SettingsAtomicSaveSourceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/SettingsDialogNotificationHelperTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/SettingsDisplayOptionsTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/SettingsAtomicSaveSourceTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Source-structure test (D): OAuth path update precedes whole-settings save and dialog returns normalized path。,String assertions do not verify crash atomicity or persistence under write failure.
+FavGCalSchedulerClone.Tests/SettingsDialogNotificationHelperTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: notification method labels and success message for custom popup result。,Windows-targeted suite not run; failure/fallback result matrix and live popup are not covered.
+FavGCalSchedulerClone.Tests/SettingsDisplayOptionsTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: Japanese labels map to expected underlying display option values。,Windows-targeted suite not run; invalid/default values and all options are not exhaustively tested.
 FavGCalSchedulerClone.Tests/StartupShutdownRegressionTests.cs,部分調査,async exit/drain ordering とsync Wait/GetResult禁止source regressionを確認。,WPF dispatcher、timeout選択、重複exit、Windows実動作未実行
 FavGCalSchedulerClone.Tests/SyncCalendarMoveRaceRegressionTests.cs,部分調査,同期関連テストのアサーション確認（未実行）,他テスト/分岐は未確認。全テスト分類・実行可否はPhase 0I
 FavGCalSchedulerClone.Tests/SyncConcurrentEditClassificationRegressionTests.cs,部分調査,同期関連テストのアサーション確認（未実行）,他テスト/分岐は未確認。全テスト分類・実行可否はPhase 0I
@@ -266,11 +266,11 @@ FavGCalSchedulerClone.Tests/TimeZoneEditorRegressionTests.cs,部分調査,0D edi
 FavGCalSchedulerClone.Tests/TodoDisplayLimitTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/TodoEditorCalendarSelectionRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/TodoReminderCleanupTimeZoneRegressionTests.cs,部分調査,0D todo reminder timezone regression,all cleanup paths/実行未確認
-FavGCalSchedulerClone.Tests/TrayCloseNotificationSettingsTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
-FavGCalSchedulerClone.Tests/UiDiscoverabilityRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/TrayCloseNotificationSettingsTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: first tray-close notice setting is persisted and reloaded through SQLite。,Windows-targeted suite not run; multi-process writes and DB failure behavior are not covered.
+FavGCalSchedulerClone.Tests/UiDiscoverabilityRegressionTests.cs,監査完了,2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Source-structure test (D): shortcut/search hint and color column labels exist in XAML/source。,"Presence assertions do not prove keyboard routing, focus, visibility or accessibility."
 FavGCalSchedulerClone.Tests/UiWorkflowRegressionTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
 FavGCalSchedulerClone.Tests/UndoConsistencyRegressionTests.cs,部分調査,0C Undo behavior assertions,全operations/実行未確認
-FavGCalSchedulerClone.Tests/WindowPlacementServiceTests.cs,未調査,,Phase 0Aの差分調査範囲外。全監査は未実施
+FavGCalSchedulerClone.Tests/WindowPlacementServiceTests.cs,監査完了,"2026-12-02 Phase 7C/8A: file全体を読解しassertion対象と実挙動/D分類を確認。Behavior: pure normalization covers off-screen, secondary monitor, oversized and invalid dimensions。",Uses WPF Rect and Windows-targeted assembly; cross-monitor DPI/actual monitor work areas were not run.
 FavGCalSchedulerClone.sln,監査完了,App/Windows.Tests/Core/Core.Testsのproject refsとDebug/Release/arch configurationを全体確認,Windows IDE実読込未確認
 README.md,部分調査,開発要件/restore-build-test-run手順とrelease script説明を確認・SDK10へ更新,README全節の実装との照合は未完了
 docs/TESTING.md,部分調査,関連範囲のみ,Phase 0Aの差分調査範囲外。全監査は未実施

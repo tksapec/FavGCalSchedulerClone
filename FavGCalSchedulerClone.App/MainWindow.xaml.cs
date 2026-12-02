@@ -1583,19 +1583,18 @@ public partial class MainWindow : Window
 
     private async Task ShowEventListDialogAsync(string title, EventListFilter filter)
     {
-        Task<CalendarEventSearchResult> LoadEventsAsync(EventListFilter requestFilter, CancellationToken cancellationToken)
+        Task<CalendarEventSearchPage> LoadPageAsync(EventListFilter requestFilter, int pageIndex, string? snapshot, CancellationToken cancellationToken)
         {
-            return _viewModel.SearchEventsDetailedAsync(requestFilter, cancellationToken);
+            return _viewModel.SearchEventsPageAsync(requestFilter, pageIndex, snapshot, cancellationToken);
         }
 
-        var initialSearch = await LoadEventsAsync(filter, CancellationToken.None);
+        var initialSearch = await LoadPageAsync(filter, 0, null, CancellationToken.None);
         EventListDialog.Show(DialogUi, new EventListDialogRequest(
             title,
-            initialSearch.Events,
+            initialSearch,
             filter,
             _viewModel.AvailableCalendars.ToArray(),
-            initialSearch.WasRecurrenceExpansionTruncated,
-            LoadEventsAsync,
+            LoadPageAsync,
             calendarEvent => OpenGridEventEditorAsync(calendarEvent),
             async (ids, request) => await _viewModel.BulkUpdateEventsDetailedAsync(ids, request),
             async ids => await _viewModel.BulkDeleteEventsDetailedAsync(ids)));

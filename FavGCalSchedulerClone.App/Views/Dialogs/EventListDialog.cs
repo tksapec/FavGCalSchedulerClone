@@ -28,7 +28,12 @@ internal static class EventListDialog
     {
         var currentFilter = request.Filter;
         var paging = new EventSearchPaging<CalendarEvent>(200);
-        paging.Reset(request.Events);
+        paging.Reset(request.InitialPage.Events);
+        var remoteTotal = request.InitialPage.TotalCount;
+        var remotePageIndex = request.InitialPage.PageIndex;
+        var remotePageCount = request.InitialPage.PageCount;
+        var snapshotToken = request.InitialPage.SnapshotToken;
+        var databasePaged = request.InitialPage.IsDatabasePaged;
         var eventItems = new ObservableCollection<CalendarEvent>(paging.CurrentItems);
         var operationGate = new AsyncOperationGate();
         var window = ui.CreateOwnedDialog(request.Title, 1180, 680);
@@ -79,22 +84,36 @@ internal static class EventListDialog
             grid.UnselectAll();
             eventItems.Clear();
             foreach (var item in paging.CurrentItems) eventItems.Add(item);
-            pageStatus.Text = $"{paging.FirstItemNumber}–{paging.LastItemNumber} / {paging.TotalCount}件 · {paging.PageIndex + 1}/{paging.PageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · UIページング";
-            previousPage.IsEnabled = paging.CanMovePrevious;
-            nextPage.IsEnabled = paging.CanMoveNext;
+            var first = remoteTotal == 0 ? 0 : remotePageIndex * paging.PageSize + 1;
+            var last = Math.Min(remoteTotal, (remotePageIndex + 1) * paging.PageSize);
+            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · {(databasePaged ? "DBページング" : "繰り返しを含む互換検索")}";
+            previousPage.IsEnabled = remotePageIndex > 0;
+            nextPage.IsEnabled = remotePageIndex + 1 < remotePageCount;
         }
-        void PublishResults(IReadOnlyList<CalendarEvent> results, EventListFilter filter, bool truncated)
+        void PublishResults(CalendarEventSearchPage result, EventListFilter filter)
         {
-            paging.Reset(results);
+            paging.Reset(result.Events);
+            remoteTotal = result.TotalCount;
+            remotePageIndex = result.PageIndex;
+            remotePageCount = result.PageCount;
+            snapshotToken = result.SnapshotToken;
+            databasePaged = result.IsDatabasePaged;
             ShowPage();
             currentFilter = filter;
-            UpdateStatus(status, results.Count, filter, truncated);
+            if (result.WasInvalidated)
+                status.Text = "検索結果が別の編集で更新されたため、先頭ページに戻りました。";
+            else
+                UpdateStatus(status, result.TotalCount, filter, result.WasRecurrenceExpansionTruncated, result.IsDatabasePaged);
         }
-        previousPage.Click += (_, _) => { if (paging.MovePrevious()) ShowPage(); };
-        nextPage.Click += (_, _) => { if (paging.MoveNext()) ShowPage(); };
+        previousPage.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
+            await LoadPageAsync(request, currentFilter, remotePageIndex - 1, snapshotToken, PublishResults, status), "検索ページ");
+        nextPage.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
+            await LoadPageAsync(request, currentFilter, remotePageIndex + 1, snapshotToken, PublishResults, status), "検索ページ");
         grid.SelectionChanged += (_, _) =>
         {
-            pageStatus.Text = $"{paging.FirstItemNumber}–{paging.LastItemNumber} / {paging.TotalCount}件 · {paging.PageIndex + 1}/{paging.PageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · UIページング";
+            var first = remoteTotal == 0 ? 0 : remotePageIndex * paging.PageSize + 1;
+            var last = Math.Min(remoteTotal, (remotePageIndex + 1) * paging.PageSize);
+            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · {(databasePaged ? "DBページング" : "繰り返しを含む互換検索")}";
         };
         var pageToolbar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 4) };
         pageToolbar.Children.Add(previousPage);
@@ -119,7 +138,7 @@ internal static class EventListDialog
                 try
                 {
                     await request.EditEventAsync(calendarEvent);
-                    await ReloadAsync(request, status, PublishResults, currentFilter);
+                    await ReloadAsync(request, status, PublishResults, currentFilter, remotePageIndex, snapshotToken);
                 }
                 finally
                 {
@@ -171,7 +190,7 @@ internal static class EventListDialog
         panel.Children.Add(bulkToolbar);
         panel.Children.Add(grid);
         ShowPage();
-        UpdateStatus(status, paging.TotalCount, currentFilter, request.InitialRecurrenceExpansionWasTruncated);
+        UpdateStatus(status, remoteTotal, currentFilter, request.InitialPage.WasRecurrenceExpansionTruncated, databasePaged);
 
         window.ShowDialog();
     }
@@ -183,7 +202,7 @@ internal static class EventListDialog
         TextBlock status,
         EventListFilter initialFilter,
         Action<EventListFilter> updateCurrentFilter,
-        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
+        Action<CalendarEventSearchPage, EventListFilter> publishResults,
         Window window)
     {
         var root = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 6) };
@@ -251,13 +270,13 @@ internal static class EventListDialog
             {
                 try
                 {
-                    var refreshed = await request.ReloadEventsAsync(nextFilter, cancellation.Token);
+                    var refreshed = await request.SearchPageAsync(nextFilter, 0, null, cancellation.Token);
                     if (generation != Volatile.Read(ref searchGeneration))
                     {
                         return;
                     }
 
-                    publishResults(refreshed.Events, nextFilter, refreshed.WasRecurrenceExpansionTruncated);
+                    publishResults(refreshed, nextFilter);
                     updateCurrentFilter(nextFilter);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -368,7 +387,7 @@ internal static class EventListDialog
         ObservableCollection<CalendarEvent> eventItems,
         TextBlock status,
         Func<EventListFilter> getCurrentFilter,
-        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
+        Action<CalendarEventSearchPage, EventListFilter> publishResults,
         Action invalidatePendingSearch,
         AsyncOperationGate operationGate,
         Window window)
@@ -480,13 +499,29 @@ internal static class EventListDialog
     private static async Task ReloadAsync(
         EventListDialogRequest request,
         TextBlock status,
-        Action<IReadOnlyList<CalendarEvent>, EventListFilter, bool> publishResults,
-        EventListFilter filter)
+        Action<CalendarEventSearchPage, EventListFilter> publishResults,
+        EventListFilter filter,
+        int pageIndex = 0,
+        string? snapshot = null)
     {
         using var cancellation = new CancellationTokenSource();
         status.Text = "編集後の結果を再読み込みしています...";
-        var refreshed = await request.ReloadEventsAsync(filter, cancellation.Token);
-        publishResults(refreshed.Events, filter, refreshed.WasRecurrenceExpansionTruncated);
+        var refreshed = await request.SearchPageAsync(filter, pageIndex, snapshot, cancellation.Token);
+        publishResults(refreshed, filter);
+    }
+
+    private static async Task LoadPageAsync(
+        EventListDialogRequest request,
+        EventListFilter filter,
+        int pageIndex,
+        string snapshot,
+        Action<CalendarEventSearchPage, EventListFilter> publishResults,
+        TextBlock status)
+    {
+        using var cancellation = new CancellationTokenSource();
+        status.Text = "検索ページを読み込んでいます...";
+        var result = await request.SearchPageAsync(filter, pageIndex, snapshot, cancellation.Token);
+        publishResults(result, filter);
     }
 
     private static void ReplaceEventItems(
@@ -511,13 +546,15 @@ internal static class EventListDialog
         TextBlock status,
         int resultCount,
         EventListFilter filter,
-        bool recurrenceExpansionWasTruncated = false)
+        bool recurrenceExpansionWasTruncated = false,
+        bool databasePaged = false)
     {
         var recurrenceScope = filter.Range == EventSearchRange.All
             ? " 単発予定は全保存期間・繰り返しは1900〜2099年"
             : string.Empty;
         var truncation = recurrenceExpansionWasTruncated ? " 繰り返し展開上限に達したため一部結果を省略" : string.Empty;
-        status.Text = $"検索期間({FormatRange(filter)}) 総件数[{resultCount}件]（検索結果は全件をメモリ取得、UIページング）{recurrenceScope}{truncation}";
+        var pagingMode = databasePaged ? "DBからページ取得" : "繰り返しを含む互換検索";
+        status.Text = $"検索期間({FormatRange(filter)}) 総件数[{resultCount}件]（{pagingMode}）{recurrenceScope}{truncation}";
     }
 
     private static TextBlock Label(string text)
@@ -588,11 +625,10 @@ internal static class EventListDialog
 
 internal sealed record EventListDialogRequest(
     string Title,
-    IReadOnlyList<CalendarEvent> Events,
+    CalendarEventSearchPage InitialPage,
     EventListFilter Filter,
     IReadOnlyList<GoogleCalendarSelectionItem> Calendars,
-    bool InitialRecurrenceExpansionWasTruncated,
-    Func<EventListFilter, CancellationToken, Task<CalendarEventSearchResult>> ReloadEventsAsync,
+    Func<EventListFilter, int, string?, CancellationToken, Task<CalendarEventSearchPage>> SearchPageAsync,
     Func<CalendarEvent, Task> EditEventAsync,
     Func<IReadOnlyList<string>, BulkEventUpdateRequest, Task<BulkEventOperationResult>>? BulkEditAsync = null,
     Func<IReadOnlyList<string>, Task<BulkEventOperationResult>>? BulkDeleteAsync = null);

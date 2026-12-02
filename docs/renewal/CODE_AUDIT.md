@@ -30,3 +30,12 @@ UIは既存WPFの月/週/日、ToDo一覧、shortcut、bulk edit、sync/backup�
 検索はrecurrence展開後にメモリ上でsubstring filterし、Allは1900〜2100固定。generation guardはstale commitを防ぐが計算はcancelしない。providerベースFTS5 synthetic probeは検索仕様/アプリ性能を保証しない。詳細 `SEARCH_PERFORMANCE_AUDIT.md`。
 
 この追記で未調査ファイルを監査完了に変更しない。ファイル単位状態は `AUDIT_COVERAGE.csv`、候補管理は `ISSUE_REGISTER.csv`。
+
+
+## Phase 7C・8A追加レビュー（2026-12-02）
+
+今回の通常予定検索はSQLiteのCOUNT/fingerprint/read transactionとLIMIT/OFFSETで最大200件をmaterializeする。count/snapshotの全matched scanとrecurrence full expansionは残り、I-009を部分改善として更新した。
+
+二次起動mutex IPC実装とCloud protocol testを追加。Windows named-pipe ACL/activation/foreground behaviorは未確認なのでI-022を解決済みにしない。Restore notification attempt mergeはevent ID/calendar/revision identityを確認し、異revision snoozeの混入を防いだ。
+
+App sourceの追加静的監査で、`GoogleCalendarExportCompareService.LoadFromZipAsync`はZIP entry count/展開byteの上限なしでICSを全件`ReadToEndAsync`することを確認した。選択するローカルfile入力に対するメモリ圧迫の潜在riskとしてI-032を起票。再現実験や悪用を確認したわけではない。

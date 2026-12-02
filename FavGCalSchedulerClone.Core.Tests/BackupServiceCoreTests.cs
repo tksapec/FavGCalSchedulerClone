@@ -146,7 +146,7 @@ public sealed class BackupServiceCoreTests
     }
 
     [Fact]
-    public async Task RestoreBackup_PreservesMatchingDeliveredReminderLedgerFromCurrentDatabase()
+    public async Task RestoreBackup_PreservesNewerExplicitSnoozeAfterOlderDeliveredAttempt()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"backup-reminder-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -162,29 +162,42 @@ public sealed class BackupServiceCoreTests
                 Id = "reminder-event", CalendarId = "primary", Title = "Synthetic reminder",
                 Start = start, End = start.AddHours(1)
             });
-            await new BackupService().CreateBackupAsync(databasePath, backupPath);
-
             var savedEvent = Assert.Single(await repository.LoadEventsAsync(start.AddDays(-1), start.AddDays(1)));
             var occurrenceKey = "synthetic-reminder-occurrence";
+            var deliveredAt = DateTimeOffset.UtcNow.AddMinutes(-20);
             var attempt = new ReminderDeliveryAttempt(
                 occurrenceKey, savedEvent.Id, savedEvent.Id, savedEvent.UpdatedAt.UtcTicks,
                 savedEvent.Title, "2026/11/03", start.AddMinutes(-5), start, start, 5,
                 savedEvent.CalendarId, false, ReminderDeliveryAttemptState.Delivered, 1,
-                DateTimeOffset.UtcNow, null);
+                deliveredAt, null);
             await repository.SaveSettingValueAsync("reminder:attempts", JsonSerializer.Serialize(new Dictionary<string, ReminderDeliveryAttempt>
             {
                 [occurrenceKey] = attempt
             }));
             await repository.SaveSettingValueAsync("reminder:fired", JsonSerializer.Serialize(new Dictionary<string, string>
             {
-                [occurrenceKey] = DateTimeOffset.UtcNow.ToString("O")
+                [occurrenceKey] = deliveredAt.ToString("O")
+            }));
+            await new BackupService().CreateBackupAsync(databasePath, backupPath);
+
+            var snoozeAt = deliveredAt.AddMinutes(5);
+            var snoozeUntil = snoozeAt.AddMinutes(30);
+            await repository.SaveSettingValueAsync("reminder:attempts", JsonSerializer.Serialize(new Dictionary<string, ReminderDeliveryAttempt>
+            {
+                [occurrenceKey] = attempt with { State = ReminderDeliveryAttemptState.RetryScheduled, UpdatedAt = snoozeAt }
+            }));
+            await repository.SaveSettingValueAsync("reminder:snoozed", JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                [occurrenceKey] = snoozeUntil.ToString("O")
             }));
 
             await new BackupService().RestoreBackupAsync(backupPath, databasePath);
 
             var restoredAttempts = JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(
                 (await repository.LoadSettingValueAsync("reminder:attempts"))!);
-            Assert.Equal(ReminderDeliveryAttemptState.Delivered, restoredAttempts![occurrenceKey].State);
+            Assert.Equal(ReminderDeliveryAttemptState.RetryScheduled, restoredAttempts![occurrenceKey].State);
+            Assert.Equal(snoozeUntil.ToString("O"), JsonSerializer.Deserialize<Dictionary<string, string>>(
+                (await repository.LoadSettingValueAsync("reminder:snoozed"))!)![occurrenceKey]);
             Assert.Contains(occurrenceKey, JsonSerializer.Deserialize<Dictionary<string, string>>(
                 (await repository.LoadSettingValueAsync("reminder:fired"))!)!.Keys);
         }
@@ -193,6 +206,71 @@ public sealed class BackupServiceCoreTests
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task RestoreBackup_DoesNotMergeReminderStateFromDifferentEventRevision()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-reminder-revision-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "calendar.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        try
+        {
+            var repository = new CalendarRepository(databasePath);
+            await repository.InitializeAsync();
+            var start = new DateTimeOffset(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
+            await repository.SaveEventAsync(new CalendarEvent
+            {
+                Id = "revision-event", CalendarId = "primary", Title = "Backup revision", Start = start, End = start.AddHours(1)
+            });
+            var backedUpEvent = Assert.Single(await repository.LoadEventsAsync(start.AddDays(-1), start.AddDays(1)));
+            const string occurrenceKey = "revision-occurrence";
+            var deliveredAt = DateTimeOffset.UtcNow.AddMinutes(-20);
+            var backedUpAttempt = CreateAttempt(backedUpEvent, occurrenceKey, deliveredAt, ReminderDeliveryAttemptState.Delivered);
+            await repository.SaveSettingValueAsync("reminder:attempts", JsonSerializer.Serialize(new Dictionary<string, ReminderDeliveryAttempt>
+            {
+                [occurrenceKey] = backedUpAttempt
+            }));
+            await new BackupService().CreateBackupAsync(databasePath, backupPath);
+
+            await repository.SaveEventAsync(new CalendarEvent
+            {
+                Id = backedUpEvent.Id, CalendarId = backedUpEvent.CalendarId, Title = "Live newer revision",
+                Start = backedUpEvent.Start, End = backedUpEvent.End
+            });
+            var currentEvent = Assert.Single(await repository.LoadEventsAsync(start.AddDays(-1), start.AddDays(1)));
+            var currentAttempt = CreateAttempt(currentEvent, occurrenceKey, deliveredAt.AddMinutes(5), ReminderDeliveryAttemptState.RetryScheduled);
+            await repository.SaveSettingValueAsync("reminder:attempts", JsonSerializer.Serialize(new Dictionary<string, ReminderDeliveryAttempt>
+            {
+                [occurrenceKey] = currentAttempt
+            }));
+            var retryAt = currentAttempt.UpdatedAt.AddMinutes(30);
+            await repository.SaveSettingValueAsync("reminder:snoozed", JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                [occurrenceKey] = retryAt.ToString("O")
+            }));
+
+            await new BackupService().RestoreBackupAsync(backupPath, databasePath);
+
+            var restoredAttempts = JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(
+                (await repository.LoadSettingValueAsync("reminder:attempts"))!);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, restoredAttempts![occurrenceKey].State);
+            Assert.Empty(JsonSerializer.Deserialize<Dictionary<string, string>>(
+                (await repository.LoadSettingValueAsync("reminder:snoozed"))!)
+                ?? throw new InvalidDataException("Restored snooze state is unavailable."));
+            Assert.Equal("Backup revision", Assert.Single(await repository.LoadEventsAsync(start.AddDays(-1), start.AddDays(1))).Title);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+
+        static ReminderDeliveryAttempt CreateAttempt(CalendarEvent calendarEvent, string key, DateTimeOffset updatedAt, ReminderDeliveryAttemptState state) =>
+            new(key, calendarEvent.Id, calendarEvent.Id, calendarEvent.UpdatedAt.UtcTicks,
+                calendarEvent.Title, "2026/11/03", updatedAt.AddMinutes(-5), calendarEvent.Start, calendarEvent.Start,
+                5, calendarEvent.CalendarId, false, state, 1, updatedAt, null);
     }
 
     [Fact]

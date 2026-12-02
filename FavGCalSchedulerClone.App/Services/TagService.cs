@@ -36,7 +36,14 @@ public static partial class TagService
             .Any(x => string.Equals(x, "#workday", StringComparison.OrdinalIgnoreCase));
 
     public static bool IsDayCellDirective(CalendarEvent calendarEvent) =>
-        IsHoliday(calendarEvent) || IsWorkday(calendarEvent);
+        IsDayCellDirectiveDescription(calendarEvent.Description);
+
+    public static bool IsDayCellDirectiveDescription(string? description)
+    {
+        var tags = ExtractTags(null, description);
+        return tags.Any(tag => string.Equals(tag, "#holiday", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "#workday", StringComparison.OrdinalIgnoreCase));
+    }
 
     public static bool HasWorkdayOverride(IEnumerable<CalendarEvent> events, DateTime date) =>
         events.Any(e => IsWorkday(e) && DateRangeHelper.OccursOn(e, date));

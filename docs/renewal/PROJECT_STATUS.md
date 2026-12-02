@@ -1,3 +1,17 @@
+## Phase 7C・8A継続（指示SHA 253c7aad、2026-12-02）
+
+開始SHA `46a7fc017a27f5f84693f64fd8470edf106f8e10`、ブランチ `renewal/develop`。指示branchは参照専用で、開発branchへmergeしていない。アプリコードでは通知復元stateの同一予定revision条件、二次起動からのIPC activation、検索一覧のSQLite LIMIT/OFFSET pageを実装した。
+
+復元時は稼働DBのReminderDeliveryAttemptをOccurrenceKeyだけでなく予定ID・calendar・revision identityで検証し、同一identityならUpdatedAtと明示retry/snoozeを比較して統合する。異なるrevisionの再通知状態を旧backup予定へ移さない。synthetic SQLite testsで新しいretry/snoozeの保持とrevision mismatchの拒否を確認。
+
+二重起動では既存Local mutexを維持し、AbandonedMutexExceptionの所有権を処理する。SID・Windows session由来名のpipeとCurrentUserOnly、固定4-byte request/1-byte response、短いdeadlineを使い、2つ目のプロセスは起動初期化/DBを開始せず既存Dispatcherへ表示/復元/Activateを依頼する。Cloudのnamed-pipeプロトコルtestsは成功。Windowsでのsession ACL、foreground activation policy、tray/最小化実機挙動は未確認。
+
+通常予定の一覧検索は単一SQLite read transaction内で候補抽出、COUNT、順序付き結果fingerprint、LIMIT/OFFSET page取得を実施し、最大200件だけをmaterializeする。検索文字、表示カレンダー、種別、日セルdirective、CurrentCultureIgnoreCase title、ordinal ID順を維持。各pageでcountとfingerprint用のmatched rows scanが残る。繰り返し/例外を含む検索は正確さを保つ既存展開経路へfallbackし、全件memory展開が残る。synthetic 430 row parity/filter/snapshot/culture test、編集後page先頭復帰、recurrence fallback testを追加。
+
+Core.Tests **356 passed / 0 failed / 0 skipped**（`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`）。Windows向けRelease solution cross-build **0 warning / 0 error**（`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`）。Linux上ではWPF assembly compileのみ。synthetic search/page benchmarkは1k/10k/100k件で全件検索先頭200 IDと一致、median 3.28/49.17/177.34 ms、allocation 745,528/5,461,960/52,626,080 B（合成環境のみ）。`git diff --check`成功。NuGet package、target framework/schema、GitHub Actions、Google実データ/OAuth/user DBは変更・利用していない。
+
+coverageは基準282 pathsのうち **73監査完了 / 146部分調査 / 63未調査**。新たに既存Windows test source 20ファイルを全読解し、assertion種類を見分けて監査完了へ移行した。test paths 130件は28完了/45部分/57未調査。Windows test suiteとsuperpowers spec/plan文書の未調査/部分調査が残り、全面監査は未完了。`ISSUE_REGISTER.csv`: I-009は通常予定のbounded result memory改善だがfull scan/recurrence fallback残存、I-022はIPC実装済み・Windows受入待ち、I-032にICS ZIP無制限読込の潜在リスクを追加。
+
 ## Phase 6C～7B Cloud更新（指示SHA 199908ff、2026-12-02）
 
 開始HEAD `282f4390c617b7721003932351a4f11998a4ea70`、作業ブランチ `renewal/develop`。指示branchは完全SHAで参照し、開発branchへmergeしていない。

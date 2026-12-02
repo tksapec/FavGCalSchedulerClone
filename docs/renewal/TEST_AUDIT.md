@@ -95,3 +95,16 @@ Cloud Linux behavior tests added: custom date range high-frequency RRULE budget 
 - Linux→Windows solution Release cross-build: 実装途中の旧差分では0 warning/0 error。FileAppLoggerとrestore merge追加後の最終buildはまだ再実行が必要。
 - Vulnerability check: NuGet.org current advisory feedに対し6 projectすべてno vulnerable packages。Google/OAuth/user DB/Actions未使用。
 - 未実行: Windows test runtime/UI/DPAPI/ACL、PowerShell release、actual FDD/SCD publish, fault injection/power loss/disk full.
+
+
+## Phase 7C/8A Cloud追加test（2026-12-02）
+
+- `BackupServiceCoreTests`: newer explicit snooze/retryを古いbackupのDelivered stateが上書きしない、異なるevent revisionの現在retry/snoozeを復元予定へmergeしない。Synthetic SQLiteで実行。
+- `CalendarEventSearchServiceTests`: SQLite database pageと旧full searchのID/order parity、visible calendar/kind/substring/directive filter、page間snapshot一致、編集後のreset、recurrence fallbackを実行。
+- `SingleInstanceActivationTests`: 固定要求のaccept/reject/stopped listener protocolをLinux named pipeで実行。Windows ACLやWPF window動作のテストではない。
+- Final Core suite: 356 passed / 0 failed / 0 skipped（Release, .NET 10）。Windows Desktop test suiteはLinuxで実行していない。
+
+
+## Phase 7C/8A test-source audit (2026-12-02)
+
+既存Windows test sourceを20ファイル全体読解し、behavior assertionとsource-string/structure検査を区別してAUDIT_COVERAGE.csvへ反映した。うち6ファイルはD相当のsource assertionを含み（CalendarDayTests, DescriptionClipboardRegressionTests, MonthEventLayerDragStateRegressionTests, ReminderNotifierCancellationSourceTests, SettingsAtomicSaveSourceTests, UiDiscoverabilityRegressionTests）、文字列の存在/順序をruntime挙動の証拠として扱わない。残る14ファイルはproduction helper/service/repository/ViewModelへassertionを行うが、このWindows-targeted suiteはLinuxで実行していない。対象の実行確認はWindows hostに残し、全128 test source監査も未完了。

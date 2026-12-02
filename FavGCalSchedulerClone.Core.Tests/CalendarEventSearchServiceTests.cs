@@ -1,3 +1,4 @@
+using System.Globalization;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.Core.Services;
@@ -139,6 +140,120 @@ public sealed class CalendarEventSearchServiceTests
     }
 
     [Fact]
+    public async Task SearchPageAsync_DatabasePagesMatchFullSearchOrderAndFilters()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        for (var index = 0; index < 430; index++)
+        {
+            await fixture.SaveAsync($"event-{index:D4}", start.AddMinutes(index), index % 2 == 0 ? "Meeting alpha" : "meeting Beta",
+                calendarId: index % 3 == 0 ? "hidden" : "visible", isTodoLike: index % 5 == 0,
+                description: index % 17 == 0 ? "#holiday" : "notes");
+        }
+
+        var filter = new EventListFilter("meeting", EventKindFilter.Schedule, EventSearchRange.Year, start.DateTime);
+        var visible = new HashSet<string>(["visible"], StringComparer.Ordinal);
+        var full = await fixture.Service.SearchAsync(filter, visible, item => item.Description == "#holiday");
+        var first = await fixture.Service.SearchPageAsync(filter, visible, description => description == "#holiday", 0);
+        var second = await fixture.Service.SearchPageAsync(filter, visible, description => description == "#holiday", 1, first.SnapshotToken);
+
+        Assert.True(first.IsDatabasePaged);
+        Assert.Equal(full.Events.Count, first.TotalCount);
+        Assert.Equal(full.Events.Select(item => item.Id), first.Events.Concat(second.Events).Select(item => item.Id));
+        Assert.Equal(first.SnapshotToken, second.SnapshotToken);
+        Assert.False(second.WasInvalidated);
+
+        var whitespaceCalendarFilter = filter with { CalendarId = " " };
+        var whitespaceFull = await fixture.Service.SearchAsync(whitespaceCalendarFilter, visible, item => item.Description == "#holiday");
+        var whitespacePage = await fixture.Service.SearchPageAsync(whitespaceCalendarFilter, visible, description => description == "#holiday", 0);
+        Assert.Equal(whitespaceFull.Events.Select(item => item.Id).Take(200), whitespacePage.Events.Select(item => item.Id));
+        Assert.Equal(whitespaceFull.Events.Count, whitespacePage.TotalCount);
+    }
+
+    [Fact]
+    public async Task SearchPageAsync_ChangesSnapshotAndResetsToFirstPageAfterEdit()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        for (var index = 0; index < 220; index++)
+            await fixture.SaveAsync($"event-{index:D3}", start.AddMinutes(index), "meeting");
+        var filter = new EventListFilter("meeting", EventKindFilter.All, EventSearchRange.Year, start.DateTime);
+        var first = await fixture.Service.SearchPageAsync(filter, null, _ => false, 0);
+        await fixture.SaveAsync("event-000", start.AddMinutes(500), "changed meeting");
+        var stale = await fixture.Service.SearchPageAsync(filter, null, _ => false, 1, first.SnapshotToken);
+
+        Assert.True(stale.WasInvalidated);
+        Assert.Equal(0, stale.PageIndex);
+        Assert.Equal(-1, stale.Events[0].Start.CompareTo(stale.Events[^1].Start));
+    }
+
+    [Fact]
+    public async Task SearchPageAsync_UsesExactExpansionFallbackWhenRecurrenceExists()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("regular", start.AddDays(5), "meeting");
+        await fixture.SaveAsync("series", start, "meeting series", recurrenceJson: "[\"RRULE:FREQ=DAILY;COUNT=3\"]");
+        var filter = new EventListFilter("meeting", EventKindFilter.All, EventSearchRange.Year, start.DateTime);
+
+        var full = await fixture.SearchAsync(filter);
+        var page = await fixture.SearchPageAsync(filter, 0);
+
+        Assert.False(page.IsDatabasePaged);
+        Assert.Equal(full.Events.Select(item => item.Id), page.Events.Select(item => item.Id));
+        Assert.Equal(full.Events.Count, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task SearchPageAsync_PreservesCurrentCultureTitleAndOrdinalIdTies()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+            await fixture.SaveAsync("same-z", start, "same");
+            await fixture.SaveAsync("same-a", start, "same");
+            await fixture.SaveAsync("same-ä", start, "same");
+            await fixture.SaveAsync("title-dotless", start, "ıtem");
+            await fixture.SaveAsync("title-i", start, "item");
+            var filter = new EventListFilter("", EventKindFilter.All, EventSearchRange.Day, start.DateTime);
+
+            var full = await fixture.SearchAsync(filter);
+            var page = await fixture.Service.SearchPageAsync(filter, null, _ => false, 0);
+
+            Assert.Equal(full.Events.Select(item => item.Id), page.Events.Select(item => item.Id));
+            Assert.Equal(["same-a", "same-z", "same-ä"], page.Events.Where(item => item.Title == "same").Select(item => item.Id));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
+    [Fact]
+    public async Task SearchPageAsync_ExcludesSoftDeletedEventsLikeFullSearch()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("visible-event", start, "meeting visible");
+        await fixture.SaveAsync("deleted-event", start.AddHours(1), "meeting deleted");
+        var deleted = Assert.Single(
+            await fixture.LoadCandidatesAsync(start.AddDays(-1), start.AddDays(1), ["primary"]),
+            item => item.Id == "deleted-event");
+        await fixture.Repository.DeleteEventAsync(deleted);
+        var filter = new EventListFilter("meeting", EventKindFilter.All, EventSearchRange.Day, start.DateTime);
+
+        var full = await fixture.SearchAsync(filter);
+        var page = await fixture.SearchPageAsync(filter, 0);
+
+        Assert.Equal(["visible-event"], full.Events.Select(item => item.Id));
+        Assert.Equal(full.Events.Select(item => item.Id), page.Events.Select(item => item.Id));
+        Assert.Equal(1, page.TotalCount);
+    }
+
+    [Fact]
     public void RecurrenceExpansion_DoesNotAttachExceptionToAnotherCalendarWithTheSameRemoteMasterId()
     {
         var firstStart = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
@@ -204,6 +319,7 @@ public sealed class CalendarEventSearchServiceTests
 
         public CalendarEventSearchService Service { get; }
         public IReadOnlySet<string>? VisibleCalendarIds { get; }
+        public CalendarRepository Repository => _repository;
 
         public static async Task<SearchFixture> CreateAsync(IReadOnlySet<string>? visibleCalendarIds = null)
         {
@@ -240,6 +356,9 @@ public sealed class CalendarEventSearchServiceTests
             filter,
             VisibleCalendarIds,
             _ => false);
+
+        public Task<CalendarEventSearchPage> SearchPageAsync(EventListFilter filter, int pageIndex, string? snapshot = null) =>
+            Service.SearchPageAsync(filter, VisibleCalendarIds, _ => false, pageIndex, snapshot);
 
         public Task<IReadOnlyList<CalendarEvent>> LoadCandidatesAsync(
             DateTimeOffset start, DateTimeOffset end, IReadOnlyCollection<string> calendarIds) =>

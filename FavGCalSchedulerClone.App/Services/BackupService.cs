@@ -369,25 +369,14 @@ public sealed class BackupService
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
             var restoredFired = await ReadJsonSettingAsync<Dictionary<string, string>>(target, transaction, "reminder:fired", cancellationToken)
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (key, value) in currentFired) restoredFired.TryAdd(key, value);
-            await WriteJsonSettingAsync(target, transaction, "reminder:fired", restoredFired, cancellationToken);
-
             var currentSnoozed = await ReadJsonSettingAsync<Dictionary<string, string>>(current, null, "reminder:snoozed", cancellationToken)
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
             var restoredSnoozed = await ReadJsonSettingAsync<Dictionary<string, string>>(target, transaction, "reminder:snoozed", cancellationToken)
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (key, value) in currentSnoozed)
-            {
-                if (!restoredSnoozed.TryGetValue(key, out var existing)
-                    || (DateTimeOffset.TryParse(value, out var currentUntil)
-                        && DateTimeOffset.TryParse(existing, out var restoredUntil)
-                        && currentUntil > restoredUntil))
-                {
-                    restoredSnoozed[key] = value;
-                }
-            }
-            await WriteJsonSettingAsync(target, transaction, "reminder:snoozed", restoredSnoozed, cancellationToken);
-
+            ValidateReminderTimestampState(currentFired, "稼働DB fired");
+            ValidateReminderTimestampState(restoredFired, "復元DB fired");
+            ValidateReminderTimestampState(currentSnoozed, "稼働DB snoozed");
+            ValidateReminderTimestampState(restoredSnoozed, "復元DB snoozed");
             var currentAttempts = await ReadJsonSettingAsync<Dictionary<string, ReminderDeliveryAttempt>>(current, null, "reminder:attempts", cancellationToken)
                 ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
             var restoredAttempts = await ReadJsonSettingAsync<Dictionary<string, ReminderDeliveryAttempt>>(target, transaction, "reminder:attempts", cancellationToken)
@@ -402,22 +391,36 @@ public sealed class BackupService
             }
             foreach (var (key, attempt) in currentAttempts)
             {
-                if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
-                    || !Enum.IsDefined(attempt.State))
-                {
-                    throw new InvalidDataException("通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
-                }
+                ValidateReminderAttempt(key, attempt, "稼働DB");
                 if (!await HasMatchingRestoredEventAsync(target, transaction, attempt, cancellationToken)) continue;
                 if (!restoredAttempts.TryGetValue(key, out var restoredAttempt))
                 {
                     restoredAttempts[key] = attempt;
+                    MergeMatchingFiredState(key, attempt, currentFired, restoredFired);
+                    MergeMatchingSnoozeState(key, attempt, currentSnoozed, restoredSnoozed);
                 }
-                else if (SameReminderIdentity(attempt, restoredAttempt)
-                    && ReminderStateSafetyRank(attempt.State) > ReminderStateSafetyRank(restoredAttempt.State))
+                else if (SameReminderIdentity(attempt, restoredAttempt))
                 {
-                    restoredAttempts[key] = attempt;
+                    var selected = SelectReminderAttemptForRestore(
+                        attempt, restoredAttempt,
+                        currentSnoozed.GetValueOrDefault(key), restoredSnoozed.GetValueOrDefault(key));
+                    restoredAttempts[key] = selected;
+                    if (ReferenceEquals(selected, attempt))
+                    {
+                        MergeMatchingFiredState(key, attempt, currentFired, restoredFired);
+                        MergeMatchingSnoozeState(key, attempt, currentSnoozed, restoredSnoozed);
+                    }
                 }
             }
+
+            // Legacy fired/snooze keys have no calendar or revision identity. Do not copy them
+            // across a restore unless a matching attempt above established that identity.
+            foreach (var (key, attempt) in restoredAttempts)
+            {
+                ValidateReminderAttempt(key, attempt, "復元DB");
+            }
+            await WriteJsonSettingAsync(target, transaction, "reminder:fired", restoredFired, cancellationToken);
+            await WriteJsonSettingAsync(target, transaction, "reminder:snoozed", restoredSnoozed, cancellationToken);
             await WriteJsonSettingAsync(target, transaction, "reminder:attempts", restoredAttempts, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -480,6 +483,33 @@ public sealed class BackupService
         && string.Equals(left.CalendarId, right.CalendarId, StringComparison.Ordinal)
         && left.IsTodoLike == right.IsTodoLike;
 
+    private static ReminderDeliveryAttempt SelectReminderAttemptForRestore(
+        ReminderDeliveryAttempt current,
+        ReminderDeliveryAttempt restored,
+        string? currentSnoozeValue,
+        string? restoredSnoozeValue)
+    {
+        if (current.UpdatedAt > restored.UpdatedAt) return current;
+        if (restored.UpdatedAt > current.UpdatedAt) return restored;
+
+        var currentHasLaterExplicitSnooze = current.State == ReminderDeliveryAttemptState.RetryScheduled
+            && DateTimeOffset.TryParse(currentSnoozeValue, out var currentUntil)
+            && currentUntil > current.UpdatedAt;
+        var restoredHasLaterExplicitSnooze = restored.State == ReminderDeliveryAttemptState.RetryScheduled
+            && DateTimeOffset.TryParse(restoredSnoozeValue, out var restoredUntil)
+            && restoredUntil > restored.UpdatedAt;
+        if (currentHasLaterExplicitSnooze != restoredHasLaterExplicitSnooze)
+        {
+            return currentHasLaterExplicitSnooze ? current : restored;
+        }
+
+        // Equal or clock-skewed timestamps are ambiguous: retain the state that blocks
+        // automatic delivery rather than inventing a newer user action.
+        return ReminderStateSafetyRank(current.State) >= ReminderStateSafetyRank(restored.State)
+            ? current
+            : restored;
+    }
+
     private static int ReminderStateSafetyRank(ReminderDeliveryAttemptState state) => state switch
     {
         ReminderDeliveryAttemptState.Delivered => 3,
@@ -487,6 +517,61 @@ public sealed class BackupService
         ReminderDeliveryAttemptState.RetryScheduled => 1,
         _ => 0
     };
+
+    private static void ValidateReminderAttempt(string key, ReminderDeliveryAttempt attempt, string source)
+    {
+        if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
+            || !Enum.IsDefined(attempt.State))
+        {
+            throw new InvalidDataException($"{source}の通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
+        }
+    }
+
+    private static void ValidateReminderTimestampState(IReadOnlyDictionary<string, string> state, string source)
+    {
+        foreach (var (key, value) in state)
+        {
+            if (string.IsNullOrWhiteSpace(key) || !DateTimeOffset.TryParse(value, out _))
+            {
+                throw new InvalidDataException($"{source}に不正なkeyまたは日時があります。復元前のDBは変更していません。");
+            }
+        }
+    }
+
+    private static void MergeMatchingFiredState(
+        string key,
+        ReminderDeliveryAttempt attempt,
+        IReadOnlyDictionary<string, string> currentFired,
+        IDictionary<string, string> restoredFired)
+    {
+        if (attempt.State is not (ReminderDeliveryAttemptState.Delivered or ReminderDeliveryAttemptState.RetryScheduled)
+            || !currentFired.TryGetValue(key, out var value)) return;
+        if (!DateTimeOffset.TryParse(value, out var firedAt))
+        {
+            throw new InvalidDataException("稼働DBの通知済み日時が不正なため、復元前のDBは変更していません。");
+        }
+        if (!restoredFired.TryGetValue(key, out var existing)
+            || !DateTimeOffset.TryParse(existing, out var restoredAt)
+            || firedAt > restoredAt)
+        {
+            restoredFired[key] = value;
+        }
+    }
+
+    private static void MergeMatchingSnoozeState(
+        string key,
+        ReminderDeliveryAttempt attempt,
+        IReadOnlyDictionary<string, string> currentSnoozed,
+        IDictionary<string, string> restoredSnoozed)
+    {
+        if (attempt.State != ReminderDeliveryAttemptState.RetryScheduled
+            || !currentSnoozed.TryGetValue(key, out var value)) return;
+        if (!DateTimeOffset.TryParse(value, out var snoozeUntil) || snoozeUntil <= attempt.UpdatedAt)
+        {
+            throw new InvalidDataException("稼働DBの再通知予約日時が不正なため、復元前のDBは変更していません。");
+        }
+        restoredSnoozed[key] = value;
+    }
 
     private static async Task PrepareRestoredSyncStateAsync(string databasePath, CancellationToken cancellationToken)
     {

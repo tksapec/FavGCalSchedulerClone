@@ -1,9 +1,14 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
 using System.Windows;
 using System.Windows.Threading;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -15,6 +20,7 @@ public partial class App : System.Windows.Application
     private const string SingleInstanceMutexName = @"Local\FavGCalSchedulerClone.SingleInstance";
     private Mutex? _instanceMutex;
     private bool _ownsInstanceMutex;
+    private SingleInstanceActivationServer? _activationServer;
     private Forms.NotifyIcon? _trayIcon;
     private DispatcherTimer? _trayDateTimer;
     private DateTime _trayIconDate;
@@ -30,15 +36,37 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
-        if (!isFirstInstance)
+        _instanceMutex = new Mutex(initiallyOwned: false, SingleInstanceMutexName);
+        try
         {
-            MessageBox.Show("FavGCalSchedulerClone は既に起動しています。", "FavGCalSchedulerClone", MessageBoxButton.OK, MessageBoxImage.Information);
+            _ownsInstanceMutex = _instanceMutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            // WaitOne grants ownership when the previous owner exited without releasing it.
+            _ownsInstanceMutex = true;
+        }
+
+        if (!_ownsInstanceMutex)
+        {
+            var activated = false;
+            try
+            {
+                activated = SingleInstanceActivationClient.TryActivateAsync(
+                    GetActivationPipeName(), TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Single-instance activation request failed: {ex.GetType().Name}");
+            }
+            if (!activated)
+            {
+                MessageBox.Show("FavGCalSchedulerClone は既に起動しています。既存ウィンドウへの表示要求に失敗しました。タスクバーまたは通知領域から開いてください。", "FavGCalSchedulerClone", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
             Shutdown();
             return;
         }
 
-        _ownsInstanceMutex = true;
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         _serviceProvider = CreateServiceProvider();
@@ -53,6 +81,17 @@ public partial class App : System.Windows.Application
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         MainWindow = mainWindow;
         MainWindow.Show();
+        _activationServer = new SingleInstanceActivationServer(GetActivationPipeName(), ActivateExistingWindowAsync);
+        try
+        {
+            _activationServer.Start();
+        }
+        catch (Exception ex)
+        {
+            // Activation is a convenience; a pipe ACL/runtime failure must not block the primary instance.
+            System.Diagnostics.Debug.WriteLine($"Single-instance activation listener could not start: {ex.GetType().Name}");
+            _activationServer = null;
+        }
         Deactivated += App_Deactivated;
         _startupInitializationTask = CompleteStartupInitializationAsync(
             () => _serviceProvider.GetRequiredService<IApplicationStartupService>()
@@ -63,6 +102,15 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _isExiting = true;
+        try
+        {
+            _activationServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            try { _logger?.LogError(ex, "Single-instance activation listener shutdown failed."); }
+            catch { System.Diagnostics.Debug.WriteLine("Single-instance activation listener shutdown failed."); }
+        }
         _deactivationCancellation?.Cancel();
         _serviceProvider?.GetService<MainViewModel>()?.CancelPendingSearch();
         _trayDateTimer?.Stop();
@@ -84,6 +132,50 @@ public partial class App : System.Windows.Application
         }
         _instanceMutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private static string GetActivationPipeName()
+    {
+        var userIdentity = WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
+        var sessionId = Process.GetCurrentProcess().SessionId;
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{userIdentity}|{sessionId}"));
+        return $"FavGCalSchedulerClone.Activation.{Convert.ToHexString(hash.AsSpan(0, 12))}";
+    }
+
+    private async Task<bool> ActivateExistingWindowAsync(CancellationToken cancellationToken)
+    {
+        if (_isExiting || _exitInProgress || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await Dispatcher.InvokeAsync(() =>
+            {
+                if (_isExiting || _exitInProgress || MainWindow is null)
+                {
+                    return false;
+                }
+
+                var window = MainWindow;
+                if (!window.IsVisible) window.Show();
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                window.Activate();
+                window.Topmost = true;
+                window.Topmost = false;
+                window.Focus();
+                return true;
+            }, DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private async void App_Deactivated(object? sender, EventArgs e)

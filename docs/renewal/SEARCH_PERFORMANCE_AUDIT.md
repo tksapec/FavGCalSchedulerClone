@@ -107,3 +107,20 @@ EventListDialogは安定順序 (Start, Title, Id) の検索結果を200件ごと
 ### Synthetic benchmark rerun (2026-12-02)
 
 `TZ=Asia/Tokyo DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH ./scripts/search-benchmark.sh` succeeded on Debian 13, .NET runtime 10.0.15, SQLite 3.53.4, one warmup and four measured runs per variant. At 100k synthetic events (100 selected-calendar candidates), reference median/p95 was 678.6/698.2 ms with 169.1 MB median allocation; calendar-prefilter median/p95 was 331.8/345.5 ms with 86.0 MB. This repeats the existing repository-level prefilter comparison; the new UI paging does not change those measurements or reduce full-result materialization. Corpus is synthetic and does not model recurring density/Japanese query distribution.
+
+
+## Phase 7C・8A 検索実装と計測（2026-12-02）
+
+`CalendarRepository.SearchEventsPageAsync`は単一SQLite deferred read transaction内で候補抽出、COUNT、SHA-256結果fingerprint、LIMIT/OFFSETによるpage fetchを行う。検索の既存.NET semanticsはSQLite connection-local UDFで適用し、結果順は`start_utc_ticks`, `CurrentCultureIgnoreCase title`, `Ordinal ID`。ページ毎にcountとfingerprintのためmatched rowsを全走査する。DB編集を検出したら先頭へ戻す。
+
+繰り返し/例外が候補にあるrangeは既存`SearchAsync`へfallbackし、recurrence expansion正確性を維持する。通常予定はSQL LIMIT/OFFSETを使う。検索語と日セルdirectiveはSQLite connection内のC# UDFとしてfilterし、FTS/SQL native search indexは未導入。Windows実利用体感、1M件、密なrecurrenceは未計測。
+
+合成SQLite benchmark (`scripts/search-benchmark.sh`, .NET 10.0.15, Debian 13, SQLite 3.53.4, warmup 1・測定4回)で、All範囲・表示work calendar全件（50/500/5,000/50,000件）の先頭200件IDを既存全件検索と照合。fresh runの中央値/p95/managed allocationを以下に記録する。p95は旧全件検索で7.27 / 214.09 / 701.05 ms、SQL pageで34.17 / 85.21 / 182.33 ms。1k page p95は4-run中の外れ値を反映する。
+
+| DB rows | 旧全件検索(中央値 ms / allocation) | SQL page(中央値 ms / allocation) | 照合 |
+|---:|---:|---:|---|
+| 1,000 | 6.96 ms / 1,702,048 B | 3.28 ms / 745,528 B | 先頭200 ID一致 |
+| 10,000 | 164.85 ms / 17,087,048 B | 49.17 ms / 5,461,960 B | 先頭200 ID一致 |
+| 100,000 | 643.45 ms / 169,052,304 B | 177.34 ms / 52,626,080 B | 先頭200 ID一致 |
+
+性能値はCloud synthetic datasetに限り、本番データやWindows PC性能を代表しない。COUNT/fingerprintが候補/一致rowをscanするためmanaged allocationは全row数に比例しうる。SQL pageからmaterializeする結果は200件以下。

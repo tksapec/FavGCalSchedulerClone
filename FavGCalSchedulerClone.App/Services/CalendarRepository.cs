@@ -1,5 +1,7 @@
 using System.Data;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
@@ -405,6 +407,178 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             ORDER BY start_utc_ticks, title
             """;
         return await ReadEventsAsync(command, cancellationToken);
+    }
+
+    public async Task<EventRepositorySearchPage> SearchEventsPageAsync(
+        DateTimeOffset? start,
+        DateTimeOffset? end,
+        int pageIndex,
+        int pageSize,
+        string query,
+        EventKindFilter kindFilter,
+        string? explicitCalendarId,
+        IReadOnlySet<string>? visibleCalendarIds,
+        Func<string?, bool> isDayCellDirectiveDescription,
+        string? expectedSnapshot,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
+        if (pageSize <= 0 || pageSize > 1000) throw new ArgumentOutOfRangeException(nameof(pageSize));
+        if (start.HasValue != end.HasValue) throw new ArgumentException("Both range boundaries must be supplied together.");
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(isDayCellDirectiveDescription);
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyCollection<string>? calendarIds = explicitCalendarId is not null
+            ? [explicitCalendarId]
+            : visibleCalendarIds;
+        var culture = CultureInfo.CurrentCulture;
+
+        await using var connection = OpenConnection();
+        connection.CreateCollation("CURRENT_CULTURE_IGNORE_CASE", (left, right) =>
+            culture.CompareInfo.Compare(left, right, CompareOptions.IgnoreCase));
+        connection.CreateFunction<string?, string?, string?, string?, int>(
+            "search_text_contains",
+            (title, description, location, search) => string.IsNullOrEmpty(search)
+                || culture.CompareInfo.IndexOf($"{title} {description} {location}".Trim(), search, CompareOptions.IgnoreCase) >= 0 ? 1 : 0);
+        connection.CreateFunction<string?, int>(
+            "is_day_cell_directive",
+            description => isDayCellDirectiveDescription(description) ? 1 : 0);
+
+        await using var transaction = connection.BeginTransaction(deferred: true);
+        var candidateCte = BuildSearchCandidateCte(start, end, calendarIds);
+        var filterSql = BuildSearchFilterSql(query, kindFilter, restrictCalendar: explicitCalendarId is not null);
+
+        await using (var recurrenceCommand = connection.CreateCommand())
+        {
+            recurrenceCommand.Transaction = transaction;
+            recurrenceCommand.CommandText = $"""
+                WITH candidate_ids(id) AS ({candidateCte})
+                SELECT EXISTS(
+                    SELECT 1 FROM events JOIN candidate_ids ON candidate_ids.id = events.id
+                    WHERE recurrence_json IS NOT NULL OR is_recurrence_exception <> 0
+                       OR NULLIF(TRIM(recurring_event_id), '') IS NOT NULL
+                       OR NULLIF(TRIM(recurring_parent_id), '') IS NOT NULL)
+                """;
+            AddSearchRangeAndCalendarParameters(recurrenceCommand, start, end, calendarIds);
+            if (Convert.ToInt64(await recurrenceCommand.ExecuteScalarAsync(cancellationToken)) != 0)
+            {
+                return new EventRepositorySearchPage([], 0, 0, pageSize, string.Empty, false, true);
+            }
+        }
+
+        int totalCount;
+        await using (var countCommand = connection.CreateCommand())
+        {
+            countCommand.Transaction = transaction;
+            countCommand.CommandText = $"""
+                WITH candidate_ids(id) AS ({candidateCte})
+                SELECT COUNT(*)
+                FROM events JOIN candidate_ids ON candidate_ids.id = events.id
+                WHERE {filterSql}
+                """;
+            AddSearchRangeAndCalendarParameters(countCommand, start, end, calendarIds);
+            AddSearchFilterParameters(countCommand, query, explicitCalendarId);
+            totalCount = checked(Convert.ToInt32(await countCommand.ExecuteScalarAsync(cancellationToken)));
+        }
+
+        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using (var fingerprintCommand = connection.CreateCommand())
+        {
+            fingerprintCommand.Transaction = transaction;
+            fingerprintCommand.CommandText = $"""
+                WITH candidate_ids(id) AS ({candidateCte})
+                SELECT events.id, events.updated_at_utc_ticks, events.start_utc_ticks, events.title
+                FROM events JOIN candidate_ids ON candidate_ids.id = events.id
+                WHERE {filterSql}
+                ORDER BY events.start_utc_ticks, events.title COLLATE CURRENT_CULTURE_IGNORE_CASE, events.id COLLATE ORDINAL
+                """;
+            AddSearchRangeAndCalendarParameters(fingerprintCommand, start, end, calendarIds);
+            AddSearchFilterParameters(fingerprintCommand, query, explicitCalendarId);
+            await using var reader = await fingerprintCommand.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var row = $"{reader.GetString(0)}\0{reader.GetInt64(1)}\0{reader.GetInt64(2)}\0{reader.GetString(3)}\n";
+                fingerprint.AppendData(Encoding.UTF8.GetBytes(row));
+            }
+        }
+
+        var snapshot = Convert.ToHexString(fingerprint.GetHashAndReset());
+        var invalidated = expectedSnapshot is not null && !string.Equals(expectedSnapshot, snapshot, StringComparison.Ordinal);
+        var pageCount = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
+        var actualPageIndex = invalidated ? 0 : Math.Min(pageIndex, pageCount - 1);
+        IReadOnlyList<CalendarEvent> events;
+        await using (var pageCommand = connection.CreateCommand())
+        {
+            pageCommand.Transaction = transaction;
+            pageCommand.CommandText = $"""
+                WITH candidate_ids(id) AS ({candidateCte})
+                SELECT events.id, google_event_id, recurring_event_id, recurring_parent_id, original_start, is_recurrence_exception,
+                       calendar_id, title, description, location, start, end, is_all_day, color_id, reminder_minutes_before_start,
+                       app_reminder_enabled, google_email_reminder_enabled, recurrence_json, is_deleted, updated_at, last_synced_at,
+                       is_dirty, is_todo_like, dirty_fields, google_reminder_metadata_json, app_reminder_minutes_json,
+                       google_email_reminder_minutes_json, last_synced_google_etag
+                FROM events JOIN candidate_ids ON candidate_ids.id = events.id
+                WHERE {filterSql}
+                ORDER BY events.start_utc_ticks, events.title COLLATE CURRENT_CULTURE_IGNORE_CASE, events.id COLLATE ORDINAL
+                LIMIT $page_size OFFSET $page_offset
+                """;
+            AddSearchRangeAndCalendarParameters(pageCommand, start, end, calendarIds);
+            AddSearchFilterParameters(pageCommand, query, explicitCalendarId);
+            pageCommand.Parameters.AddWithValue("$page_size", pageSize);
+            pageCommand.Parameters.AddWithValue("$page_offset", checked(actualPageIndex * pageSize));
+            events = await ReadEventsAsync(pageCommand, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return new EventRepositorySearchPage(events, totalCount, actualPageIndex, pageSize, snapshot, invalidated, false);
+
+        string BuildSearchCandidateCte(DateTimeOffset? rangeStart, DateTimeOffset? rangeEnd, IReadOnlyCollection<string>? selectedCalendars)
+        {
+            var distinctCalendarIds = selectedCalendars?.Distinct(StringComparer.Ordinal).ToArray();
+            var predicate = distinctCalendarIds is null ? string.Empty : distinctCalendarIds.Length == 0
+                ? " AND 1 = 0"
+                : $" AND calendar_id IN ({string.Join(", ", distinctCalendarIds.Select((_, index) => $"$search_calendar_{index}"))})";
+            if (rangeStart.HasValue && rangeEnd.HasValue)
+            {
+                return $"""
+                    SELECT id FROM events WHERE start_utc_ticks < $end_utc_ticks AND end_utc_ticks > $start_utc_ticks{predicate}
+                    UNION
+                    SELECT id FROM events WHERE recurrence_json IS NOT NULL AND is_recurrence_exception = 0 AND start_utc_ticks < $end_utc_ticks{predicate}
+                    UNION
+                    SELECT id FROM events WHERE is_recurrence_exception = 1 AND original_start_utc_ticks IS NOT NULL
+                        AND original_start_utc_ticks >= $start_utc_ticks AND original_start_utc_ticks < $end_utc_ticks{predicate}
+                    """;
+            }
+            return $"SELECT id FROM events WHERE 1 = 1{predicate}";
+        }
+
+        string BuildSearchFilterSql(string searchText, EventKindFilter kind, bool restrictCalendar)
+        {
+            var predicates = new List<string> { "events.is_deleted = 0", "is_day_cell_directive(events.description) = 0" };
+            if (!string.IsNullOrWhiteSpace(searchText)) predicates.Add("search_text_contains(title, description, location, $search_query) = 1");
+            if (kind == EventKindFilter.Schedule) predicates.Add("is_todo_like = 0");
+            else if (kind == EventKindFilter.Todo) predicates.Add("is_todo_like = 1");
+            if (restrictCalendar) predicates.Add("calendar_id = $explicit_calendar_id");
+            else if (visibleCalendarIds is not null && visibleCalendarIds.Count == 0) predicates.Add("1 = 0");
+            return string.Join(" AND ", predicates);
+        }
+
+        void AddSearchRangeAndCalendarParameters(SqliteCommand command, DateTimeOffset? rangeStart, DateTimeOffset? rangeEnd, IReadOnlyCollection<string>? selectedCalendars)
+        {
+            _ = AddSearchCandidateParameters(command, selectedCalendars);
+            if (rangeStart is { } rangeValue && rangeEnd is { } endValue)
+            {
+                command.Parameters.AddWithValue("$start_utc_ticks", rangeValue.UtcTicks);
+                command.Parameters.AddWithValue("$end_utc_ticks", endValue.UtcTicks);
+            }
+        }
+
+        void AddSearchFilterParameters(SqliteCommand command, string searchText, string? selectedCalendar)
+        {
+            if (!string.IsNullOrWhiteSpace(searchText)) command.Parameters.AddWithValue("$search_query", searchText);
+            if (selectedCalendar is not null) command.Parameters.AddWithValue("$explicit_calendar_id", selectedCalendar);
+        }
     }
 
     private static string AddSearchCandidateParameters(
@@ -1985,6 +2159,9 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             };
 
             connection.Open();
+            connection.CreateCollation("CURRENT_CULTURE_IGNORE_CASE", (left, right) =>
+                string.Compare(left, right, ignoreCase: true, CultureInfo.CurrentCulture));
+            connection.CreateCollation("ORDINAL", StringComparer.Ordinal.Compare);
             return connection;
         }
         catch
@@ -2017,8 +2194,14 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         while (await reader.ReadAsync(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            events.Add(new CalendarEvent
-            {
+            events.Add(ReadEvent(reader));
+        }
+
+        return events;
+    }
+
+    private static CalendarEvent ReadEvent(SqliteDataReader reader) => new()
+    {
                 Id = reader.GetString(0),
                 GoogleEventId = reader.IsDBNull(1) ? null : reader.GetString(1),
                 RecurringEventId = reader.IsDBNull(2) ? null : reader.GetString(2),
@@ -2053,11 +2236,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                     ? []
                     : DeserializeReminderMinutes(reader.GetString(26)),
                 LastSyncedGoogleEtag = reader.FieldCount <= 27 || reader.IsDBNull(27) ? null : reader.GetString(27)
-            });
-        }
-
-        return events;
-    }
+    };
 
     private static DateTimeOffset ParseDateTimeOffset(string value)
     {

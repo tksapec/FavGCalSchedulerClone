@@ -184,6 +184,23 @@ public sealed partial class MainViewModel
         return result;
     }
 
+    public async Task<CalendarEventSearchPage> SearchEventsPageAsync(
+        EventListFilter filter,
+        int pageIndex,
+        string? expectedSnapshot = null,
+        CancellationToken cancellationToken = default)
+    {
+        var visibleCalendarIds = AvailableCalendars.Count == 0
+            ? null
+            : AvailableCalendars.Where(item => item.IsSelected)
+                .Select(item => item.Id)
+                .ToHashSet(StringComparer.Ordinal);
+        var page = await _eventSearchService.SearchPageAsync(
+            filter, visibleCalendarIds, TagService.IsDayCellDirectiveDescription, pageIndex, expectedSnapshot, cancellationToken);
+        ApplyDisplayColors(page.Events);
+        return page;
+    }
+
     private void StartRefreshCalendar()
     {
         _ = RefreshCalendarSafelyAsync(BeginCalendarRefresh(saveDisplayMonth: true, refreshTodos: true));

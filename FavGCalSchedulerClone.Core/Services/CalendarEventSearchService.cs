@@ -1,11 +1,14 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.App.Services;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace FavGCalSchedulerClone.Core.Services;
 
 public sealed class CalendarEventSearchService
 {
+    public const int DatabasePageSize = 200;
     public static readonly DateTime RecurringAllRangeStart = new(1900, 1, 1);
     public static readonly DateTime RecurringAllRangeEndExclusive = new(2100, 1, 1);
     public const int AllRangeRecurrenceExpansionBudget = 50_000;
@@ -106,6 +109,72 @@ public sealed class CalendarEventSearchService
         return new CalendarEventSearchResult(ordered, hasBoundedRecurrenceExpansion, wasRecurrenceExpansionTruncated);
     }
 
+    public async Task<CalendarEventSearchPage> SearchPageAsync(
+        EventListFilter filter,
+        IReadOnlySet<string>? visibleCalendarIds,
+        Func<string?, bool> isDayCellDirectiveDescription,
+        int pageIndex,
+        string? expectedSnapshot = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(isDayCellDirectiveDescription);
+        ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
+        cancellationToken.ThrowIfCancellationRequested();
+        var explicitCalendarId = string.IsNullOrWhiteSpace(filter.CalendarId) ? null : filter.CalendarId;
+        var range = filter.Range == EventSearchRange.All ? ((DateTimeOffset Start, DateTimeOffset End)?)null : ResolveRange(filter);
+        var query = filter.Query.Trim();
+        var repositoryPage = await _repository.SearchEventsPageAsync(
+            range?.Start,
+            range?.End,
+            pageIndex,
+            DatabasePageSize,
+            query,
+            filter.KindFilter,
+            explicitCalendarId,
+            visibleCalendarIds,
+            isDayCellDirectiveDescription,
+            expectedSnapshot,
+            cancellationToken);
+
+        if (repositoryPage.HasRecurrence)
+        {
+            // Recurrence masters, exceptions and generated instances retain the established expansion semantics.
+            var full = await SearchAsync(filter, visibleCalendarIds, item => isDayCellDirectiveDescription(item.Description), cancellationToken);
+            var totalPages = Math.Max(1, (full.Events.Count + DatabasePageSize - 1) / DatabasePageSize);
+            var recurrenceSnapshot = Snapshot(full.Events);
+            var invalidated = expectedSnapshot is not null && !string.Equals(expectedSnapshot, recurrenceSnapshot, StringComparison.Ordinal);
+            var actualIndex = invalidated ? 0 : Math.Min(pageIndex, totalPages - 1);
+            return new CalendarEventSearchPage(
+                full.Events.Skip(actualIndex * DatabasePageSize).Take(DatabasePageSize).ToArray(),
+                full.Events.Count, actualIndex, DatabasePageSize, false, full.WasRecurrenceExpansionTruncated,
+                recurrenceSnapshot, invalidated);
+        }
+
+        return new CalendarEventSearchPage(
+            repositoryPage.Events,
+            repositoryPage.TotalCount,
+            repositoryPage.PageIndex,
+            repositoryPage.PageSize,
+            true,
+            false,
+            repositoryPage.SnapshotToken,
+            repositoryPage.WasInvalidated);
+    }
+
+    private static void AppendSnapshot(IncrementalHash hash, CalendarEvent item)
+    {
+        var value = $"{item.Id}\0{item.UpdatedAt.UtcTicks}\0{item.Start.UtcTicks}\0{item.Title}\n";
+        hash.AppendData(Encoding.UTF8.GetBytes(value));
+    }
+
+    private static string Snapshot(IEnumerable<CalendarEvent> events)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var item in events) AppendSnapshot(hash, item);
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
     public static (DateTimeOffset Start, DateTimeOffset End) ResolveRange(EventListFilter filter)
     {
         var date = filter.ReferenceDate.Date;
@@ -151,3 +220,16 @@ public sealed record CalendarEventSearchResult(
     IReadOnlyList<CalendarEvent> Events,
     bool HasBoundedRecurrenceExpansion,
     bool WasRecurrenceExpansionTruncated);
+
+public sealed record CalendarEventSearchPage(
+    IReadOnlyList<CalendarEvent> Events,
+    int TotalCount,
+    int PageIndex,
+    int PageSize,
+    bool IsDatabasePaged,
+    bool WasRecurrenceExpansionTruncated,
+    string SnapshotToken,
+    bool WasInvalidated = false)
+{
+    public int PageCount => Math.Max(1, (TotalCount + PageSize - 1) / PageSize);
+}

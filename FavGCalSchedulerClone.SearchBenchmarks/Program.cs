@@ -26,10 +26,15 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
             "meeting", EventKindFilter.All, EventSearchRange.All, new DateTime(2026, 1, 1));
         var reference = new CalendarEventSearchService(repository, filterCalendarCandidatesInRepository: false);
         var optimized = new CalendarEventSearchService(repository, filterCalendarCandidatesInRepository: true);
+        var pageFilter = new EventListFilter("", EventKindFilter.All, EventSearchRange.All, new DateTime(2026, 1, 1));
+        var pageExpectedIds = (await optimized.SearchAsync(pageFilter, visibleCalendars, _ => false)).Events
+            .Select(item => item.Id).ToArray();
         var referenceTimes = new List<double>();
         var optimizedTimes = new List<double>();
         var referenceAllocations = new List<long>();
         var optimizedAllocations = new List<long>();
+        var databasePageTimes = new List<double>();
+        var databasePageAllocations = new List<long>();
         string[]? expectedIds = null;
 
         foreach (var (service, times, allocations) in new[]
@@ -59,6 +64,27 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
             }
         }
 
+        for (var run = -1; run < 4; run++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var timer = Stopwatch.StartNew();
+            var page = await optimized.SearchPageAsync(pageFilter, visibleCalendars, _ => false, pageIndex: 0);
+            timer.Stop();
+            var allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+            var pageIds = page.Events.Select(item => item.Id).ToArray();
+            if (!page.IsDatabasePaged || page.TotalCount != pageExpectedIds.Length
+                || !pageExpectedIds.Take(200).SequenceEqual(pageIds, StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException($"Database page changed the first-page search contract at {eventCount} events.");
+            }
+            if (run >= 0)
+            {
+                databasePageTimes.Add(timer.Elapsed.TotalMilliseconds);
+                databasePageAllocations.Add(allocated);
+            }
+        }
+
         SqliteConnection.ClearAllPools();
         var candidateQueryPlan = await GetCandidateQueryPlanAsync(path);
         report.Add(new
@@ -70,7 +96,8 @@ foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
             addedSearchIndexBytes = databaseBytesWithSearchIndexes - databaseBytesWithoutSearchIndexes,
             candidateQueryPlan,
             reference = new { medianMs = Median(referenceTimes), p95Ms = Percentile95(referenceTimes), medianAllocatedBytes = MedianLong(referenceAllocations) },
-            calendarPrefilter = new { medianMs = Median(optimizedTimes), p95Ms = Percentile95(optimizedTimes), medianAllocatedBytes = MedianLong(optimizedAllocations) }
+            calendarPrefilter = new { medianMs = Median(optimizedTimes), p95Ms = Percentile95(optimizedTimes), medianAllocatedBytes = MedianLong(optimizedAllocations) },
+            streamedFirstPage = new { medianMs = Median(databasePageTimes), p95Ms = Percentile95(databasePageTimes), medianAllocatedBytes = MedianLong(databasePageAllocations), pageSize = 200 }
         });
     }
     finally
@@ -90,7 +117,7 @@ Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
     sqlite = sqliteVersion,
     warmupsPerVariant = 1,
     measuredRunsPerVariant = 4,
-    query = "CurrentCultureIgnoreCase substring over All range; synthetic events alternate work/personal calendars; every 1000th has meeting marker",
+    query = "CurrentCultureIgnoreCase substring comparison over All range; synthetic events alternate work/personal calendars; every 1000th has meeting marker; streamed unfiltered first-page is compared to the existing full-search first 200 IDs",
     comparisons = report
 }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
