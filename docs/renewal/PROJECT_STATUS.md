@@ -1,4 +1,17 @@
-﻿# Phase 8I～8J Cloud exit gate update (2026-12-02)
+﻿# Phase 8M～8N Final Cloud closure (2026-12-02)
+
+開始SHA `c5609ac7d125e4ae96c9027d8af0d9de4bfd3d4e`、開発ブランチ `renewal/develop`。指示書SHA `aada07536f1126178b57e2edff1e91d6c1abe989` のCOMMON/8K–8L/8M–8Nを参照専用で読了。認証方式、TFM、依存版、DB schemaは変更なし。Google実データ/OAuth/ユーザDB/GitHub Actionsは不使用。
+
+- **監査**: 台帳は今回360件から361件（新規プロセスクラッシュtestを追加）へ更新。全読解と関連テストまで確認できた12件を監査完了へ移行し、現状 **321完了 / 40部分調査 / 0未調査**。40件は次の静的監査対象。新規test sourceを全読解し、実装差分・変更testの根拠も`AUDIT_COVERAGE_DELTA.csv`へ追加した。よってユーザー目標の全51件監査は**未完了**。Windows実機受入と静的監査を区別する。
+- **復元中断**: production `BackupService`を隔離子プロセスから呼び、DB移動、WAL移動、SHM移動、prepared DB配置後の4境界で親からプロセスツリー終了。各境界で永続journalとrollback候補/sidecarを検証し、新規production `CalendarRepository.InitializeAsync()`がrecovery pendingで拒否されることを確認。OS電源断、disk-full、ACL、Windowsは未検証。
+- **通知snooze**: `SnoozeAsync`でsnooze/attempt/historyを一つのSQLite transactionにまとめる。3個のsetting keyそれぞれへSQLite trigger故障を注入し、transaction rollbackと全状態不変を確認。診断setting保存はcommit後の任意更新として扱い、失敗をsnooze失敗と誤表示しない。OS通知/DB間のexactly-onceは保証しない。
+- **CSV**: bounded parserの旧StreamReader BOM互換をUTF-8(BOM有/無)/UTF-16LE/BE/UTF-32LE/BEで合成確認。不正encoding拒否、escaped quote後のfield上限、キャンセル、対象calendar immutable listを検証。最終確認dialogは全対象calendarの表示名とIDを表示し、未知IDも識別する。Excel/LibreOffice実ファイルとWindows picker/dialogは未確認。
+- **Cloud検証**: `DOTNET_ROOT=/workspace/.dotnet ./scripts/cloud-env.sh test` **427 passed / 0 failed / 0 skipped**。`... build` Release Windows-targeted solution cross-build成功、**0 Warning / 0 Error**。Windows-targeted test assemblyはbuildでコンパイル確認のみで、Windows runtime/UI testは未実施。現行sourceからwin-x64 FDD/SCDを`dotnet publish`で一時領域に作成し、FDD 29件/SCD 483件の全payload SHA256を生成・再照合。checksum list SHA256はFDD `fa86f5bc5181da4d4605990cebb58f79898cec6e200be0d3a1699bf7ad23c0f5`、SCD `48caed52c4b6672eb6649899bb4176289a27d13356c481ca94f112c9bb7e6218`。PowerShell未導入のため、`publish-release.ps1`のmanifest/license検査手順自体は未実行。`git diff --check`は最終差分で確認済み。
+- **未完了slice**: 検索の再帰予定/QuickSearch最適化、同期センター残機能、月表示予定AutomationPeer実装、Windows UI/IME/DPI/スクリーンリーダー受入、残40ファイルの完全静的監査。今回、preview後に新規競合を含めない検索/同期設計を保ち、無関係な追加リファクタは行わなかった。
+
+Phase 8M–8Nの完了条件は**未達**。具体的には静的監査残40件、Windows専用のWPF/通知/DPAPI/IPC/accessibility実機受入、sync center/recurrence quick search/UI automationの実装または受入を残す。
+
+# Phase 8I～8J Cloud exit gate update (2026-12-02)
 
 # Phase 8K～8L remaining closure (2026-12-02)
 
@@ -8,7 +21,7 @@
 - **Search**: 通常予定DBページ検索で、別COUNT queryを結果fingerprint scan内の行数集計に統合。read transaction、filter/order、snapshot fingerprint、LIMIT/OFFSET、キャンセル契約は維持。synthetic SQLite 1k/10k/100kでID/順序parityを確認。100k first pageはmedian 160.47→152.05ms、allocation 52.43→32.62MB。一方next pageは151.88→156.19msと約2.8%遅く、100kでのallocationは約37.8%減。小規模も時間回帰があるため一律高速化とは結論しない。recurrence fallback、QuickSearch、全件fingerprint scanは残る。
 - **Reminder reliability**: 本番Core reminder serviceに対し、retry/snooze state遷移とin-flight notifierを待つshutdown drainの合成動作testを追加。DB保存故障の全matrix、Windows notifierは未完。
 - **Audit**: current manifest 360 paths中 **309監査完了 / 51部分調査 / 0未調査**。開始時69 partialから18 pathsを完了へ移行。新規/変更pathもcurrent ledgerへ反映。全静的監査は未完了であり、Google sync engine、repository、App/UI、Windows test等の部分調査を残す。
-- **Validation**: Linux Core suite **411 passed / 0 failed / 0 skipped**（テストfixtureのSQLite一時DB cleanup修正を含む）。Windows向けRelease cross-buildは最終確認を実施予定。検索benchmark結果は上記のとおり。隔離PowerShell Linux環境でwin-x64 FDD/SCD配布スクリプトを実行し、FDD 29 payload/30 checksum entryおよびSCD 483 payload/484 checksum entryのSHA256を全件検証。Windows実行、署名、復元プロセス再起動/電源断故障注入は未確認。依存脆弱性はNuGet公式VulnerabilityInfoの取得時点snapshotで32 unique ID-versionとの一致0。NuGet CLI例外は未解決扱いとし、feed外/将来情報や全runtime/nativeの適用性を「脆弱性なし」とは判定しない。
+- **Validation**: Linux Core suite **411 passed / 0 failed / 0 skipped**（テストfixtureのSQLite一時DB cleanup修正を含む）。Phase 8K時点では次段階の最終確認予定として記録。Phase 8Mで最新コードのRelease Windows-target cross-buildを実施し、0 warning / 0 errorで成功。検索benchmark結果は上記のとおり。隔離PowerShell Linux環境でwin-x64 FDD/SCD配布スクリプトを実行し、FDD 29 payload/30 checksum entryおよびSCD 483 payload/484 checksum entryのSHA256を全件検証。Windows実行、署名、復元プロセス再起動/電源断故障注入は未確認。依存脆弱性はNuGet公式VulnerabilityInfoの取得時点snapshotで32 unique ID-versionとの一致0。NuGet CLI例外は未解決扱いとし、feed外/将来情報や全runtime/nativeの適用性を「脆弱性なし」とは判定しない。
 
 Phase 8K–8Lの完了条件は**未達**。CSV実装と通常予定検索の最適化、Linux動作test、配布hash検証は進んだが、残51 pathsの静的監査、再起動をまたぐbackup recovery fault matrix、通知DB保存故障matrixおよびWindows実機受入が残る。
 
