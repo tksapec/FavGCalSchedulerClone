@@ -1,11 +1,15 @@
 using FavGCalSchedulerClone.App.Models;
+using Microsoft.Data.Sqlite;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class RecurrenceScopeTimeZoneRegressionTests
+public sealed class RecurrenceScopeTimeZoneRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-recurrence-scope");
+
+    public void Dispose() => _tempFiles.Dispose();
     [Fact]
     public async Task ThisAndFollowing_StartsFutureSeriesAtEditedSplitOccurrence()
     {
@@ -101,9 +105,9 @@ public sealed class RecurrenceScopeTimeZoneRegressionTests
         Assert.Equal("America/New_York", stored.EndTimeZoneId);
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         return repository;
     }

@@ -1,11 +1,15 @@
 using FavGCalSchedulerClone.App.Models;
+using Microsoft.Data.Sqlite;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class ReminderNotificationServiceTests
+public sealed class ReminderNotificationServiceTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-reminder");
+
+    public void Dispose() => _tempFiles.Dispose();
     [Fact]
     public async Task TodoReminder_UsesFixed0815OnceAndIgnoresLegacyReminderFields()
     {
@@ -936,9 +940,9 @@ public sealed class ReminderNotificationServiceTests
         Assert.Contains("再生失敗", item.SoundStatusText);
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         return repository;

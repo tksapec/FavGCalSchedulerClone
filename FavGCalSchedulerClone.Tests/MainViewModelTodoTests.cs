@@ -1,15 +1,19 @@
 using FavGCalSchedulerClone.App.Models;
+using Microsoft.Data.Sqlite;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class MainViewModelTodoTests
+public sealed class MainViewModelTodoTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-main-todo");
+
+    public void Dispose() => _tempFiles.Dispose();
     [Fact]
     public async Task SaveTodoAsync_SplitsIncompleteAndCompletedTodos()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         var dueDate = DateTime.Today;
@@ -45,7 +49,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveApplicationSettingsAsync_PersistsAndInitializesRuntimeProperties()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -98,7 +102,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveCurrentEventAsync_PersistsAndUpdatesSelectedEventColor()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         viewModel.BeginNewEvent(DateTime.Today);
@@ -140,7 +144,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveApplicationSettingsAsync_PersistsEventColorLabels()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -204,7 +208,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task InitializeAsync_UsesLegacyActiveCalendarAsVisibleSelection()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings
@@ -222,7 +226,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task ApplyCalendarSelectionAsync_FiltersVisibleEventsAndPersistsSelection()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -270,7 +274,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task ApplyCalendarSelectionAsync_ClearsSelectedEventWhenItsCalendarIsHidden()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -321,7 +325,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task ApplyCalendarSelectionAsync_CoalescesConcurrentRequests()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings { VisibleCalendarIds = ["primary", "team"] });
@@ -370,7 +374,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveTodoAsync_UsesEditorCalendarIdAsSaveTarget()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings
@@ -418,7 +422,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveTodoAsync_EditClearsLegacyReminderWhileChangingProgressAndColor()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -478,7 +482,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task TodoOutsideDisplayedMonth_UsesColorAndDisplayPeriodSetting()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -639,7 +643,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task RefreshTodosAsync_LimitsCompletedTodosByNearestDueDate()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         for (var index = 0; index <= 100; index++)
@@ -666,11 +670,12 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task RefreshTodosAsync_OrdersSameDueDateCompletedTodosByNewestUpdate()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
+            Id = "older-completed-todo",
             Title = "older",
             Description = "#todoA100% body",
             CalendarId = GoogleCalendarDefaults.PrimaryCalendarId,
@@ -678,9 +683,9 @@ public sealed class MainViewModelTodoTests
             End = new DateTimeOffset(DateTime.Today.AddDays(1)),
             IsAllDay = true
         });
-        await Task.Delay(20);
         await repository.SaveEventAsync(new CalendarEvent
         {
+            Id = "newer-completed-todo",
             Title = "newer",
             Description = "#todoA100% body",
             CalendarId = GoogleCalendarDefaults.PrimaryCalendarId,
@@ -688,6 +693,18 @@ public sealed class MainViewModelTodoTests
             End = new DateTimeOffset(DateTime.Today.AddDays(1)),
             IsAllDay = true
         });
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE events SET updated_at = $updated WHERE id = $id";
+            command.Parameters.AddWithValue("$updated", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).ToString("O"));
+            command.Parameters.AddWithValue("$id", "older-completed-todo");
+            await command.ExecuteNonQueryAsync();
+            command.Parameters["$updated"].Value = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero).ToString("O");
+            command.Parameters["$id"].Value = "newer-completed-todo";
+            await command.ExecuteNonQueryAsync();
+        }
 
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -733,7 +750,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task CutAndPasteEventLabel_MovesEventAndClearsClipboard()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -776,7 +793,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveCurrentEventAsync_PreservesGoogleEventIdAfterCopiedEventWasSynced()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -801,7 +818,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task SaveCurrentEventAsync_CalendarMoveCreatesDeleteTombstoneForOldRemoteEvent()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -884,7 +901,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task BulkUpdateEventsAsync_UpdatesSelectedFieldsAndMarksEventsDirty()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var first = new CalendarEvent
@@ -939,7 +956,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task BulkDeleteEventsAsync_MarksOnlySelectedEventsDeletedAndDirty()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.UpsertSyncedEventAsync(new CalendarEvent
@@ -980,7 +997,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task UndoLastChangeAsync_RestoresPreviousSingleEventStateAsDirty()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.UpsertSyncedEventAsync(new CalendarEvent
@@ -1015,7 +1032,7 @@ public sealed class MainViewModelTodoTests
     [Fact]
     public async Task UndoLastChangeAsync_RestoresBulkDeletedEventsAsDirty()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.UpsertSyncedEventAsync(new CalendarEvent
@@ -1084,9 +1101,9 @@ public sealed class MainViewModelTodoTests
         Assert.Contains("起動中", viewModel.ReminderStatusText);
     }
 
-    private static async Task<MainViewModel> CreateViewModelAsync()
+    private async Task<MainViewModel> CreateViewModelAsync()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();

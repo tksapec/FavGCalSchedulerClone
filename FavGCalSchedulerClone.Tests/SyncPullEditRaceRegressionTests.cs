@@ -4,11 +4,16 @@ using FavGCalSchedulerClone.App.Services;
 using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine;
 #endif
 using Google.Apis.Calendar.v3.Data;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncPullEditRaceRegressionTests
+public sealed class SyncPullEditRaceRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-sync-pull-race");
+
+    public void Dispose() => _tempFiles.Dispose();
+
     [Fact]
     public async Task PullAsync_PreservesEditQueuedAfterOlderReadBeforeRemoteWrite()
     {
@@ -30,10 +35,18 @@ public sealed class SyncPullEditRaceRegressionTests
         await repository.EnterEventMutationAsync();
         try
         {
+            var queuedWaiterCount = 0;
+            var bothMutationsQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            repository.EventMutationWaitQueuedForTest = () =>
+            {
+                if (Interlocked.Increment(ref queuedWaiterCount) == 2)
+                    bothMutationsQueued.TrySetResult();
+            };
             var edited = (await repository.FindEventByIdAsync(local.Id))!;
             edited.Title = "Local edit queued before remote write";
             edited.IsDirty = true;
             var saveTask = repository.SaveEventAsync(edited);
+            Assert.False(saveTask.IsCompleted);
 
             var listStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var continueList = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,7 +62,7 @@ public sealed class SyncPullEditRaceRegressionTests
                 },
                 listStarted,
                 continueList);
-            var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+            var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
             await File.WriteAllTextAsync(oauthPath, "{}");
             try
             {
@@ -64,7 +77,7 @@ public sealed class SyncPullEditRaceRegressionTests
                 var pullTask = new GoogleCalendarSyncService(repository, api).PullAsync(settings);
                 await listStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 continueList.TrySetResult();
-                await Task.Delay(100);
+                await bothMutationsQueued.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
                 repository.ExitEventMutation();
                 await saveTask;
@@ -127,7 +140,7 @@ public sealed class SyncPullEditRaceRegressionTests
             },
             listStarted,
             continueList);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         var settings = new AppSettings
         {
@@ -199,7 +212,7 @@ public sealed class SyncPullEditRaceRegressionTests
             },
             listStarted,
             continueList);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         var settings = new AppSettings
         {
@@ -240,9 +253,9 @@ public sealed class SyncPullEditRaceRegressionTests
         }
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         return repository;

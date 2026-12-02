@@ -14,8 +14,12 @@ using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class GoogleCalendarSyncServiceTests
+public sealed class GoogleCalendarSyncServiceTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-google-sync");
+
+    public void Dispose() => _tempFiles.Dispose();
+
     [Fact]
     public async Task SyncAsync_TodoPushLocalDisablesGoogleRemindersWithOneUpdate()
     {
@@ -168,7 +172,7 @@ public sealed class GoogleCalendarSyncServiceTests
     [Fact]
     public async Task LoadCachedEventColorPaletteAsync_ReturnsSavedGoogleColors()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveSettingValueAsync(
             "google-event-color-palette",
@@ -205,7 +209,7 @@ public sealed class GoogleCalendarSyncServiceTests
     [Fact]
     public async Task RecordFailedSyncAsync_AlwaysStoresLastResult()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
 
@@ -221,7 +225,7 @@ public sealed class GoogleCalendarSyncServiceTests
     [Fact]
     public async Task RecordFailedSyncAsync_KeepsHistoryWhenEnabled()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
 
@@ -695,7 +699,7 @@ public sealed class GoogleCalendarSyncServiceTests
     [Fact]
     public async Task SyncAsync_AfterRestoreReconcilesReadyBackupAgainstRemoteWithoutReposting()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"restore-create-{Guid.NewGuid():N}");
+        var directory = Path.Combine(_tempFiles.RootPath, $"restore-create-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         var sourcePath = Path.Combine(directory, "source.db");
         var targetPath = Path.Combine(directory, "target.db");
@@ -758,15 +762,14 @@ public sealed class GoogleCalendarSyncServiceTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            // The class-owned temp root clears only this fixture's DB pools and files.
         }
     }
 
     [Fact]
     public async Task SyncAsync_AfterLocalCommitFailureRecoversCreateWithoutSecondInsert()
     {
-        var databasePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var databasePath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(databasePath);
         await repository.InitializeAsync();
         var api = new FakeGoogleCalendarApi();
@@ -4128,9 +4131,9 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.False((await repository.FindEventByIdAsync(exception.Id))!.IsDirty);
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         return repository;
     }
@@ -4144,9 +4147,9 @@ public sealed class GoogleCalendarSyncServiceTests
         End = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero)
     };
 
-    private static AppSettings CreateSettings(params string[] calendarIds)
+    private AppSettings CreateSettings(params string[] calendarIds)
     {
-        var jsonPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var jsonPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         File.WriteAllText(jsonPath, "{}");
         return new AppSettings
         {

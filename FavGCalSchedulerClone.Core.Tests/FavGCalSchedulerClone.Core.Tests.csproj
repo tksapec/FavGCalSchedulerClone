@@ -30,6 +30,7 @@
     <Compile Include="..\FavGCalSchedulerClone.Tests\RecurrenceExDateTimeZoneRegressionTests.cs" Link="RecurrenceExDateTimeZoneRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleReminderMetadataTests.cs" Link="GoogleReminderMetadataTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\GoogleCalendarSyncServiceTests.cs" Link="GoogleCalendarSyncServiceTests.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.Tests\TestTempDirectory.cs" Link="TestTempDirectory.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\InitialSyncRecurrenceWindowRegressionTests.cs" Link="InitialSyncRecurrenceWindowRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\SyncPullEditRaceRegressionTests.cs" Link="SyncPullEditRaceRegressionTests.cs" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\SyncEditRaceRegressionTests.cs" Link="SyncEditRaceRegressionTests.cs" />

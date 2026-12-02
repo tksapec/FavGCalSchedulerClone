@@ -1,15 +1,19 @@
 using FavGCalSchedulerClone.App.Models;
+using Microsoft.Data.Sqlite;
 using FavGCalSchedulerClone.App.Services;
 using System.Text.Json;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class CalendarRepositoryTests
+public sealed class CalendarRepositoryTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-calendar-repository");
+
+    public void Dispose() => _tempFiles.Dispose();
     [Fact]
     public async Task InitializeAsync_MigratesLegacyTimestampsToUtcTicksAndPreservesOffsets()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var start = new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.FromHours(9));
         var originalStart = new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.FromHours(9));
         await CreateOldSchemaAsync(dbPath, "legacy", start, start.AddHours(1), originalStart);
@@ -38,7 +42,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task LoadEventsAsync_UsesUtcTicksForMixedOffsetRangeAndRecurrenceException()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var start = new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.FromHours(9));
         await CreateOldSchemaAsync(dbPath, "offset-event", start, start.AddHours(1));
         await CreateOldSchemaAsync(
@@ -128,7 +132,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task InitializeAsync_AddsGoogleEtagColumnToOldSchemaAndKeepsLegacyRowsReadable()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var start = new DateTimeOffset(2026, 7, 5, 9, 0, 0, TimeSpan.Zero);
         await CreateOldSchemaAsync(dbPath, "legacy-etag", start, start.AddHours(1));
 
@@ -147,7 +151,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task InitializeAsync_MigratesMixedOffsetLegacyRowsAndUsesUtcTicksForDirtyAndSeriesOrdering()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var earlierInstantWithLaterText = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.FromHours(9));
         var laterInstantWithEarlierText = new DateTimeOffset(2026, 5, 1, 1, 0, 0, TimeSpan.Zero);
         await CreateOldSchemaAsync(dbPath, "utc-first", earlierInstantWithLaterText, earlierInstantWithLaterText.AddHours(1), earlierInstantWithLaterText);
@@ -221,7 +225,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task InitializeAsync_RollsBackUtcTickMigrationWhenLegacyTimestampIsInvalid()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         await CreateOldSchemaAsync(dbPath, "invalid", new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 5, 1, 10, 0, 0, TimeSpan.Zero));
         await using (var connection = OpenTestConnection(dbPath))
         await using (var command = connection.CreateCommand())
@@ -280,7 +284,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveSettingsAsync_RoundTripsApplicationSettings()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
 
@@ -356,7 +360,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task UpsertSyncedEventAsync_MergesByGoogleEventId()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
 
@@ -391,7 +395,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveEventAsync_PreservesExistingGoogleEventIdWhenEditedCopyIsStale()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var local = new CalendarEvent
@@ -427,7 +431,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveEventAsync_RoundTripsRecurrenceFields()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
 
@@ -460,7 +464,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveEventAsync_RoundTripsDateTimeOffsetOffsets()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var item = new CalendarEvent
@@ -487,7 +491,7 @@ public sealed class CalendarRepositoryTests
     public async Task InitializeAsync_AllowsFilenameOnlyDatabasePath()
     {
         var originalDirectory = Directory.GetCurrentDirectory();
-        var tempDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var tempDirectory = Path.Combine(_tempFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDirectory);
         try
         {
@@ -500,16 +504,16 @@ public sealed class CalendarRepositoryTests
         }
         finally
         {
+            using (var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=calendar.db"))
+                Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
             Directory.SetCurrentDirectory(originalDirectory);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            Directory.Delete(tempDirectory, recursive: true);
         }
     }
 
     [Fact]
     public async Task SaveEventAsync_RoundTripsGoogleReminderMetadata()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var item = new CalendarEvent
@@ -541,7 +545,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveEventAsync_RoundTripsSeparateReminderEnabledFlags()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var item = new CalendarEvent
@@ -570,7 +574,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task SaveEventAsync_RoundTripsSeparateReminderMinuteLists()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var item = new CalendarEvent
@@ -598,7 +602,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task LoadEventsAsync_InfersReminderEnabledFlagsForLegacyRows()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))
@@ -753,7 +757,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task InitializeAsync_EnablesWalJournalMode()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
 
         await repository.InitializeAsync();
@@ -773,7 +777,7 @@ public sealed class CalendarRepositoryTests
     [Fact]
     public async Task MarkSyncedByIdsAsync_UpdatesExistingDistinctIdsAndPreservesReminderDetails()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var item1 = DirtyEvent("sync-1", "Sync 1");
@@ -821,9 +825,9 @@ public sealed class CalendarRepositoryTests
         Assert.Null(stored3.LastSyncedAt);
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         return repository;

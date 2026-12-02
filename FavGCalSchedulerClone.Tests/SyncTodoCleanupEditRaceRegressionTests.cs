@@ -1,4 +1,5 @@
 using FavGCalSchedulerClone.App.Models;
+using Microsoft.Data.Sqlite;
 using FavGCalSchedulerClone.App.Services;
 #if CORE_RUNTIME_TESTS
 using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine;
@@ -7,8 +8,11 @@ using Google.Apis.Calendar.v3.Data;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncTodoCleanupEditRaceRegressionTests
+public sealed class SyncTodoCleanupEditRaceRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-sync-todo-race");
+
+    public void Dispose() => _tempFiles.Dispose();
     [Fact]
     public async Task SyncAsync_DisablesGoogleRemindersWhenImportingRemoteOnlyTodo()
     {
@@ -34,7 +38,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             listStarted,
             continueList,
             pauseListEvents: true);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         try
         {
@@ -103,7 +107,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             },
             getStarted,
             continueGet);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         var settings = new AppSettings
         {
@@ -195,7 +199,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             },
             getStarted,
             continueGet);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         var settings = new AppSettings
         {
@@ -336,7 +340,7 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
             getStarted,
             continueGet,
             pauseListEvents: !hasLocalReminderToClean);
-        var oauthPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var oauthPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(oauthPath, "{}");
         var settings = new AppSettings
         {
@@ -380,9 +384,9 @@ public sealed class SyncTodoCleanupEditRaceRegressionTests
         }
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         return repository;

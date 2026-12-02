@@ -20,6 +20,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
     private readonly object _maintenanceLock = new();
     private readonly AsyncLocal<MaintenanceAccessToken?> _maintenanceAccess = new();
     private readonly SemaphoreSlim _eventMutationGate = new(1, 1);
+    internal Action? EventMutationWaitQueuedForTest { get; set; }
     private bool _databaseMaintenanceRequested;
     private int _activeConnectionCount;
     private TaskCompletionSource<bool>? _connectionsDrained;
@@ -33,7 +34,14 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
     public string DatabasePath => _databasePath;
 
     internal Task EnterEventMutationAsync(CancellationToken cancellationToken = default)
-        => _eventMutationGate.WaitAsync(cancellationToken);
+    {
+        var wait = _eventMutationGate.WaitAsync(cancellationToken);
+        if (!wait.IsCompleted)
+        {
+            EventMutationWaitQueuedForTest?.Invoke();
+        }
+        return wait;
+    }
 
     internal void ExitEventMutation() => _eventMutationGate.Release();
 
