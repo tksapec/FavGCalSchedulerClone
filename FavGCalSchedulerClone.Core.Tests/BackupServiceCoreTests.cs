@@ -67,6 +67,45 @@ public sealed class BackupServiceCoreTests
     }
 
     [Fact]
+    public async Task RestoreBackup_WhenPreparedDatabaseSwapFails_RestoresDatabaseWalAndShmFiles()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"backup-swap-fault-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.db");
+        var targetPath = Path.Combine(directory, "target.db");
+        var backupPath = Path.Combine(directory, "backup.zip");
+        var walMarker = new byte[] { 1, 3, 5, 7 };
+        var shmMarker = new byte[] { 2, 4, 6, 8 };
+        try
+        {
+            var source = new CalendarRepository(sourcePath);
+            await source.InitializeAsync();
+            await source.SaveSettingsAsync(new AppSettings { StartupTabIndex = 23 });
+            await new BackupService().CreateBackupAsync(sourcePath, backupPath);
+
+            var target = new CalendarRepository(targetPath);
+            await target.InitializeAsync();
+            await target.SaveSettingsAsync(new AppSettings { StartupTabIndex = 17 });
+            SqliteConnection.ClearAllPools();
+
+            var service = new BackupService(fileOperations: new FailPreparedDatabaseMove(targetPath, walMarker, shmMarker));
+            await Assert.ThrowsAsync<IOException>(() => service.RestoreBackupAsync(backupPath, targetPath));
+
+            Assert.True(File.Exists(targetPath));
+            Assert.Equal(walMarker, await File.ReadAllBytesAsync(targetPath + "-wal"));
+            Assert.Equal(shmMarker, await File.ReadAllBytesAsync(targetPath + "-shm"));
+            File.Delete(targetPath + "-wal");
+            File.Delete(targetPath + "-shm");
+            Assert.Equal(17, (await target.LoadSettingsAsync()).StartupTabIndex);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RestoreBackup_RejectsArchiveOverInjectedLimitBeforeTouchingLiveDatabase()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"backup-limit-{Guid.NewGuid():N}");
@@ -400,6 +439,37 @@ public sealed class BackupServiceCoreTests
         {
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class FailPreparedDatabaseMove : IBackupFileOperations
+    {
+        private readonly string _databasePath;
+        private readonly byte[] _walMarker;
+        private readonly byte[] _shmMarker;
+
+        public FailPreparedDatabaseMove(string databasePath, byte[] walMarker, byte[] shmMarker)
+        {
+            _databasePath = databasePath;
+            _walMarker = walMarker;
+            _shmMarker = shmMarker;
+        }
+
+        public void Move(string sourcePath, string destinationPath, bool overwrite)
+        {
+            if (sourcePath.Contains("restore-prepared-", StringComparison.Ordinal))
+            {
+                throw new IOException("Synthetic prepared-database swap failure.");
+            }
+
+            if (string.Equals(sourcePath, _databasePath, StringComparison.Ordinal)
+                && destinationPath.Contains("restore-backup-", StringComparison.Ordinal))
+            {
+                File.WriteAllBytes(_databasePath + "-wal", _walMarker);
+                File.WriteAllBytes(_databasePath + "-shm", _shmMarker);
+            }
+
+            File.Move(sourcePath, destinationPath, overwrite);
         }
     }
 }

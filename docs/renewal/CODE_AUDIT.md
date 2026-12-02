@@ -1,3 +1,13 @@
+﻿# Phase 8E–8F current static audit (2026-12-02)
+
+開始時のbaseline/delta claimsは歴史記録。今回の`AUDIT_COVERAGE_CURRENT.csv`は現行候補をpathで重複除外し356件を列挙する（同CSV自身は循環を避け除外）。現行内訳は214 static complete / 128 partial / 14 uninspected。未調査14件は`docs/renewal/`の旧管理文書群。current source/test pathsに未調査はないが、App/ViewModel/service/repository/dialog/testの部分調査が残る。
+
+基準282 file manifestは191 complete / 91 partial / 0 untouched。今回のsource readでCalendarDay/CalendarEventSegment/search/Google/reminder/undo DTO群、tooltip/Todo reminder/sync facade、SyncDiagnostics等を静的完了へ移行。base数はcurrent tree全監査を意味しない。current main inventoryとbaseline manifestの目的を分ける。
+
+同期承認では旧boolの許可経路/true-defaultを撤去し、obsolete互換overloadの明示trueは拒否。one-use preview approval exact identity/fingerprint/ETag/policy/bindingとrevalidation、new conflict/local revision/remote ETag/binding/policy/rerun testsを追加。public defaultは保守的にhold。同期engineの全面監査、destructive policyのWindows UI操作、追加field mergeは残る。
+
+Cloud behavior evidence: Core.Tests full Release suite **385 passed / 0 failed / 0 skipped**。Release Windows cross-build 0 warning/0 error。pwsh 7.7 temp installでisolation FDD/SCD win-x64 script; exact manifest/hashes; FDD tamper/missing/extra rejection and stage rollback. SQLite restore DB/WAL/SHM injected swap failure passed. Notification ledger pure transitions passed, but service end-to-end DB failure/corrupt state/shutdown fault matrix unrun.
+
 ## Phase 8C–8D final-audit continuation (2026-12-02)
 
 信頼できるbaselineのない同期競合がPreferLocal/PreferGoogleの予定全体上書きへ落ちる危険を再現し、defaultでは両側を保留しpreviewへfield diffを表示するよう変更。preview確認済みの手動操作のみ既存policyを適用できる。利用者が明示選択すれば片側を置換し得るため、baseline不明の競合を無損失解決する機能ではない。
@@ -6,7 +16,7 @@ Held create recoveryは、binding/calendar/stable ID/marker/ETag/元payload一�
 
 I-033: primary通知成功後のoptional fallback例外でfallbackを再実行するcode pathを確認・修正。test source追加はWindows-targetedのためLinux runtime未実施。
 
-基準282 pathsは開始時137完了/145部分/0未調査。既存監査に全source読解根拠が記録され残件がruntimeのみだった31 fileに加え、今回8 fileをsource全読解後static audit完了へ移し、現在176完了/106部分/0未調査。今回差分source/testをcoverage deltaへ記録した。114 partialの静的監査全件は未完了。Windows runtimeは別状態であり、未確認内容を完了扱いにしない。
+基準282 pathsは開始時137完了/145部分/0未調査。既存監査に全source読解根拠が記録され残件がruntimeのみだった31 fileに加え、今回8 fileをsource全読解後static audit完了へ移し、当時の台帳は176完了/106部分/0未調査（「114 partial」は文書誤記）。今回差分source/testをcoverage deltaへ記録した。Phase 8E現在は191完了/91部分/0未調査。Windows runtimeは別状態であり、未確認内容を完了扱いにしない。
 
 # コード監査（途中）
 

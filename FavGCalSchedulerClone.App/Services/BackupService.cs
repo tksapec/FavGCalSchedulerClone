@@ -13,8 +13,13 @@ public sealed class BackupService
     public const string ManifestEntryName = "manifest.json";
     public const int FormatVersion = 1;
     private readonly BackupArchiveLimits _limits;
+    private readonly IBackupFileOperations _fileOperations;
 
-    public BackupService(BackupArchiveLimits? limits = null) => _limits = limits ?? BackupArchiveLimits.Default;
+    public BackupService(BackupArchiveLimits? limits = null, IBackupFileOperations? fileOperations = null)
+    {
+        _limits = limits ?? BackupArchiveLimits.Default;
+        _fileOperations = fileOperations ?? PhysicalBackupFileOperations.Instance;
+    }
 
     public async Task<BackupResult> CreateBackupAsync(string databasePath, string backupZipPath, CancellationToken cancellationToken = default)
     {
@@ -645,7 +650,7 @@ public sealed class BackupService
         }
     }
 
-    private static async Task MoveFileWithRetryAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken)
+    private async Task MoveFileWithRetryAsync(string sourcePath, string destinationPath, bool overwrite, CancellationToken cancellationToken)
     {
         const int maxAttempts = 5;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
@@ -655,7 +660,7 @@ public sealed class BackupService
                 SqliteConnection.ClearAllPools();
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
-                File.Move(sourcePath, destinationPath, overwrite);
+                _fileOperations.Move(sourcePath, destinationPath, overwrite);
                 return;
             }
             catch (Exception ex) when (attempt < maxAttempts && IsTransientFileMoveFailure(ex))
@@ -719,6 +724,21 @@ public sealed class BackupService
 public sealed record BackupManifest(string ApplicationName, int FormatVersion, DateTimeOffset CreatedAt, string SourceDatabaseFileName);
 public sealed record BackupResult(string BackupPath);
 public sealed record RestoreResult(string DatabasePath, string? PreviousDatabaseBackupPath);
+
+public interface IBackupFileOperations
+{
+    void Move(string sourcePath, string destinationPath, bool overwrite);
+}
+
+internal sealed class PhysicalBackupFileOperations : IBackupFileOperations
+{
+    public static PhysicalBackupFileOperations Instance { get; } = new();
+
+    private PhysicalBackupFileOperations() { }
+
+    public void Move(string sourcePath, string destinationPath, bool overwrite) =>
+        File.Move(sourcePath, destinationPath, overwrite);
+}
 
 /// <summary>Limits applied to untrusted backup archives. Limits are injectable for bounded synthetic tests.</summary>
 public sealed record BackupArchiveLimits(

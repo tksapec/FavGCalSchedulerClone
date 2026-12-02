@@ -64,3 +64,8 @@ FileAppLoggerの現在実装は例外型と呼出しcontextのみ記録し、例
 
 `dotnet list FavGCalSchedulerClone.sln package --vulnerable --include-transitive --no-restore` はLinuxのWindows targeting要件でNETSDK1100。`-p`をCLI optionに渡した試行はunsupported argumentで終了。`EnableWindowsTargeting=true`環境変数を付けた再実行はNuGet.orgを利用し、6 projectすべて「no vulnerable packages」を返した (2026-12-02)。これは取得時のNuGet advisory feedに対する照合であり、feed障害/未知advisory/将来脆弱性の不存在は保証しない。依存更新なし。
 Restore後の全7 project assetsを再集計し、`DEPENDENCY_INVENTORY.csv`を2026-12-02時点で更新: 121 project/package/target行、32 unique package ID/version。各行のlicense metadataは復元済みglobal package nuspecから採取可能な値を記録し、不明値はUNKNOWN。NuGet.org vulnerability checkで報告対象なしとされたfeed/dateを各行へ記載した。これは法的license判定ではない。
+
+
+## Phase 8E dependency inventory reconciliation (2026-12-02)
+
+`DEPENDENCY_INVENTORY.csv` has 121 project/package-target rows across 7 named projects. The current solution contains 6 projects; the additional inventory project is `FavGCalSchedulerClone.Core.Tests`, which is intentionally executed via its dedicated Linux command and is outside the solution. The 7-vs-6 count is therefore explained, not a missing project row. No package references were changed. The NuGet vulnerability-list command is not re-run in this slice; prior SDK CLI failure remains a limitation and no “vulnerability-free” claim is made here.

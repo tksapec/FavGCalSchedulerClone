@@ -1,4 +1,4 @@
-## Phase 8C–8D final-audit continuation (2026-12-02)
+﻿## Phase 8C–8D final-audit continuation (2026-12-02)
 
 Core.Tests atomicity regressionはsynthetic SQLite内で確認後の並行event editを注入し、stale selection snapshot writeが拒否され最新値を保持することを確認。同期testはsynthetic DB/fake APIでuntrusted baselineの両値保持、Held createのstable-ID/marker/original payload条件、mismatch拒否、明示復旧後POST一回・remote updateなしを検証。全Core suite 376件成功。
 
@@ -139,3 +139,10 @@ Additional complete reviews: `MainViewModelRecurrenceReminderTests.cs` (B), `Sch
 ## Phase 8A–8B untouched-file audit closure (2026-12-02)
 
 All 57 test sources previously marked 未調査 were read in full and individually classified in the coverage ledgers. Primary migration classifications for this 57-file tranche: **A=9, B=33, C=0, D=14, E=1** (mixed behavior/source tests retain both labels in their row). All six previously untouched superpowers plans/specs were read as historical documentation and marked complete; their stale branch/test claims were not revalidated. This closes the Phase 8A–8B 未調査 cohort, but does not complete the 145 files still marked 部分調査 or run the Windows test suite.
+
+
+## Phase 8E–8F Cloud test verification (2026-12-02)
+
+Release `FavGCalSchedulerClone.Core.Tests` full run: **385 passed / 0 failed / 0 skipped**. Eight targeted approval/legacy API cases cover late-added conflict, local revision, remote ETag, binding/policy/calendar change, one-use approval reuse, and rejection of explicit legacy bool authorization. The full suite also exercises synthetic SQLite restore failure preserving prior DB/WAL/SHM, Core notification ledger restart-to-OutcomeUnknown/automatic retry block/explicit retry policy, and restore-state merge cases.
+
+Five previously unlisted Core test sources were read end-to-end and added to `TEST_CLASSIFICATION.csv` / coverage: `CalendarEventTests` (A), `CsvCellSanitizerTests` (A), `GoogleCalendarTimeZoneCoreTests` (A), `RepositoryPathIsolationTests` (B), and `TodoMarkerServiceTests` (A). They call production behavior and are not source-string tests. The 385-test run is Core.Tests only. Windows-targeted WPF/service integration tests compile in Release but were not executed on Linux; in particular notification service claim/delivery/database-failure injection remains open.

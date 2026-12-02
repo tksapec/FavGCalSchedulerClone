@@ -84,3 +84,7 @@ FavGCalScheduler形式importは分析/previewとstaged writeを持ち、一括�
 復元時はcurrent `reminder:fired`をOccurrenceKey union、snoozeは同じkeyのより遅い時刻を維持。配送attemptはcurrent attemptのsource event ID/calendar/revisionをrestored eventsと一致確認してから引継ぎ、同じOccurrenceKeyの復元attemptとはidentity一致かつ安全状態優位の場合に限りmergeする。破損JSON/未定義stateはswap前に拒否する。異なるrevision・復元先にeventがないattemptは混ぜない。テストはsynthetic SQLite/ZIPのみで、すべての通知履歴・古いrevision・kill/WAL faultを網羅せず、復元後の重複を完全保証するものではない。
 
 Backup create UIは予定/ToDo/settingsを含む暗号化されないZIPであり、信頼できる保存先を使う旨を明示し、Yes選択時のみ作成へ進む。OS profile ACL、外部同期ドライブ、物理媒体、ユーザー共有設定は未調査。
+
+## Phase 8E restore fault-injection update (2026-12-02)
+
+Core synthetic SQLite test now injects failure for each prepared-database swap retry after the original database has been moved to its rollback location. The move adapter creates synthetic WAL/SHM markers at that boundary; rollback must restore all three paths, and SQLite reads back the old `StartupTabIndex=17`. This verifies the DB/WAL/SHM preservation path for this swap failure. It does not simulate OS process kill, disk-full, ACL denial, sidecar move failure, cancellation, or rollback move failure, and does not prove crash-atomic replacement under those conditions.

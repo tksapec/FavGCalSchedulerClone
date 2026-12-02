@@ -1,3 +1,15 @@
+﻿# Phase 8E–8F current gate (2026-12-02)
+
+開始SHA `e1906e454a1b3b6a148f69d5f8f94753a3ea7e70`、branch `renewal/develop`。指示SHA `1f915aa5cb3016f629accd8ff7fd883c2a8e628f`のCOMMON/8C–8D/8E–8F文書を指定revisionから参照し、instructions branchはmergeしていない。
+
+同期競合のpreview承認を広範なbool authorizationからone-use descriptorへ変更した。旧bool APIはObsolete化し、明示trueはfaulted Taskで拒否する。承認はpreviewに出たuntrusted conflictsとbinding/policy/calendar/local/remote identity、local field fingerprint、remote ETagへ束縛し、local rowを再読込する。PullはETagを再取得し、Pushは既存If-MatchとCASを維持。preview後の新規conflict、local revision/remote ETag/binding/policyの変化、同じ承認の再利用は保留する。8件のpreview承認/legacy拒否回帰が通過。
+
+Backup restoreはsynthetic SQLiteでprepared DB swap失敗を注入し、旧DB/WAL/SHMと旧setting値の回復を確認。PowerShell 7.7は一時導入し、隔離checkoutでFDD/SCD win-x64 publishを実走。manifestとSHA256SUMSを検証し、FDDで欠損/余分/改変ファイル拒否、staging swap失敗rollbackを確認。SCDは483 payload + manifestを含む484 checksumを照合。成果物はtmpに限定し、公開・署名なし。通知はCore ledgerのInFlight restart→OutcomeUnknown/自動再送block/明示retry policyを合成テストで確認したが、ReminderNotificationService全故障行列とDB保存失敗注入は未完。
+
+検証: `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test` **385 passed / 0 failed / 0 skipped**。`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`: 0 warning/0 error。Windows-targeted test suiteはcompileのみ。Windows UI/notification/DPAPI/実APIは未実行。Actions、実Google/OAuth/ユーザーDBなし。
+
+監査は基準282 pathsで **191完了/91部分/0未調査**。現行候補は重複排除356 pathsで、coverage current inventoryを別管理し **214完了/128部分/14未調査**（14は未調査の旧管理文書。コード/test sourceに未調査はないが部分調査が残る）。現行engine/BackupService等も全体静的監査完了ではない。Windows実行受入とは区別する。
+
 # Phase 8C–8D final-audit continuation (2026-12-02)
 
 開始SHA `a6922d354a955e843661d80d83a73c59312a3231`、開発branch `renewal/develop`。指示書SHA `80f20ce878815de90752e23b516833d3e32ea486`のCOMMON/closure/final-audit指示を参照のみで確認し、instructions branchはmergeしていない。
@@ -12,7 +24,7 @@ Held stable-ID createは、current binding/canonical calendar/stable event ID/pr
 
 検証: Core suite **376 passed / 0 failed / 0 skipped**。Release Windows cross-build **0 warnings / 0 errors**。Held filtered test 1/1、bulk atomicity filtered test 1/1成功。Windows実機のWPF/通知、Google実データ/OAuth/ユーザーDB未使用。GitHub Actions未起動。
 
-監査manifest 282基準pathsは開始時 **137監査完了 / 145部分調査 / 0未調査**。既存監査に全source読解根拠が記録され、残件が実機操作のみの31 fileに加えて8 fileを静的読解の完了により監査完了へ移行した。現在 **176監査完了 / 106部分調査 / 0未調査**。今回の変更source/test pathsを`AUDIT_COVERAGE_DELTA.csv`へ追加。114部分調査は未完了であり、静的監査とWindows実機検証は別扱い。`ISSUE_REGISTER.csv` I-002/I-004/I-009を更新し、fallback retryをI-033へ登録。
+監査manifest 282基準pathsは開始時 **137監査完了 / 145部分調査 / 0未調査**。既存監査に全source読解根拠が記録され、残件が実機操作のみの31 fileに加えて8 fileを静的読解の完了により監査完了へ移行した。現在 **176監査完了 / 106部分調査 / 0未調査**。今回の変更source/test pathsを`AUDIT_COVERAGE_DELTA.csv`へ追加。「114部分調査」は文書誤記で、当時の台帳値は106。現在は91部分調査であり、静的監査とWindows実機検証は別扱い。`ISSUE_REGISTER.csv` I-002/I-004/I-009を更新し、fallback retryをI-033へ登録。
 
 # Phase 8A–8B closure (2026-12-02)
 
@@ -133,7 +145,7 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |0C〜0F|静的調査成果あり。実機/負荷/異常系検証は未完了|
 |0G|静的監査成果あり。Windows/強制終了/故障注入未実施|
 |0H|静的監査・公式advisory feed照合。vulnerability CLI報告未取得|
-|0I|継続中。282中30完了/90部分/162未調査|
+|0I|継続中。baseline 282中191完了/91部分/0未調査。current 356中214完了/128部分/14未調査|
 |0J|暫定案。実コード監査の進捗に合わせて更新|
 |1B|完了: .NET 10 TFM/SDK/CI/publish調整。PowerShell本体未実行|
 |1C|完了: CalendarEventとpure helper依存closure抽出|

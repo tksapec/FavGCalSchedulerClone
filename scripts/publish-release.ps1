@@ -7,12 +7,18 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $projectPath = Join-Path $repositoryRoot 'FavGCalSchedulerClone.App\FavGCalSchedulerClone.App.csproj'
 $publishDirectory = Join-Path $repositoryRoot 'publish'
-$intermediateDirectory = Join-Path $env:TEMP ("FavGCalSchedulerClone-publish-artifacts." + [Guid]::NewGuid().ToString('N'))
+$temporaryRoot = if ($env:TEMP) { $env:TEMP } else { [System.IO.Path]::GetTempPath() }
+$intermediateDirectory = Join-Path $temporaryRoot ("FavGCalSchedulerClone-publish-artifacts." + [Guid]::NewGuid().ToString('N'))
 # Keep staged release output on the same volume as the final publish directory so
 # Directory.Move remains a same-volume rename even when the repository is not on C:.
 $stagingPublishDirectory = Join-Path $repositoryRoot ("publish.staging." + [Guid]::NewGuid().ToString('N'))
 $previousPublishDirectory = Join-Path $repositoryRoot ("publish.previous." + [Guid]::NewGuid().ToString('N'))
 $selfContainedValue = $SelfContained.ToString().ToLowerInvariant()
+$windowsTargetingArgument = @()
+if ($PSVersionTable.PSEdition -eq 'Core' -and ($IsLinux -or $IsMacOS))
+{
+    $windowsTargetingArgument = @('-p:EnableWindowsTargeting=true')
+}
 $publishMutex = [System.Threading.Mutex]::new($false, 'Local\FavGCalSchedulerClone.Publish')
 $publishLockAcquired = $false
 $repositoryLocationPushed = $false
@@ -46,7 +52,7 @@ try
         }
     }
 
-    dotnet restore $projectPath -r win-x64 --artifacts-path $intermediateDirectory
+    dotnet restore $projectPath -r win-x64 --artifacts-path $intermediateDirectory @windowsTargetingArgument
     if ($LASTEXITCODE -ne 0)
     {
         throw "Restore failed with exit code $LASTEXITCODE."
@@ -58,7 +64,8 @@ try
         --self-contained:$selfContainedValue `
         --no-restore `
         -o $stagingPublishDirectory `
-        --artifacts-path $intermediateDirectory
+        --artifacts-path $intermediateDirectory `
+        @windowsTargetingArgument
 
     if ($LASTEXITCODE -ne 0)
     {
@@ -69,6 +76,11 @@ try
     if (-not (Test-Path -LiteralPath $expectedExecutable -PathType Leaf))
     {
         throw "Published executable was not found: $expectedExecutable"
+    }
+    $managedAssembly = Join-Path $stagingPublishDirectory 'FavGCalSchedulerClone.App.dll'
+    if (-not (Test-Path -LiteralPath $managedAssembly -PathType Leaf))
+    {
+        throw "Published managed assembly was not found: $managedAssembly"
     }
 
     $assetsPath = $null
@@ -87,7 +99,7 @@ try
         catch { }
     }
     if (-not $assetsPath) { throw 'Restored dependency inventory for the App project is missing.' }
-    $globalPackages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget\packages' }
+    $globalPackages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path ([System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::UserProfile)) '.nuget\packages' }
     $dependencyLicenses = @(
         foreach ($library in $assets.libraries.PSObject.Properties)
         {
@@ -118,7 +130,7 @@ try
     $releaseManifest = [pscustomobject]@{
         formatVersion = 1
         application = 'FavGCalSchedulerClone'
-        applicationVersion = [System.Reflection.AssemblyName]::GetAssemblyName($expectedExecutable).Version.ToString()
+        applicationVersion = [System.Reflection.AssemblyName]::GetAssemblyName($managedAssembly).Version.ToString()
         runtimeIdentifier = 'win-x64'
         deployment = if ($SelfContained) { 'self-contained' } else { 'framework-dependent; requires .NET 10 Windows Desktop Runtime x64' }
         sdkVersion = $sdkVersion

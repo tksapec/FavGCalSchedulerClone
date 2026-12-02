@@ -257,3 +257,97 @@ FavGCalSchedulerClone.Tests/ReliabilityHardeningBehaviorTests.cs,監査完了,Ph
 FavGCalSchedulerClone.Tests/ReminderNotificationServiceTests.cs,部分調査,fallback failure時に再試行しないtestを追加。Release cross-buildでWindows test assembly compileのみ。,LinuxではWindows-targeted test runtimeを実行していない。
 FavGCalSchedulerClone.Core.Tests/RepositoryAtomicityCoreTests.cs,部分調査,synthetic SQLiteで確認後のconcurrent event updateを注入し、stale bulk writeを拒否して最新値を維持する動作testを追加。 変わっていないToDo recurrence exception snapshotが誤拒否されず更新可能な正例も追加。,全mutation field/failure timingは未網羅。 Recurrence/todoの全組合せは未網羅。
 FavGCalSchedulerClone.App/MainWindow.MonthEventLayer.cs,監査完了,静的監査完了: month date/event double-click、pointer hit-test、drag threshold/identity/guard、context menu paths全体を確認。,Windows mouse/keyboard/drag実操作は未検証。
+FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,監査完了,8E current revision: approval descriptor immutable-copy/one-shot behavior and all record fields read; callers/engine cross-checks reviewed. Windows view runtime untested.,
+scripts/publish-release.ps1,監査完了,"Whole script read and isolated PowerShell 7.7 run: FDD win-x64 publish, manifest/hash validation, missing/extra/corrupt rejection, and injected staging-swap rollback. Windows launch/update not tested.",
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,8E current revision: injectable file move boundary and synthetic SQLite/WAL/SHM rollback fault test added; full archive/restore/lifecycle source audit remains open.,
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Sync.cs,部分調査,8E current revision: manual confirmation passes one-use preview approval; engine callsites reviewed. Full ViewModel lifecycle/caller audit and Windows UI runtime remain.,
+FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調査,"8E current revision: exact consent path/direct callsites reviewed; exact-preview/new conflict, changed local revision and remote ETag regressions pass. Full engine static audit and remaining conflict matrix remain.",
+FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,"8E current revision: regression source read; eight targeted approval/legacy-API cases cover new conflict, local revision, remote ETag, binding/policy/calendar change, approval reuse, and explicit-true rejection. Full Core suite 385 passed; full large-suite assertion audit remains.",
+FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,8E current revision: added SQLite restore DB/WAL/SHM swap failure rollback test; focused and full Core suites pass. Full file audit remains open.,
+FavGCalSchedulerClone.App/Models/DefaultCalendarTags.cs,監査完了,default tag definitions and callsites read; WPF presentation is separate.,
+FavGCalSchedulerClone.App/Services/TodoMarkerService.cs,監査完了,marker encode/decode/normalization implementation and callers read; Core suite (380 passed) includes marker tests.,
+FavGCalSchedulerClone.Application/FavGCalSchedulerClone.Application.csproj,監査完了,target framework/references/compile inclusion and package declarations read; Release solution cross-build succeeded.,
+FavGCalSchedulerClone.Core.Tests/AssemblyInfo.cs,監査完了,test parallelization attribute and SQLite isolation relevance read; Release Core suite executed.,
+FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+FavGCalSchedulerClone.Core.Tests/RepositoryPathIsolationTests.cs,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+FavGCalSchedulerClone.Core/Models/DefaultEventColorPalette.cs,監査完了,palette constants/lookup/default fallback and usages read; rendering is Windows acceptance.,
+FavGCalSchedulerClone.Infrastructure/FavGCalSchedulerClone.Infrastructure.csproj,監査完了,target framework/references/package declarations read; Release solution cross-build succeeded.,
+FavGCalSchedulerClone.Infrastructure/GoogleCalendarClientAdapter.cs,監査完了,"full paging/query/conditional HTTP adapter including final methods read; fake HTTP coverage exists, real API not used.",
+docs/renewal/AUDIT_COVERAGE_CURRENT.csv,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/BASELINE.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/CLOUD_ENVIRONMENT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/CODE_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/DATA_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/DECISION_LOG.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/DEPENDENCY_INVENTORY.csv,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/EVENT_TODO_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/FEATURE_INVENTORY.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/IMPLEMENTATION_PLAN.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/LIFECYCLE_REMINDER_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/PHASE_1_FILES.csv,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/PLATFORM_INDEPENDENCE.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/RENEWAL_ARCHITECTURE.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/REVISION_DIFF.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/ROADMAP.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/SECURITY_DEPENDENCY_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/SYNC_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/TEST_CLASSIFICATION.csv,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/UI_DESIGN_PROPOSAL.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/renewal/UI_UX_AUDIT.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+docs/superpowers/plans/2026-12-02-phase-8e-8f-audit-release-gate.md,未調査,Current inventory path added; source/content and dependencies have not yet been read.,現行ファイル本文・直接依存/呼出側・試験根拠を未読。
+global.json,監査完了,SDK selection and roll-forward configuration read against installed SDK 10.0.404; SDK selection behavior checked by builds.,
+scripts/bootstrap-cloud.sh,監査完了,"bootstrap commands, pinned SDK/tool expectations, idempotency and privilege/network behavior read; no system install script executed this turn.",
+scripts/cloud-env.sh,監査完了,"environment isolation, SDK/NuGet/cache and test/build commands read; Core test and Windows cross-build executed.",
+FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,監査完了,8E current revision: Two behavior tests call production CalendarEvent recurrence/reminder normalization; malformed legacy JSON preservation and ordered/deduplicated reminder boundary assertions. Release Core suite executed (383 passed).,
+FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,監査完了,8E current revision: Behavior tests exercise formula-prefix neutralization for ASCII/full-width prefixes and apostrophe escaping/restoration; Release Core suite executed (383 passed).,
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,監査完了,8E current revision: Behavior tests verify DST gap rejection and preferred offset in ambiguous wall-clock time; Release Core suite executed (383 passed).,
+FavGCalSchedulerClone.Core.Tests/RepositoryPathIsolationTests.cs,監査完了,8E current revision: Synthetic SQLite test verifies explicit DB path does not create default app/token directories; finally clears pools and removes temp directory; Release Core suite executed (383 passed).,
+FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,監査完了,"8E current revision: Behavior assertions cover priority/progress bounds, multiline body preservation, and CalendarEvent projection through production parser; Release Core suite executed (383 passed).",
+docs/superpowers/plans/2026-12-02-phase-8e-8f-audit-release-gate.md,監査完了,"8E current revision: Current plan read; records requirements, scope, and checkpoints. Its status reflects attempted work and is not a test result.",
+docs/renewal/AUDIT_COVERAGE_CURRENT.csv,監査完了,8E: de-duplicated current candidate inventory reconciled to git ls-files -co and latest delta/base evidence; self-entry intentionally omitted from the inventory itself.,
+FavGCalSchedulerClone.App/Models/CalendarDay.cs,監査完了,8E current revision: Full property notification/date projections/collection replacement and direct callers read; Windows binding runtime separate.,
+FavGCalSchedulerClone.App/Models/CalendarEventSegment.cs,監査完了,8E current revision: Full projections/selection notifications/empty segment/color dependencies read; WPF rendering separate.,
+FavGCalSchedulerClone.App/Models/EventSearchOptions.cs,監査完了,8E current revision: Full filter enums/record fields and service/repository usage read; end-to-end search semantics tracked separately.,
+FavGCalSchedulerClone.App/Models/GoogleCalendarInfo.cs,監査完了,8E current revision: All DTO fields/defaults and callers read; no real Google responses used.,
+FavGCalSchedulerClone.App/Models/GoogleCalendarSelectionItem.cs,監査完了,8E current revision: Selection setter equality/PropertyChanged and UI callers read; Windows binding operation not run.,
+FavGCalSchedulerClone.App/Models/ReminderHistoryItem.cs,監査完了,8E current revision: All persisted/display fields and null/error/default text formatting paths read; WPF display separate.,
+FavGCalSchedulerClone.App/Models/ReminderMonitoringSnapshot.cs,監査完了,8E current revision: Snapshot defaults/nullable collection contract and diagnostic dependencies read; service lifecycle tracked separately.,
+FavGCalSchedulerClone.App/Models/ReminderSnoozeState.cs,監査完了,8E current revision: All JSON state fields/defaults and ledger/restore consumers read; persisted compatibility runtime separate.,
+FavGCalSchedulerClone.App/Models/TodoQuickFilter.cs,監査完了,8E current revision: All enum values and ViewModel filter switch references read; UI operation separate.,
+FavGCalSchedulerClone.App/Models/UndoOperation.cs,監査完了,8E current revision: Record surface and undo callers read; workflow/transaction audit separate.,
+FavGCalSchedulerClone.App/Models/SyncDiagnostics.cs,監査完了,8E current revision: All records and new approval descriptor copy/one-use behavior read; caller/engine validation reviewed. WPF runtime not run.,
+FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,監査完了,"8E current revision: Full formatter, newline/value bounds, reminder/ToDo dependencies and callers read; visual tooltip rendering not run.",
+FavGCalSchedulerClone.App/Services/TodoReminderPolicy.cs,監査完了,8E current revision: Full reminder schedule/key/normalization/Google suppression/clone contract and callers read; DST integration separate.,
+FavGCalSchedulerClone.App/Services/GoogleCalendarSyncService.cs,監査完了,8E current revision: Facade constructors/composition/delegation full-read; sync engine audited separately.,
+FavGCalSchedulerClone.App/Services/TodoMarkerService.cs,監査完了,8E current revision: Marker parse/update/normalize implementation and callers read; marker behavior in Core.Tests.,
+FavGCalSchedulerClone.App/Models/DefaultCalendarTags.cs,監査完了,8E current revision: All default tag definitions and direct callers read; WPF presentation separate.,
+FavGCalSchedulerClone.Core/Models/DefaultEventColorPalette.cs,監査完了,8E current revision: Palette constants/lookup/fallback and direct usages read; rendering is Windows acceptance.,
+FavGCalSchedulerClone.Application/FavGCalSchedulerClone.Application.csproj,監査完了,8E current revision: Target framework/project references/compile content/package declaration read; Release solution cross-build passes.,
+FavGCalSchedulerClone.Infrastructure/FavGCalSchedulerClone.Infrastructure.csproj,監査完了,8E current revision: Target framework/project references/package declarations read; Release solution cross-build passes.,
+FavGCalSchedulerClone.Core.Tests/AssemblyInfo.cs,監査完了,8E current revision: Test parallelization configuration and SQLite fixture isolation read; Release suite executed.,
+FavGCalSchedulerClone.Infrastructure/GoogleCalendarClientAdapter.cs,監査完了,"8E current revision: Full adapter pagination/request/conditional headers and error paths read; fake HTTP tests exist, real API unused.",
+global.json,監査完了,8E current revision: SDK selection/roll-forward config read against installed SDK 10.0.404; builds select expected SDK.,
+scripts/bootstrap-cloud.sh,監査完了,8E current revision: Install source/version/target root/idempotency/privilege behavior read; script not executed this task.,
+scripts/cloud-env.sh,監査完了,8E current revision: SDK discovery/temp isolation/NuGet/cache/build/test paths read; equivalent Core tests and Windows cross-build executed.,
+scripts/publish-release.ps1,監査完了,"8E current revision: Whole script read and isolated PowerShell 7.7 FDD/SCD run; manifest/hash, tamper/missing/extra rejection, and stage rollback tested. Windows launch/update not tested.",
+FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,監査完了,8E current revision: Behavior tests call production CalendarEvent recurrence/reminder normalization; malformed legacy JSON and ordered/deduplicated values asserted; 383-test Release suite passes.,
+FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,監査完了,8E current revision: Behavior assertions cover ASCII/full-width formula prefixes and literal-apostrophe round-trip; 383-test Release suite passes.,
+FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,監査完了,8E current revision: Behavior tests verify DST gap rejection and preferred offset in ambiguous wall-clock time; 383-test Release suite passes.,
+FavGCalSchedulerClone.Core.Tests/RepositoryPathIsolationTests.cs,監査完了,8E current revision: Synthetic SQLite test checks explicit DB path avoids default app/token directories and clears pools/deletes temp data; 383-test Release suite passes.,
+FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,監査完了,"8E current revision: Behavior tests cover priority/progress bounds, multiline body round-trip, and CalendarEvent projection through production parser; 383-test Release suite passes.",
+docs/superpowers/plans/2026-12-02-phase-8e-8f-audit-release-gate.md,監査完了,8E current revision: Task plan read; it captures scope/checkpoints and is not evidence of test or completion.,
+docs/renewal/PROJECT_STATUS.md,部分調査,"8E current revision: Phase 8E current summary updated, prior phase history retained. Current section and selected historical correction read; full chronology consistency not reviewed.",現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/CODE_AUDIT.md,部分調査,8E current revision: Current 8E static audit summary and prior 114→106 typo corrected; older audit sections remain to be checked against current implementation.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/ISSUE_REGISTER.csv,部分調査,8E current revision: I-004/I-017/I-024/I-027 evidence/status updated against code/tests; complete issue-row review not finished.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/ROADMAP.md,部分調査,8E current revision: Current 8E status added and 0I counts updated; older phase history remains.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/TEST_AUDIT.md,部分調査,8E current revision: 8E Core test evidence and five Core test-source classifications added; full historical classification/test audit not re-reviewed.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/DATA_AUDIT.md,部分調査,8E current revision: 8E synthetic DB/WAL/SHM restore swap-failure result and untested fault cases added; full document not re-reviewed.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/SECURITY_DEPENDENCY_AUDIT.md,部分調査,8E current revision: 7-project inventory vs 6 solution project reconciliation and vulnerability CLI limitation added; full document not re-reviewed.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/TEST_CLASSIFICATION.csv,部分調査,8E current revision: Five Core.Tests rows added; historical 129 Windows-targeted rows were not fully re-reviewed.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/AUDIT_COVERAGE.csv,部分調査,8E current revision: Baseline count/status edits for 15 static source completions; base manifest remains 282 historical paths.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/AUDIT_COVERAGE_DELTA.csv,部分調査,8E current revision: Historical rows preserved; latest current evidence appended without collapsing prior row history.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/AUDIT_COVERAGE_CURRENT.csv,部分調査,8E current revision: Current path-deduplicated inventory reviewed against git ls-files; the index intentionally excludes itself.,現行・過去各phaseの記載全体と実装の照合は未完了。
+docs/renewal/CLOUD_ENVIRONMENT.md,部分調査,8E current revision: temporary PowerShell 7.7.0 official asset/checksum and FDD/SCD isolated publish tooling/persistence were recorded; the full historical environment document was not re-reviewed.,Historical environment observations/tool versions remain to be reconciled with current cloud.
