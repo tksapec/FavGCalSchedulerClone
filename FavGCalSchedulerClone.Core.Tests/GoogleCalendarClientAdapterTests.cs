@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Tests;
 using Google;
 using Google.Apis.Calendar.v3;
 using Google.Apis.Calendar.v3.Data;
@@ -89,6 +90,160 @@ public sealed class GoogleCalendarClientAdapterTests
 
         Assert.Equal(HttpStatusCode.Conflict, exception.HttpStatusCode);
         Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task InsertEventAsync_UsesSdkInitializersAndRetries503OnlyWithSameStableRequest()
+    {
+        var stableId = Guid.NewGuid().ToString("N");
+        var marker = Guid.NewGuid().ToString("N");
+        var handler = new RetrySequenceHandler([HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK]);
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+        var adapter = new GoogleCalendarClientAdapter(service);
+
+        await adapter.InsertEventAsync("calendar@example.test", new Event
+        {
+            Id = stableId,
+            Summary = "synthetic retry",
+            ExtendedProperties = new Event.ExtendedPropertiesData
+            {
+                Private__ = new Dictionary<string, string> { ["favgcalschedulerclone_operation_marker"] = marker }
+            }
+        });
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, item => Assert.Equal(HttpMethod.Post, item.Method));
+        Assert.Equal(handler.Requests[0].Body, handler.Requests[1].Body);
+        using var requestBody = System.Text.Json.JsonDocument.Parse(handler.Requests[1].Body);
+        Assert.Equal(stableId, requestBody.RootElement.GetProperty("id").GetString());
+        Assert.Equal(marker, requestBody.RootElement.GetProperty("extendedProperties").GetProperty("private")
+            .GetProperty("favgcalschedulerclone_operation_marker").GetString());
+    }
+
+    [Fact]
+    public async Task InsertEventAsync_Sdk503RetryCountIsBoundedByThreeTotalAttempts()
+    {
+        var handler = new RetrySequenceHandler([
+            HttpStatusCode.ServiceUnavailable,
+            HttpStatusCode.ServiceUnavailable,
+            HttpStatusCode.ServiceUnavailable]);
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+
+        await Assert.ThrowsAsync<GoogleApiException>(() => service.Events.Insert(
+            new Event { Id = Guid.NewGuid().ToString("N") }, "calendar@example.test").ExecuteAsync());
+
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Post, request.Method));
+        Assert.All(handler.Requests, request => Assert.Equal(handler.Requests[0].Body, request.Body));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task ExecuteAsync_DoesNotSdkRetry429403Or500AndDoesNotExposeRetryAfter(HttpStatusCode status)
+    {
+        var handler = new RetrySequenceHandler([status, status, status]);
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+
+        var exception = await Assert.ThrowsAsync<GoogleApiException>(() =>
+            service.Events.Get("calendar@example.test", "event-1").ExecuteAsync());
+
+        Assert.Single(handler.Requests);
+        Assert.Equal(status, exception.HttpStatusCode);
+        Assert.DoesNotContain(exception.GetType().GetProperties(), property =>
+            property.Name.Contains("Retry", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoesNotSdkRetryTransportTimeoutOrExplicitCancellation()
+    {
+        var timeoutHandler = new RetrySequenceHandler(throwTimeout: true);
+        using var timeoutService = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(timeoutHandler)
+        });
+        await Assert.ThrowsAnyAsync<TaskCanceledException>(() => timeoutService.Events.Get("calendar@example.test", "event-1").ExecuteAsync());
+        Assert.Single(timeoutHandler.Requests);
+
+        using var cancellationSource = new CancellationTokenSource();
+        var cancellationHandler = new RetrySequenceHandler(waitForCancellation: true);
+        using var cancellationService = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(cancellationHandler)
+        });
+        var request = cancellationService.Events.Get("calendar@example.test", "event-1").ExecuteAsync(cancellationSource.Token);
+        await cancellationHandler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        cancellationSource.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.Single(cancellationHandler.Requests);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_RateLimitKeepsLocalRowsAndSyncTokenAndShowsSafeGuidance()
+    {
+        using var tempDirectory = new TestTempDirectory("renewal-http-failure");
+        var repository = new CalendarRepository(Path.Combine(tempDirectory.RootPath, "sync.db"));
+        await repository.InitializeAsync();
+        var local = new CalendarEvent
+        {
+            Id = "local-synthetic",
+            CalendarId = "owner@example.test",
+            GoogleEventId = "remote-synthetic",
+            Start = DateTimeOffset.Parse("2026-11-03T09:00:00Z"),
+            End = DateTimeOffset.Parse("2026-11-03T10:00:00Z"),
+            Title = "synthetic private title",
+            IsDirty = true
+        };
+        await repository.SaveEventAsync(local);
+        await repository.SaveSyncTokenAsync(local.CalendarId, "synthetic-sync-token");
+        var oauthPath = Path.Combine(tempDirectory.RootPath, "client_secret.json");
+        await File.WriteAllTextAsync(oauthPath, "{}");
+
+        var handler = new PreviewRateLimitHandler();
+        using var service = new CalendarService(new BaseClientService.Initializer
+        {
+            HttpClientFactory = new FakeHttpClientFactory(handler)
+        });
+        var settings = new AppSettings
+        {
+            OAuthClientJsonPath = oauthPath,
+            ActiveCalendarId = local.CalendarId,
+            VisibleCalendarIds = [local.CalendarId],
+            GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), local.CalendarId, DateTimeOffset.UtcNow),
+            EnableSyncDiagnostics = true
+        };
+        var engine = new GoogleCalendarSyncEngine(repository, new HttpGoogleCalendarApi(service));
+
+        var preview = await engine.PreviewAsync(settings);
+
+        var failure = Assert.Single(preview.ErrorItems);
+        Assert.Contains("RateLimited", failure.Detail, StringComparison.Ordinal);
+        Assert.Contains("待機時間は取得できませんでした", failure.Detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("private payload", failure.Detail, StringComparison.Ordinal);
+        var syncResult = await engine.SyncAsync(settings);
+        Assert.Equal(1, syncResult.Failed);
+        Assert.Equal(2, handler.EventListRequests.Count);
+        Assert.DoesNotContain(handler.EventListRequests, item => item.Method != HttpMethod.Get);
+        var unchanged = await repository.FindEventByIdAsync(local.Id);
+        Assert.Equal(local.Title, unchanged!.Title);
+        Assert.True(unchanged.IsDirty);
+        Assert.Equal("synthetic-sync-token", await repository.GetSyncTokenAsync(local.CalendarId));
+        var diagnostic = Assert.Single((await engine.LoadDiagnosticsAsync(settings)).Failures);
+        Assert.Equal("RateLimited", diagnostic.FailureCategory);
+        Assert.Equal("TooManyRequests", diagnostic.HttpStatusCode);
+        Assert.Null(diagnostic.GoogleErrorMessage);
+        Assert.Null(diagnostic.ExceptionMessage);
+        Assert.DoesNotContain("private payload", diagnostic.FailureReason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -223,8 +378,99 @@ public sealed class GoogleCalendarClientAdapterTests
 
     private sealed class FakeHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
-        public ConfigurableHttpClient CreateHttpClient(CreateHttpClientArgs args) =>
-            new(new ConfigurableMessageHandler(handler));
+        public ConfigurableHttpClient CreateHttpClient(CreateHttpClientArgs args)
+        {
+            var client = new ConfigurableHttpClient(new ConfigurableMessageHandler(handler));
+            foreach (var initializer in args.Initializers)
+            {
+                initializer.Initialize(client);
+            }
+
+            return client;
+        }
+    }
+
+    private sealed class RetrySequenceHandler : HttpMessageHandler
+    {
+        private readonly Queue<HttpStatusCode> _statuses;
+        private readonly bool _throwTimeout;
+        private readonly bool _waitForCancellation;
+
+        public RetrySequenceHandler(HttpStatusCode[]? statuses = null, bool throwTimeout = false, bool waitForCancellation = false)
+        {
+            _statuses = new Queue<HttpStatusCode>(statuses ?? []);
+            _throwTimeout = throwTimeout;
+            _waitForCancellation = waitForCancellation;
+        }
+
+        public List<(HttpMethod Method, string Body)> Requests { get; } = [];
+        public TaskCompletionSource RequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = string.Empty;
+            if (request.Content is not null)
+            {
+                var bodyBytes = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+                if (request.Content.Headers.ContentEncoding.Contains("gzip", StringComparer.OrdinalIgnoreCase))
+                {
+                    await using var input = new MemoryStream(bodyBytes);
+                    await using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                    await using var output = new MemoryStream();
+                    await gzip.CopyToAsync(output, cancellationToken);
+                    bodyBytes = output.ToArray();
+                }
+                body = Encoding.UTF8.GetString(bodyBytes);
+            }
+            Requests.Add((request.Method, body));
+            RequestStarted.TrySetResult();
+            if (_waitForCancellation)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+            if (_throwTimeout)
+            {
+                throw new TaskCanceledException("synthetic transport timeout");
+            }
+
+            var status = _statuses.Count > 0 ? _statuses.Dequeue() : HttpStatusCode.ServiceUnavailable;
+            var response = new HttpResponseMessage(status);
+            if (status == HttpStatusCode.TooManyRequests)
+            {
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(2));
+            }
+            response.Content = new StringContent(status == HttpStatusCode.OK
+                ? "{\"id\":\"synthetic\",\"etag\":\"synthetic-etag\"}"
+                : "{\"error\":{\"code\":" + (int)status + ",\"message\":\"synthetic error\",\"errors\":[{\"reason\":\"rateLimitExceeded\"}]}}",
+                Encoding.UTF8, "application/json");
+            return response;
+        }
+    }
+
+    private sealed class PreviewRateLimitHandler : HttpMessageHandler
+    {
+        public List<(HttpMethod Method, Uri Uri)> EventListRequests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/calendarList/primary", StringComparison.Ordinal))
+                return Json("{\"id\":\"owner@example.test\",\"primary\":true,\"summary\":\"Synthetic\"}");
+            if (path.EndsWith("/calendarList", StringComparison.Ordinal))
+                return Json("{\"items\":[{\"id\":\"owner@example.test\",\"primary\":true,\"summary\":\"Synthetic\"}]}");
+
+            EventListRequests.Add((request.Method, request.RequestUri));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromMinutes(2)) },
+                Content = new StringContent("{\"error\":{\"code\":429,\"message\":\"private payload\",\"errors\":[{\"reason\":\"userRateLimitExceeded\"}]}}", Encoding.UTF8, "application/json")
+            });
+        }
+
+        private static Task<HttpResponseMessage> Json(string json) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        });
     }
 
     private sealed class RecordingHandler : HttpMessageHandler

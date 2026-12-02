@@ -42,3 +42,5 @@ Moved the CSV service implementation into the platform-independent Core assembly
 ## 2026-12-02 — Reuse fingerprint scan for paged result count
 
 Compute total matched rows during the existing stable-order fingerprint scan and eliminate the duplicate count query. This keeps snapshot invalidation semantics intact. Benchmark evidence is mixed for latency, though large synthetic dataset allocation falls; do not claim universal speedup.
+
+- D-028: Google.Apis.Core 1.74.0 default retries only HTTP 503, up to three total attempts; transport exceptions, 429, 403 and 500 do not auto-retry in the verified Calendar SDK pipeline. An automatic 503 POST retry repeats the same stable-ID/marker payload. Application guidance must classify status + structured Google reason and keep uncertain writes held for reconciliation; no second app-level retry is layered on top. `Retry-After` is not retained in the final SDK exception, so the UI must not claim an exact wait interval. This was verified with synthetic transport, not live Google/OAuth.

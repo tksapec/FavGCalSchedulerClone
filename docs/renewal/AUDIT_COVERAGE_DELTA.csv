@@ -547,3 +547,5 @@ docs/renewal/SEARCH_PERFORMANCE_AUDIT.md,監査完了,Phase 9A–9B changed-scop
 docs/renewal/TEST_CLASSIFICATION.csv,監査完了,Phase 9A–9B changed-scope audit: current diff and direct callers/dependencies reviewed; no full repository re-audit.,Windows runtime/UI behavior remains separate where applicable.
 docs/renewal/WINDOWS_ACCEPTANCE.md,監査完了,"Phase 9B: complete document review; lists Windows-only operations, synthetic preconditions, safe evidence, expected results, abort rules. Procedure is not evidence of execution.",Windows runtime/UI behavior remains separate where applicable.
 scripts/search-benchmark.sh,監査完了,Phase 9A–9B changed-scope audit: current diff and direct callers/dependencies reviewed; no full repository re-audit.,Windows runtime/UI behavior remains separate where applicable.
+FavGCalSchedulerClone.Application/Services/GoogleSyncFailureClassifier.cs,監査完了,Phase 9C A: 新規classifier/testの全差分と直接callerを読解。,なし。実Google API/OAuth・Windows runtimeは利用禁止/別受入。
+FavGCalSchedulerClone.Core.Tests/GoogleSyncFailureClassifierTests.cs,監査完了,Phase 9C A: 新規classifier/testの全差分と直接callerを読解。,なし。実Google API/OAuth・Windows runtimeは利用禁止/別受入。

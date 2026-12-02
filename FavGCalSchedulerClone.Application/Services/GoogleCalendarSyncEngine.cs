@@ -800,7 +800,9 @@ public class GoogleCalendarSyncEngine
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                errorItems.Add(new SyncPreviewItem(calendarId, null, null, "Preview error", null, "error", ex.Message));
+                var guidance = GoogleSyncFailureClassifier.Classify(ex, "RemoteList");
+                errorItems.Add(new SyncPreviewItem(calendarId, null, null, "Preview error", null, "error",
+                    $"分類: {guidance.Category} / {guidance.Message}"));
                 continue;
             }
 
@@ -3147,8 +3149,13 @@ public class GoogleCalendarSyncEngine
         string calendarId, IReadOnlyList<SyncFailureDiagnostic> failures)
     {
         var failure = failures.LastOrDefault();
-        var metadata = failure is null ? "分類: RemoteList / 再試行可能: はい" :
-            $"分類: {failure.FailureCategory ?? failure.Operation} / HTTP: {failure.HttpStatusCode ?? "不明"} / 再試行可能: はい";
+        var guidance = failure is null
+            ? GoogleSyncFailureClassifier.Classify(null, "RemoteList")
+            : new GoogleSyncFailureGuidance(failure.FailureCategory ?? "UnknownRemoteFailure", failure.FailureReason,
+                failure.FailureCategory is "RateLimited" or "TransientRemoteFailure");
+        var metadata = failure is null
+            ? $"分類: {guidance.Category} / {guidance.Message}"
+            : $"分類: {guidance.Category} / HTTP: {failure.HttpStatusCode ?? "不明"} / {guidance.Message}";
         return new SyncPreviewItem(calendarId, null, null, "Google予定を取得できませんでした", null, "error",
             $"このカレンダーの同期プレビューを作成できませんでした。ローカル予定は変更されていません。{metadata}");
     }
@@ -3156,8 +3163,12 @@ public class GoogleCalendarSyncEngine
     private static SyncPreviewItem CreateDirtyLookupPreviewFailure(
         string calendarId, CalendarEvent localEvent, SyncFailureDiagnostic? failure)
     {
+        var guidance = failure is null
+            ? GoogleSyncFailureClassifier.Classify(null, "RemoteDirtyLookup")
+            : new GoogleSyncFailureGuidance(failure.FailureCategory ?? "UnknownRemoteFailure", failure.FailureReason,
+                failure.FailureCategory is "RateLimited" or "TransientRemoteFailure");
         var metadata = $"分類: {failure?.FailureCategory ?? failure?.Operation ?? "RemoteDirtyLookup"}"
-            + $" / HTTP: {failure?.HttpStatusCode ?? "不明"} / 再試行が必要です。";
+            + $" / HTTP: {failure?.HttpStatusCode ?? "不明"} / {guidance.Message}";
         return ToPreviewItem(calendarId, localEvent, "error",
             $"Google側予定の確認に失敗したため、この予定は今回の同期対象から除外されます。{metadata}");
     }
@@ -3174,7 +3185,7 @@ public class GoogleCalendarSyncEngine
             calendarEvent.GoogleEventId,
             calendarEvent.UpdatedAt,
             failure?.FailureReason,
-            failure?.ExceptionMessage ?? failure?.GoogleErrorMessage,
+            null,
             calendarEvent.DirtyFields,
             createOperation?.State.ToString(),
             createOperation?.Diagnostic ?? createOperation?.ReasonCode,
@@ -3198,6 +3209,7 @@ public class GoogleCalendarSyncEngine
         string? reason = null)
     {
         var googleException = exception as GoogleApiException;
+        var guidance = GoogleSyncFailureClassifier.Classify(exception, operation);
         return new SyncFailureDiagnostic(
             DateTimeOffset.Now,
             string.IsNullOrWhiteSpace(calendarEvent.Title) ? "(no title)" : calendarEvent.Title,
@@ -3207,10 +3219,11 @@ public class GoogleCalendarSyncEngine
             calendarEvent.GoogleEventId,
             operation,
             calendarEvent.IsTodoLike ? "ToDo" : "予定",
-            reason ?? googleException?.Error?.Message ?? exception?.Message ?? "同期処理に失敗しました。",
+            reason ?? guidance.Message,
             googleException?.HttpStatusCode.ToString(),
-            googleException?.Error?.Message,
-            exception?.Message);
+            null,
+            null,
+            FailureCategory: guidance.Category);
     }
 
     private async Task<CalendarEvent[]> GetUnlinkedDirtyNormalEventsAsync(
@@ -3384,6 +3397,8 @@ public class GoogleCalendarSyncEngine
         string reason)
     {
         var googleException = exception as GoogleApiException;
+        var guidance = GoogleSyncFailureClassifier.Classify(exception, category);
+        var isUntrustedExceptionText = string.Equals(reason, exception.Message, StringComparison.Ordinal);
         return new SyncFailureDiagnostic(
             DateTimeOffset.Now,
             "(pull)",
@@ -3393,14 +3408,14 @@ public class GoogleCalendarSyncEngine
             null,
             "取得",
             "Remote",
-            reason,
+            isUntrustedExceptionText || googleException is not null ? guidance.Message : reason,
             googleException?.HttpStatusCode.ToString(),
-            googleException?.Error?.Message,
-            exception.Message,
+            null,
+            null,
             "Pull",
             !string.IsNullOrWhiteSpace(syncToken),
             pageToken,
-            category);
+            guidance.Category);
     }
 
     private static SyncDirtyItem ToDirtyItem(CalendarEvent calendarEvent)
