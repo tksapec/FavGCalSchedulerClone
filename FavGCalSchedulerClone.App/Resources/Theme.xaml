@@ -1,0 +1,46 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Semantic tokens intentionally follow Windows system colors in high contrast. -->
+    <SolidColorBrush x:Key="RenewalSurfaceBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="RenewalTextBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="RenewalControlBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="RenewalBorderBrush" Color="{DynamicResource {x:Static SystemColors.ControlDarkColorKey}}" />
+    <SolidColorBrush x:Key="RenewalAccentBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+
+    <Style TargetType="Button">
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="Margin" Value="3,2" />
+        <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RenewalControlBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RenewalBorderBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    </Style>
+    <Style TargetType="TextBox">
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="5,3" />
+        <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RenewalSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RenewalBorderBrush}" />
+    </Style>
+    <Style TargetType="ComboBox">
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource RenewalSurfaceBrush}" />
+    </Style>
+    <Style TargetType="DataGrid">
+        <Setter Property="GridLinesVisibility" Value="Horizontal" />
+        <Setter Property="HeadersVisibility" Value="Column" />
+        <Setter Property="CanUserAddRows" Value="False" />
+        <Setter Property="AutoGenerateColumns" Value="False" />
+        <Setter Property="RowHeight" Value="26" />
+        <Setter Property="ColumnHeaderHeight" Value="30" />
+        <Setter Property="Background" Value="{DynamicResource RenewalSurfaceBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RenewalBorderBrush}" />
+        <Setter Property="EnableRowVirtualization" Value="True" />
+        <Setter Property="EnableColumnVirtualization" Value="True" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+    </Style>
+</ResourceDictionary>

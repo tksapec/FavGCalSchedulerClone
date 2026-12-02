@@ -115,3 +115,9 @@ ToDoは「期限」「優先度」「進捗」を専用groupに表示しつつ�
 4. Windows DPI/multi-monitor/screen readerのmanual acceptanceを実施。
 
 KOrganizerはcalendarとToDoを統合するPIM機能の参考、WPF UIはWPF内theme/navigation/dialog componentsの参考に限る。OSS codeは転用せず、採用前に個別依存・保守・license reviewを実施する。
+
+## 実装進捗 (2026-12-02 / Phase 5A–5B)
+
+共通ResourceDictionary `FavGCalSchedulerClone.App/Resources/Theme.xaml`を追加し、Window/TextBox/ComboBox/DataGridの標準リソース、system colorに追従するsemantic brush、DataGrid recycling virtualizationを定義した。App.xamlでmergeし、MainWindowは比率レイアウトのカレンダー/右ペイン（右250–380 DIP）とsystem surfaceを使う。既存のcalendar event-specific色tokenと設定opacityは維持。
+
+Phase 5Aは部分実装。ツールバーのwrap/reflow、pane collapse/toggle、all controlsのhigh contrast/color migration、AutomationPropertiesとscreen-reader/keyboard runtime acceptanceは未実施。Phase 5Bは部分実装。検索中止/再検索の状態、Create intentの安定ID・操作状態・理由表示を加えた。結果page controls、競合のbase/local/remote比較と安全な解決UI、明示承認を伴うcreate reconciliation UIは残る。Cloud Release buildではWPF XAML compileのみ確認可能で、Windowsの実描画・DPI・IME・高コントラストは未検証。

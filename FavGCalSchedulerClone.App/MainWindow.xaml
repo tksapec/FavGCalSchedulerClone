@@ -8,7 +8,7 @@
         Title="FavGCalSchedulerClone" Height="720" Width="1180" MinHeight="600" MinWidth="960"
         WindowStartupLocation="CenterScreen"
         FontFamily="Meiryo UI" FontSize="12"
-        Background="#EDF1F5" Opacity="{Binding WindowOpacity}"
+        Background="{DynamicResource RenewalControlBrush}" Opacity="{Binding WindowOpacity}"
         Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
     <Window.InputBindings>
         <KeyBinding Key="F5" Command="{Binding ShowMonthViewCommand}" />
@@ -60,13 +60,6 @@
             <Setter Property="Foreground" Value="#1E293B" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="Padding" Value="2,1" />
-        </Style>
-
-        <Style TargetType="Button">
-            <Setter Property="MinWidth" Value="72" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="Padding" Value="12,2" />
-            <Setter Property="Margin" Value="4,0,0,0" />
         </Style>
 
         <Style x:Key="MonthNavButton" TargetType="Button">
@@ -286,19 +279,6 @@
             </Style.Triggers>
         </Style>
 
-        <Style TargetType="DataGrid">
-            <Setter Property="GridLinesVisibility" Value="Horizontal" />
-            <Setter Property="HeadersVisibility" Value="Column" />
-            <Setter Property="CanUserAddRows" Value="False" />
-            <Setter Property="AutoGenerateColumns" Value="False" />
-            <Setter Property="RowHeight" Value="24" />
-            <Setter Property="ColumnHeaderHeight" Value="26" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Background" Value="#FFFFFF" />
-            <Setter Property="BorderBrush" Value="#CBD5E1" />
-            <Setter Property="HorizontalGridLinesBrush" Value="#E2E8F0" />
-        </Style>
-
         <Style x:Key="CalendarMenuItemStyle" TargetType="MenuItem">
             <Setter Property="Header" Value="{Binding Summary}" />
             <Setter Property="IsCheckable" Value="True" />
@@ -394,6 +374,7 @@
                          Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                          ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown" />
                 <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" MinWidth="56" Margin="4,0,0,0" />
+                <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" MinWidth="48" Margin="4,0,0,0" />
                 <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" MinWidth="56" Margin="4,0,0,0" />
             </StackPanel>
         </Grid>
@@ -414,9 +395,9 @@
         <Grid Margin="8,4,8,4">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="2*" />
                     <ColumnDefinition Width="6" />
-                    <ColumnDefinition Width="330" />
+                    <ColumnDefinition Width="0.85*" MinWidth="250" MaxWidth="380" />
                 </Grid.ColumnDefinitions>
 
                 <Grid Grid.Column="0">
