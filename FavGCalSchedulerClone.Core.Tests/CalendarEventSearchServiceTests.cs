@@ -61,6 +61,43 @@ public sealed class CalendarEventSearchServiceTests
     }
 
     [Fact]
+    public async Task Search_FiltersRecurringMastersBeforeOccurrenceMaterializationButKeepsMatchingExceptions()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("matching-series", start, "日本語 alpha",
+            recurrenceJson: "[\"RRULE:FREQ=DAILY;COUNT=3\",\"EXDATE:20260502T090000Z\"]");
+        await fixture.SaveAsync("other-series", start, "別の会議",
+            recurrenceJson: "[\"RRULE:FREQ=DAILY;COUNT=3\"]", googleEventId: "other-remote");
+        await fixture.SaveAsync("matching-moved-exception", start.AddDays(2), "独立した検索語",
+            recurringEventId: "other-remote", originalStart: start, isRecurrenceException: true);
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "検索語", EventKindFilter.All, EventSearchRange.Custom, start.DateTime,
+            StartDate: start.DateTime, EndDate: start.DateTime.AddDays(3)));
+
+        Assert.Equal(["matching-moved-exception"], result.Events.Select(item => item.Id));
+        Assert.False(result.WasRecurrenceExpansionTruncated);
+    }
+
+    [Fact]
+    public async Task Search_DoesNotReturnNonmatchingExceptionsFromMalformedSeriesFallback()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        await fixture.SaveAsync("malformed-series", start, "series metadata",
+            recurrenceJson: "[\"NOT A VALID RECURRENCE RULE\"]", googleEventId: "malformed-remote");
+        await fixture.SaveAsync("malformed-exception", start.AddDays(1), "unrelated exception text",
+            recurringEventId: "malformed-remote", originalStart: start.AddDays(1), isRecurrenceException: true);
+
+        var result = await fixture.SearchAsync(new EventListFilter(
+            "missing term", EventKindFilter.All, EventSearchRange.Custom, start.DateTime,
+            StartDate: start.DateTime, EndDate: start.DateTime.AddDays(2)));
+
+        Assert.Empty(result.Events);
+    }
+
+    [Fact]
     public async Task Search_UsesStableIdTieBreakForEqualStartAndTitle()
     {
         await using var fixture = await SearchFixture.CreateAsync();

@@ -150,9 +150,12 @@ public sealed partial class MainViewModel
         var start = new DateTime(yearInView.Year, 1, 1);
         var end = start.AddYears(1);
         var events = await _repository.LoadEventsAsync(new DateTimeOffset(start), new DateTimeOffset(end), includeDeleted: true);
-        var expanded = RecurrenceExpansionService.ExpandForRange(events, new DateTimeOffset(start), new DateTimeOffset(end));
-        ApplyDisplayColors(expanded);
-        return expanded.Where(IsVisible).OrderBy(e => e.Start).ThenBy(e => e.Title).ToArray();
+        var expansion = RecurrenceExpansionService.ExpandForRangeDetailed(
+            events, new DateTimeOffset(start), new DateTimeOffset(end), RecurrenceExpansionService.CalendarDisplayOccurrenceBudget);
+        if (expansion.WasTruncated)
+            Status = "予定数が上限を超えたため、繰り返し予定をシリーズ単位で表示しています。一部の発生予定は表示されていません。";
+        ApplyDisplayColors(expansion.Events);
+        return expansion.Events.Where(IsVisible).OrderBy(e => e.Start).ThenBy(e => e.Title).ToArray();
     }
 
     public async Task<IReadOnlyList<CalendarEvent>> SearchYearEventsAsync(
@@ -295,6 +298,8 @@ public sealed partial class MainViewModel
         {
             StartCalendarPrefetch(request);
         }
+        if (snapshot.WasRecurrenceExpansionTruncated)
+            Status = "予定数が上限を超えたため、繰り返し予定をシリーズ単位で表示しています。一部の発生予定は表示されていません。";
     }
 
     private async Task<CalendarRefreshSnapshot> LoadCalendarSnapshotAsync(DateTime month, CancellationToken cancellationToken)
@@ -365,9 +370,13 @@ public sealed partial class MainViewModel
         var total = Stopwatch.StartNew();
         cancellationToken.ThrowIfCancellationRequested();
         var expansion = Stopwatch.StartNew();
-        var expandedEvents = RecurrenceExpansionService
-            .ExpandForRange(storedEvents, new DateTimeOffset(rangeStart), new DateTimeOffset(rangeEnd))
-            .ToArray();
+        var expansionResult = RecurrenceExpansionService.ExpandForRangeDetailed(
+            storedEvents,
+            new DateTimeOffset(rangeStart),
+            new DateTimeOffset(rangeEnd),
+            RecurrenceExpansionService.CalendarDisplayOccurrenceBudget,
+            cancellationToken);
+        var expandedEvents = expansionResult.Events.ToArray();
         var expansionMilliseconds = expansion.ElapsedMilliseconds;
         var index = Stopwatch.StartNew();
         var eventsByDate = new Dictionary<DateTime, List<CalendarEvent>>();
@@ -400,7 +409,8 @@ public sealed partial class MainViewModel
             dataVersion,
             storedEvents,
             expandedEvents,
-            eventsByDate.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<CalendarEvent>)pair.Value));
+            eventsByDate.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<CalendarEvent>)pair.Value),
+            expansionResult.WasTruncated);
         _logger?.LogInfo($"Calendar data window: expand={expansionMilliseconds}ms, index={index.ElapsedMilliseconds}ms, total={total.ElapsedMilliseconds}ms, events={expandedEvents.Length}");
         return dataWindow;
     }
@@ -432,7 +442,8 @@ public sealed partial class MainViewModel
             .Concat(dataWindow.StoredEvents.Where(item => item.IsRecurringMaster && requiredMasterIds.Contains(item.Id)))
             .DistinctBy(item => item.Id)
             .ToArray();
-        var snapshot = new CalendarRefreshSnapshot(month, gridStart, gridEnd, requiredStoredEvents, calendarEvents, visibleEvents);
+        var snapshot = new CalendarRefreshSnapshot(month, gridStart, gridEnd, requiredStoredEvents, calendarEvents, visibleEvents,
+            dataWindow.WasRecurrenceExpansionTruncated);
         _logger?.LogInfo($"Calendar snapshot {month:yyyy-MM}: events={visibleEvents.Length}, build={stopwatch.ElapsedMilliseconds}ms");
         return snapshot;
     }

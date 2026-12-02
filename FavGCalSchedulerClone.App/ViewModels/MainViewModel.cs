@@ -195,8 +195,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     private Task HandleCommandExceptionAsync(Exception exception)
     {
-        Debug.WriteLine(exception);
-        Status = $"操作に失敗しました: {exception.Message}";
+        Debug.WriteLine($"Main view command failed ({exception.GetType().Name}).");
+        Status = "操作に失敗しました。入力内容または接続を確認して、もう一度お試しください。";
         return Task.CompletedTask;
     }
 
@@ -554,6 +554,9 @@ public sealed partial class MainViewModel : ObservableObject
         set => SetProperty(ref _endTime, value);
     }
 
+    internal TimeSpan? EditorStartOffsetChoice { get; set; }
+    internal TimeSpan? EditorEndOffsetChoice { get; set; }
+
     public bool IsAllDay
     {
         get => _isAllDay;
@@ -733,7 +736,8 @@ internal sealed record CalendarDataWindow(
     long DataVersion,
     IReadOnlyList<CalendarEvent> StoredEvents,
     IReadOnlyList<CalendarEvent> ExpandedEvents,
-    IReadOnlyDictionary<DateTime, IReadOnlyList<CalendarEvent>> EventsByDate);
+    IReadOnlyDictionary<DateTime, IReadOnlyList<CalendarEvent>> EventsByDate,
+    bool WasRecurrenceExpansionTruncated);
 
 internal sealed record CalendarRefreshSnapshot(
     DateTime Month,
@@ -741,4 +745,5 @@ internal sealed record CalendarRefreshSnapshot(
     DateTime GridEnd,
     IReadOnlyList<CalendarEvent> StoredEvents,
     IReadOnlyList<CalendarEvent> DayDirectiveEvents,
-    IReadOnlyList<CalendarEvent> VisibleEvents);
+    IReadOnlyList<CalendarEvent> VisibleEvents,
+    bool WasRecurrenceExpansionTruncated);

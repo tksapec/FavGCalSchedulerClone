@@ -5,6 +5,12 @@ using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
 
+if (args.Contains("--recurrence", StringComparer.Ordinal))
+{
+    await RunRecurrenceBenchmarkAsync();
+    return;
+}
+
 var report = new List<object>();
 string? sqliteVersion = null;
 foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
@@ -398,4 +404,287 @@ static double Percentile95(IReadOnlyCollection<double> values)
 {
     var sorted = values.Order().ToArray();
     return sorted[(int)Math.Ceiling(sorted.Length * 0.95) - 1];
+}
+
+static async Task RunRecurrenceBenchmarkAsync()
+{
+    var path = Path.Combine(Path.GetTempPath(), $"calendar-recurrence-benchmark-{Guid.NewGuid():N}.db");
+    try
+    {
+        var repository = new CalendarRepository(path);
+        await repository.InitializeAsync();
+        for (var index = 0; index < 100; index++)
+        {
+            var start = new DateTimeOffset(2026, 1, 1, 9, 0, 0, TimeSpan.Zero).AddMinutes(index);
+            var lines = new List<string> { "RRULE:FREQ=DAILY;COUNT=365" };
+            if (index % 10 == 0)
+            {
+                lines.Add("RDATE:20261231T090000Z");
+                lines.Add("EXDATE:20260102T090000Z");
+                lines.Add("EXRULE:FREQ=YEARLY;COUNT=1");
+            }
+            var master = new CalendarEvent
+            {
+                Id = $"series-{index:D3}", GoogleEventId = $"remote-series-{index:D3}",
+                CalendarId = "work", Title = index == 42 ? "日本語 対象" : "日本語 定例",
+                Description = "議題と作業メモ", Location = "東京", Start = start,
+                End = start.AddMinutes(30), RecurrenceJson = System.Text.Json.JsonSerializer.Serialize(lines),
+                AppReminderMinutesBeforeStart = [5, 15], GoogleEmailReminderMinutesBeforeStart = [10],
+                GoogleReminderMetadata = new GoogleReminderMetadata { StartTimeZoneId = "Asia/Tokyo" },
+                IsDirty = false
+            };
+            await repository.SaveEventAsync(master);
+            if (index % 10 == 0)
+            {
+                await repository.SaveEventAsync(new CalendarEvent
+                {
+                    Id = $"exception-{index:D3}", CalendarId = "work", GoogleEventId = $"remote-exception-{index:D3}",
+                    RecurringParentId = master.Id, RecurringEventId = master.GoogleEventId,
+                    OriginalStart = start.AddDays(10), IsRecurrenceException = true,
+                    Title = "移動した日本語例外", Description = "例外説明", Location = "東京",
+                    Start = start.AddDays(11).AddHours(2), End = start.AddDays(11).AddHours(2).AddMinutes(30),
+                    IsDirty = false
+                });
+            }
+        }
+
+        var service = new CalendarEventSearchService(repository);
+        var visibleCalendars = new HashSet<string>(["work"], StringComparer.Ordinal);
+        var referenceDate = new DateTime(2026, 1, 1);
+        var report = new List<object>();
+        foreach (var query in new[] { "日本語", "日本語 対象" })
+        {
+            var filter = new EventListFilter(query, EventKindFilter.All, EventSearchRange.Year, referenceDate, CalendarId: "work");
+            var expected = await LegacyRecurrenceSearchAsync(repository, filter, visibleCalendars);
+            var actual = await service.SearchAsync(filter, visibleCalendars, _ => false);
+            AssertSameResults(expected, actual.Events, "optimized SearchAsync", query);
+
+            var expectedIds = expected.Select(item => item.Id).ToArray();
+            var expectedHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(string.Join("\n", expectedIds))));
+            var expectedSnapshot = LegacyRecurrenceSnapshot(expected);
+            var firstPage = await service.SearchPageAsync(filter, visibleCalendars, _ => false, 0);
+            var nextPage = await service.SearchPageAsync(filter, visibleCalendars, _ => false, 1, firstPage.SnapshotToken);
+            if (firstPage.TotalCount != expected.Count || nextPage.TotalCount != expected.Count
+                || firstPage.SnapshotToken != expectedSnapshot || nextPage.SnapshotToken != expectedSnapshot
+                || !firstPage.Events.Select(item => item.Id).SequenceEqual(expectedIds.Take(200), StringComparer.Ordinal)
+                || !nextPage.Events.Select(item => item.Id).SequenceEqual(expectedIds.Skip(200).Take(200), StringComparer.Ordinal))
+                throw new InvalidOperationException($"Recurrence page IDs/count differ from legacy search for '{query}'.");
+
+            var legacyMeasurements = await MeasureAsync("legacy expand-then-filter", () => LegacyRecurrenceSearchAsync(repository, filter, visibleCalendars));
+            var optimizedMeasurements = await MeasureAsync("query-filtered expansion", async () =>
+                (await service.SearchAsync(filter, visibleCalendars, _ => false)).Events);
+            foreach (var measured in legacyMeasurements.Concat(optimizedMeasurements))
+                AssertSameResults(expected, measured.Events, measured.Variant, query);
+            var legacyPageFirst = await MeasurePageAsync(service, repository, filter, visibleCalendars, expectedIds, 0, useLegacy: true);
+            var optimizedPageFirst = await MeasurePageAsync(service, repository, filter, visibleCalendars, expectedIds, 0, useLegacy: false);
+            var legacyPageNext = await MeasurePageAsync(service, repository, filter, visibleCalendars, expectedIds, 1, useLegacy: true);
+            var optimizedPageNext = await MeasurePageAsync(service, repository, filter, visibleCalendars, expectedIds, 1, useLegacy: false);
+            report.Add(new
+            {
+                query,
+                matchingEvents = expected.Count,
+                orderedIdSha256 = expectedHash,
+                truncated = false,
+                legacyFullSearch = Summarize(legacyMeasurements),
+                optimizedFullSearch = Summarize(optimizedMeasurements),
+                pageSize = 200,
+                legacyFirstPage = Summarize(legacyPageFirst),
+                optimizedFirstPage = Summarize(optimizedPageFirst),
+                legacyNextPage = Summarize(legacyPageNext),
+                optimizedNextPage = Summarize(optimizedPageNext)
+            });
+        }
+
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            runtime = Environment.Version.ToString(),
+            os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            sqlite = await GetSqliteVersionAsync(path),
+            culture = System.Globalization.CultureInfo.CurrentCulture.Name,
+            timeZone = TimeZoneInfo.Local.Id,
+            seed = "100 work masters with daily COUNT=365; every 10th includes RDATE/EXDATE/EXRULE and a moved exception; one title is selective-match; reminder and zone metadata populated",
+            warmups = 1,
+            measuredRuns = 5,
+            reports = report,
+            denseCalendarDisplay = await MeasureDenseCalendarDisplayAsync()
+        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+
+        async Task<IReadOnlyList<(string Variant, IReadOnlyList<CalendarEvent> Events, double Ms, long AllocatedBytes)>> MeasureAsync(
+            string variant, Func<Task<IReadOnlyList<CalendarEvent>>> action)
+        {
+            var measurements = new List<(string, IReadOnlyList<CalendarEvent>, double, long)>();
+            for (var run = -1; run < 5; run++)
+            {
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                var before = GC.GetTotalAllocatedBytes(precise: true);
+                var timer = Stopwatch.StartNew();
+                var events = await action();
+                timer.Stop();
+                var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+                if (run >= 0)
+                {
+                    measurements.Add((variant, events, timer.Elapsed.TotalMilliseconds, allocated));
+                }
+            }
+            return measurements;
+        }
+
+        async Task<IReadOnlyList<(string Variant, IReadOnlyList<CalendarEvent> Events, double Ms, long AllocatedBytes)>> MeasurePageAsync(
+            CalendarEventSearchService targetService, CalendarRepository targetRepository, EventListFilter targetFilter,
+            IReadOnlySet<string> calendars, string[] ids, int pageIndex, bool useLegacy)
+        {
+            var measurements = new List<(string, IReadOnlyList<CalendarEvent>, double, long)>();
+            for (var run = -1; run < 5; run++)
+            {
+                var expectedPageSnapshot = !useLegacy && pageIndex > 0
+                    ? (await targetService.SearchPageAsync(targetFilter, calendars, _ => false, 0)).SnapshotToken
+                    : null;
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                var before = GC.GetTotalAllocatedBytes(precise: true);
+                var timer = Stopwatch.StartNew();
+                IReadOnlyList<CalendarEvent> events;
+                int totalCount;
+                var snapshot = "";
+                if (useLegacy)
+                {
+                    var full = await LegacyRecurrenceSearchAsync(targetRepository, targetFilter, calendars);
+                    totalCount = full.Count;
+                    snapshot = LegacyRecurrenceSnapshot(full);
+                    events = full.Skip(pageIndex * 200).Take(200).ToArray();
+                }
+                else
+                {
+                    var page = await targetService.SearchPageAsync(targetFilter, calendars, _ => false, pageIndex, expectedPageSnapshot);
+                    events = page.Events;
+                    totalCount = page.TotalCount;
+                    snapshot = page.SnapshotToken;
+                    if (page.WasRecurrenceExpansionTruncated)
+                        throw new InvalidOperationException($"Page {pageIndex} unexpectedly truncated for '{targetFilter.Query}'.");
+                }
+                timer.Stop();
+                var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+                var wanted = ids.Skip(pageIndex * 200).Take(200).Select(item => item).ToArray();
+                if (!events.Select(item => item.Id).SequenceEqual(wanted, StringComparer.Ordinal)
+                    || totalCount != ids.Length || string.IsNullOrEmpty(snapshot))
+                    throw new InvalidOperationException($"Page {pageIndex} differs from reference for '{targetFilter.Query}'.");
+                if (run >= 0) measurements.Add((useLegacy ? "legacy full search + fingerprint + page" : "optimized SearchPageAsync", events, timer.Elapsed.TotalMilliseconds, allocated));
+            }
+            return measurements;
+        }
+    }
+    finally
+    {
+        SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { path, $"{path}-shm", $"{path}-wal" })
+            if (File.Exists(file)) File.Delete(file);
+    }
+}
+
+static async Task<object> MeasureDenseCalendarDisplayAsync()
+{
+    var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+    var stored = new[]
+    {
+        new CalendarEvent
+        {
+            Id = "dense-month-grid", CalendarId = "work", Title = "dense synthetic series",
+            Start = start, End = start.AddMinutes(1), RecurrenceJson = "[\"RRULE:FREQ=MINUTELY;COUNT=50000\"]"
+        }
+    };
+    var rangeStart = new DateTimeOffset(2026, 4, 26, 0, 0, 0, TimeSpan.Zero);
+    var rangeEnd = new DateTimeOffset(2026, 6, 7, 0, 0, 0, TimeSpan.Zero);
+    var baseline = new List<(double Ms, long Bytes, int Count)>();
+    var bounded = new List<(double Ms, long Bytes, int Count)>();
+    var truncated = false;
+    for (var run = -1; run < 5; run++)
+    {
+        foreach (var (budget, samples) in new[]
+                 {
+                     (int.MaxValue, baseline),
+                     (RecurrenceExpansionService.CalendarDisplayOccurrenceBudget, bounded)
+                 })
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var timer = Stopwatch.StartNew();
+            var result = RecurrenceExpansionService.ExpandForRangeDetailed(stored, rangeStart, rangeEnd, budget);
+            timer.Stop();
+            var allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+            if (budget != int.MaxValue) truncated = result.WasTruncated;
+            if (run >= 0) samples.Add((timer.Elapsed.TotalMilliseconds, allocated, result.Events.Count));
+        }
+    }
+    if (!truncated) throw new InvalidOperationException("Dense calendar display fixture did not hit its configured budget.");
+    static object Summary(List<(double Ms, long Bytes, int Count)> values) => new
+    {
+        medianMs = Median(values.Select(item => item.Ms).ToArray()),
+        p95Ms = Percentile95(values.Select(item => item.Ms).ToArray()),
+        meanAllocatedBytes = values.Average(item => item.Bytes),
+        representativeVisibleItems = values[0].Count,
+        runs = values.Count
+    };
+    return new
+    {
+        displayRange = "2026-04-26 through 2026-06-06 (42 calendar grid days)",
+        rule = "RRULE:FREQ=MINUTELY;COUNT=50000",
+        baselineUnlimited = Summary(baseline),
+        boundedDisplay = Summary(bounded),
+        configuredBudget = RecurrenceExpansionService.CalendarDisplayOccurrenceBudget,
+        wasTruncated = truncated,
+            userVisiblePartialStatus = "予定数が上限を超えたため、繰り返し予定をシリーズ単位で表示しています。一部の発生予定は表示されていません。"
+    };
+}
+
+static async Task<IReadOnlyList<CalendarEvent>> LegacyRecurrenceSearchAsync(
+    CalendarRepository repository,
+    EventListFilter filter,
+    IReadOnlySet<string> visibleCalendars)
+{
+    var (start, end) = CalendarEventSearchService.ResolveRange(filter);
+    var stored = await repository.LoadEventsAsync(start, end, includeDeleted: true);
+    var expanded = RecurrenceExpansionService.ExpandForRangeDetailed(
+        stored, start, end, CalendarEventSearchService.AllRangeRecurrenceExpansionBudget);
+    var query = filter.Query.Trim();
+    return expanded.Events.Where(item => visibleCalendars.Contains(item.CalendarId)
+            && (string.IsNullOrWhiteSpace(query) || item.SearchText.Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+        .OrderBy(item => item.Start)
+        .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(item => item.Id, StringComparer.Ordinal)
+        .ToArray();
+}
+
+static string LegacyRecurrenceSnapshot(IEnumerable<CalendarEvent> events)
+{
+    using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+    foreach (var item in events)
+    {
+        var value = $"{item.Id}\0{item.UpdatedAt.UtcTicks}\0{item.Start.UtcTicks}\0{item.Title}\n";
+        hash.AppendData(Encoding.UTF8.GetBytes(value));
+    }
+    return Convert.ToHexString(hash.GetHashAndReset());
+}
+
+static void AssertSameResults(IReadOnlyList<CalendarEvent> expected, IReadOnlyList<CalendarEvent> actual, string variant, string query)
+{
+    if (expected.Count != actual.Count)
+        throw new InvalidOperationException($"{variant} count differs for '{query}': {expected.Count} != {actual.Count}.");
+    for (var index = 0; index < expected.Count; index++)
+    {
+        var left = expected[index];
+        var right = actual[index];
+        if (left.Id != right.Id || left.Start != right.Start || left.End != right.End || left.Title != right.Title
+            || left.IsGeneratedOccurrence != right.IsGeneratedOccurrence || left.OriginalStart != right.OriginalStart
+            || left.RecurringParentId != right.RecurringParentId || left.IsTodoLike != right.IsTodoLike
+            || left.AppReminderMinutesBeforeStart.SequenceEqual(right.AppReminderMinutesBeforeStart) is false
+            || left.GoogleEmailReminderMinutesBeforeStart.SequenceEqual(right.GoogleEmailReminderMinutesBeforeStart) is false)
+            throw new InvalidOperationException($"{variant} item {index} differs for '{query}'.");
+    }
+}
+
+static object Summarize(IReadOnlyList<(string Variant, IReadOnlyList<CalendarEvent> Events, double Ms, long AllocatedBytes)> values)
+{
+    var times = values.Select(item => item.Ms).ToArray();
+    var allocations = values.Select(item => item.AllocatedBytes).ToArray();
+    return new { medianMs = Median(times), p95Ms = Percentile95(times), meanAllocatedBytes = allocations.Average(), sampleCount = values.Count };
 }

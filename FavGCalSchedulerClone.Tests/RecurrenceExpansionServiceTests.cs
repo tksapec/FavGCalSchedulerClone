@@ -59,6 +59,25 @@ public sealed class RecurrenceExpansionServiceTests
     }
 
     [Fact]
+    public void CalendarDisplayBudget_StopsDenseSeriesAndKeepsMasterAsVisiblePartialIndicator()
+    {
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        var master = new CalendarEvent
+        {
+            Id = "dense-display", Title = "Dense series", Start = start,
+            End = start.AddMinutes(1), RecurrenceJson = "[\"RRULE:FREQ=MINUTELY;COUNT=20000\"]"
+        };
+
+        var result = RecurrenceExpansionService.ExpandForRangeDetailed(
+            [master], start.Date, start.Date.AddDays(14), RecurrenceExpansionService.CalendarDisplayOccurrenceBudget);
+
+        Assert.True(result.WasTruncated);
+        var visible = Assert.Single(result.Events);
+        Assert.Equal(master.Id, visible.Id);
+        Assert.False(visible.IsGeneratedOccurrence);
+    }
+
+    [Fact]
     public void ExpandForRange_IncludesOccurrenceOverlappingRangeStart()
     {
         var master = new CalendarEvent

@@ -4,6 +4,9 @@ namespace FavGCalSchedulerClone.App.Services;
 
 public static class RecurrenceExpansionService
 {
+    // Calendar grids need a bounded worst-case workload. Truncation is surfaced to the user.
+    public const int CalendarDisplayOccurrenceBudget = 10_000;
+
     public static IReadOnlyList<CalendarEvent> ExpandForRange(
         IEnumerable<CalendarEvent> storedEvents,
         DateTimeOffset rangeStart,
@@ -16,7 +19,8 @@ public static class RecurrenceExpansionService
         DateTimeOffset rangeStart,
         DateTimeOffset rangeEnd,
         int occurrenceBudget,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<CalendarEvent, bool>? includeEvent = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(occurrenceBudget);
         cancellationToken.ThrowIfCancellationRequested();
@@ -33,7 +37,8 @@ public static class RecurrenceExpansionService
         foreach (var item in source.Where(item => !item.IsRecurringSeriesItem))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!item.IsDeleted && item.Start < rangeEnd && item.End > rangeStart)
+            if (!item.IsDeleted && item.Start < rangeEnd && item.End > rangeStart
+                && (includeEvent is null || includeEvent(item)))
             {
                 results.Add(Clone(item));
             }
@@ -42,6 +47,7 @@ public static class RecurrenceExpansionService
         foreach (var master in recurringMasters)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var includeGeneratedOccurrences = includeEvent is null || includeEvent(master);
             var seriesExceptions = recurrenceExceptions
                 .Where(item => BelongsToMaster(item, master))
                 .ToArray();
@@ -77,12 +83,14 @@ public static class RecurrenceExpansionService
             {
                 // Preserve malformed persisted data in the visible calendar so the user
                 // can inspect and repair it instead of silently losing the whole series.
-                if (master.Start < rangeEnd && master.End > rangeStart)
+                if (master.Start < rangeEnd && master.End > rangeStart && includeGeneratedOccurrences)
                 {
                     results.Add(Clone(master));
                 }
 
-                foreach (var exception in seriesExceptions.Where(item => !item.IsDeleted && item.Start < rangeEnd && item.End > rangeStart))
+                foreach (var exception in seriesExceptions.Where(item => !item.IsDeleted
+                             && item.Start < rangeEnd && item.End > rangeStart
+                             && (includeEvent is null || includeEvent(item))))
                 {
                     results.Add(Clone(exception));
                 }
@@ -98,11 +106,17 @@ public static class RecurrenceExpansionService
                 if (exception is not null)
                 {
                     matchedExceptionIds.Add(exception.Id);
-                    if (!exception.IsDeleted && exception.Start < rangeEnd && exception.End > rangeStart)
+                    if (!exception.IsDeleted && exception.Start < rangeEnd && exception.End > rangeStart
+                        && (includeEvent is null || includeEvent(exception)))
                     {
                         results.Add(Clone(exception));
                     }
 
+                    continue;
+                }
+
+                if (!includeGeneratedOccurrences)
+                {
                     continue;
                 }
 
@@ -129,14 +143,18 @@ public static class RecurrenceExpansionService
                          && item.End > rangeStart))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                results.Add(Clone(movedIntoRange));
+                if (includeEvent is null || includeEvent(movedIntoRange))
+                {
+                    results.Add(Clone(movedIntoRange));
+                }
             }
         }
 
         foreach (var orphanException in source.Where(item => item.IsRecurrenceException && item.RecurringParentId is null && item.RecurringEventId is null && !item.IsDeleted))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (orphanException.Start < rangeEnd && orphanException.End > rangeStart)
+            if (orphanException.Start < rangeEnd && orphanException.End > rangeStart
+                && (includeEvent is null || includeEvent(orphanException)))
             {
                 results.Add(Clone(orphanException));
             }

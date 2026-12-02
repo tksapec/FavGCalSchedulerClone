@@ -38,6 +38,16 @@ public sealed class CalendarEventSearchService
         IReadOnlyCollection<string>? calendarCandidates = _filterCalendarCandidatesInRepository
             ? !string.IsNullOrWhiteSpace(filter.CalendarId) ? [filter.CalendarId] : visibleCalendarIds
             : null;
+        var query = filter.Query.Trim();
+        bool IsMatch(CalendarEvent item) =>
+            (string.IsNullOrWhiteSpace(filter.CalendarId)
+                ? visibleCalendarIds is null || visibleCalendarIds.Contains(item.CalendarId)
+                : string.Equals(item.CalendarId, filter.CalendarId, StringComparison.Ordinal))
+            && !isDayCellDirective(item)
+            && (filter.KindFilter == EventKindFilter.All
+                || item.IsTodoLike == (filter.KindFilter == EventKindFilter.Todo))
+            && (string.IsNullOrWhiteSpace(query)
+                || item.SearchText.Contains(query, StringComparison.CurrentCultureIgnoreCase));
         IReadOnlyList<CalendarEvent> expanded;
         // Search is user initiated and can span arbitrary custom ranges. Keep recurrence
         // work finite for every range; calendar rendering continues to use its own API.
@@ -70,39 +80,14 @@ public sealed class CalendarEventSearchService
                 start, end, includeDeleted: true, cancellationToken, calendarCandidates);
             cancellationToken.ThrowIfCancellationRequested();
             var expansion = RecurrenceExpansionService.ExpandForRangeDetailed(
-                stored, start, end, AllRangeRecurrenceExpansionBudget, cancellationToken);
+                stored, start, end, AllRangeRecurrenceExpansionBudget, cancellationToken, IsMatch);
             expanded = expansion.Events;
             wasRecurrenceExpansionTruncated = expansion.WasTruncated;
         }
 
-        var query = filter.Query.Trim();
-        var results = new List<CalendarEvent>();
-        foreach (var item in expanded)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrWhiteSpace(filter.CalendarId))
-            {
-                if (!string.Equals(item.CalendarId, filter.CalendarId, StringComparison.Ordinal)) continue;
-            }
-            else if (visibleCalendarIds is not null && !visibleCalendarIds.Contains(item.CalendarId))
-            {
-                continue;
-            }
-
-            if (isDayCellDirective(item)) continue;
-            if (filter.KindFilter == EventKindFilter.Schedule && item.IsTodoLike) continue;
-            if (filter.KindFilter == EventKindFilter.Todo && !item.IsTodoLike) continue;
-            if (!string.IsNullOrWhiteSpace(query)
-                && !item.SearchText.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            {
-                continue;
-            }
-
-            results.Add(item);
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
-        var ordered = results.OrderBy(item => item.Start)
+        var matched = filter.Range == EventSearchRange.All ? expanded.Where(IsMatch) : expanded;
+        var ordered = matched.OrderBy(item => item.Start)
             .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.Id, StringComparer.Ordinal)
             .ToArray();

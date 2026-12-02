@@ -7,4 +7,4 @@ export PATH="$DOTNET_ROOT:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
 cd "$repo_root"
-dotnet run --project FavGCalSchedulerClone.SearchBenchmarks/FavGCalSchedulerClone.SearchBenchmarks.csproj --configuration Release
+dotnet run --project FavGCalSchedulerClone.SearchBenchmarks/FavGCalSchedulerClone.SearchBenchmarks.csproj --configuration Release -- "$@"
