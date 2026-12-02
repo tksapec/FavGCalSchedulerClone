@@ -4,7 +4,9 @@ $ErrorActionPreference = 'Stop'
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("release-license-test-" + [guid]::NewGuid().ToString('N'))
 $rootA = Join-Path $tempRoot 'packages-a'
 $rootB = Join-Path $tempRoot 'packages-b'
+$previousNuGetPackages = $env:NUGET_PACKAGES
 New-Item -ItemType Directory -Path $rootA, $rootB -Force | Out-Null
+$env:NUGET_PACKAGES = Join-Path $tempRoot 'wrong-global-packages-root'
 
 function Write-Nuspec([string]$root, [string]$path, [string]$xml) {
     $directory = Join-Path $root $path
@@ -36,5 +38,6 @@ try {
     'Release license metadata fixtures passed.'
 }
 finally {
+    $env:NUGET_PACKAGES = $previousNuGetPackages
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
