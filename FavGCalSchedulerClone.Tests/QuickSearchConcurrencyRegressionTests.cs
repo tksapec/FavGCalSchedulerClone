@@ -91,6 +91,28 @@ public sealed class QuickSearchConcurrencyRegressionTests
         Assert.Empty(fixture.ViewModel.SearchResults);
     }
 
+    [Fact]
+    public async Task RunCurrentYearSearchAsync_NotifiesPageButtonsAfterRunningStateClears()
+    {
+        await using var fixture = await SearchFixture.CreateAsync(eventCount: 201);
+        var nextPageWasNotifiedEnabled = false;
+        fixture.ViewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainViewModel.CanNextQuickSearchPage)
+                && !fixture.ViewModel.IsQuickSearchRunning
+                && fixture.ViewModel.CanNextQuickSearchPage)
+            {
+                nextPageWasNotifiedEnabled = true;
+            }
+        };
+
+        await fixture.ViewModel.RunCurrentYearSearchAsync();
+
+        Assert.Equal(200, fixture.ViewModel.SearchResults.Count);
+        Assert.True(fixture.ViewModel.CanNextQuickSearchPage);
+        Assert.True(nextPageWasNotifiedEnabled);
+    }
+
     private sealed class SearchFixture : IAsyncDisposable
     {
         private readonly string _databasePath;
@@ -107,21 +129,25 @@ public sealed class QuickSearchConcurrencyRegressionTests
         public CalendarRepository Repository { get; }
         public MainViewModel ViewModel { get; }
 
-        public static async Task<SearchFixture> CreateAsync()
+        public static async Task<SearchFixture> CreateAsync(int eventCount = 1)
         {
             var databasePath = Path.Combine(Path.GetTempPath(), $"quick-search-race-{Guid.NewGuid():N}.db");
             var repository = new CalendarRepository(databasePath);
             await repository.InitializeAsync();
             var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             var searchYear = viewModel.CurrentMonth.Year;
-            await repository.SaveEventAsync(new CalendarEvent
+            for (var index = 0; index < eventCount; index++)
             {
-                Id = "alpha-event",
-                CalendarId = "primary",
-                Title = "alpha",
-                Start = new DateTimeOffset(searchYear, 5, 15, 9, 0, 0, TimeSpan.Zero),
-                End = new DateTimeOffset(searchYear, 5, 15, 10, 0, 0, TimeSpan.Zero)
-            });
+                var start = new DateTimeOffset(searchYear, 5, 15, 9, 0, 0, TimeSpan.Zero).AddMinutes(index * 30);
+                await repository.SaveEventAsync(new CalendarEvent
+                {
+                    Id = $"alpha-event-{index:D3}",
+                    CalendarId = "primary",
+                    Title = $"alpha {index:D3}",
+                    Start = start,
+                    End = start.AddMinutes(30)
+                });
+            }
             return new SearchFixture(databasePath, repository, viewModel);
         }
 

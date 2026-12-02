@@ -15,7 +15,12 @@ public sealed partial class MainViewModel
     public bool IsQuickSearchRunning
     {
         get => _isQuickSearchRunning;
-        private set => SetProperty(ref _isQuickSearchRunning, value);
+        private set
+        {
+            if (!SetProperty(ref _isQuickSearchRunning, value)) return;
+            OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+            OnPropertyChanged(nameof(CanNextQuickSearchPage));
+        }
     }
 
     public bool CanPreviousQuickSearchPage => _quickSearchPageState.CanPreviousPage && !IsQuickSearchRunning;
@@ -202,8 +207,6 @@ public sealed partial class MainViewModel
         finally
         {
             FinishQuickSearch(cancellation);
-            OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
-            OnPropertyChanged(nameof(CanNextQuickSearchPage));
         }
     }
 
@@ -212,8 +215,6 @@ public sealed partial class MainViewModel
         Interlocked.Increment(ref _searchGeneration);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, null));
         IsQuickSearchRunning = false;
-        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
-        OnPropertyChanged(nameof(CanNextQuickSearchPage));
     }
 
     private CancellationTokenSource BeginQuickSearch(CancellationToken shutdownToken = default)
@@ -221,8 +222,6 @@ public sealed partial class MainViewModel
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(shutdownToken);
         CancelSearch(Interlocked.Exchange(ref _quickSearchCancellation, cancellation));
         IsQuickSearchRunning = true;
-        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
-        OnPropertyChanged(nameof(CanNextQuickSearchPage));
         return cancellation;
     }
 

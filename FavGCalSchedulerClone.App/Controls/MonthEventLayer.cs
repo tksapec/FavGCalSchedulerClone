@@ -49,6 +49,8 @@ public sealed class MonthEventLayer : FrameworkElement
     private static readonly Brush TodoCheckBrush = ResolveBrush("#DC2626");
 
     private readonly HashSet<CalendarEventSegment> _observedSegments = [];
+    private readonly Dictionary<CalendarEventSegment, MonthEventSegmentAutomationPeer> _automationPeers =
+        new(ReferenceEqualityComparer.Instance);
     private IList<CalendarEventSegment>? _subscribedSegments;
     private INotifyCollectionChanged? _subscribedCollection;
     private CalendarEventSegment? _toolTipSegment;
@@ -129,13 +131,47 @@ public sealed class MonthEventLayer : FrameworkElement
         }
     }
 
-    internal void InvokeAutomationSegment(CalendarEventSegment segment, bool activate = true) =>
-        SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segment, activate));
+    internal void InvokeAutomationSegment(CalendarEventSegment segment, bool activate = true)
+    {
+        if (IsAccessibleSegment(segment))
+            SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segment, activate));
+    }
 
     internal void RemoveAutomationSelection(CalendarEventSegment segment)
     {
-        if (segment.IsSelected)
+        if (IsAccessibleSegment(segment) && segment.IsSelected)
             SegmentInvoked?.Invoke(this, new MonthEventSegmentInvokedEventArgs(segment, false, isSelected: false));
+    }
+
+    internal MonthEventSegmentAutomationPeer[] GetAccessibleAutomationPeers()
+    {
+        var segments = GetAccessibleSegments();
+        var current = new HashSet<CalendarEventSegment>(segments, ReferenceEqualityComparer.Instance);
+        foreach (var stale in _automationPeers.Keys.Where(segment => !current.Contains(segment)).ToArray())
+            _automationPeers.Remove(stale);
+
+        return segments.Select(segment =>
+        {
+            if (!_automationPeers.TryGetValue(segment, out var peer))
+            {
+                peer = new MonthEventSegmentAutomationPeer(this, segment);
+                _automationPeers.Add(segment, peer);
+            }
+            return peer;
+        }).ToArray();
+    }
+
+    internal bool IsAccessibleSegment(CalendarEventSegment segment) =>
+        GetAccessibleSegments().Any(candidate => ReferenceEquals(candidate, segment));
+
+    private void NotifyAutomationTreeChanged()
+    {
+        if (FrameworkElementAutomationPeer.CreatePeerForElement(this) is MonthEventLayerAutomationPeer peer)
+        {
+            AutomationInteropProvider.RaiseStructureChangedEvent(
+                peer.Provider,
+                new StructureChangedEventArgs(StructureChangeType.ChildrenInvalidated, []));
+        }
     }
 
     internal CalendarEventSegment[] GetAccessibleSegments() => Segments?
@@ -421,6 +457,7 @@ public sealed class MonthEventLayer : FrameworkElement
 
         layer.CloseEventToolTip();
         layer.InvalidateVisual();
+        layer.NotifyAutomationTreeChanged();
     }
 
     private void MonthEventLayer_Loaded(object sender, RoutedEventArgs e)
@@ -477,6 +514,7 @@ public sealed class MonthEventLayer : FrameworkElement
         RebuildSegmentSubscriptions();
         CloseEventToolTip();
         InvalidateVisual();
+        NotifyAutomationTreeChanged();
     }
 
     private void RebuildSegmentSubscriptions()
@@ -508,6 +546,8 @@ public sealed class MonthEventLayer : FrameworkElement
             || e.PropertyName == nameof(CalendarEventSegment.IsSelected))
         {
             InvalidateVisual();
+            (FrameworkElementAutomationPeer.CreatePeerForElement(this) as MonthEventLayerAutomationPeer)
+                ?.RaiseSelectionChanged(sender as CalendarEventSegment);
         }
     }
 
@@ -564,16 +604,29 @@ internal sealed class MonthEventLayerAutomationPeer(MonthEventLayer owner) : Fra
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.List;
     public bool CanSelectMultiple => false;
     public bool IsSelectionRequired => false;
-    public IRawElementProviderSimple[] GetSelection() => owner.GetAccessibleSegments()
-        .Where(segment => segment.IsSelected)
-        .Select(segment => ProviderFromPeer(new MonthEventSegmentAutomationPeer(owner, segment)))
+    public IRawElementProviderSimple[] GetSelection() => owner.GetAccessibleAutomationPeers()
+        .Where(peer => peer.IsSelected)
+        .Select(ProviderFromPeer)
         .ToArray();
+
+    internal IRawElementProviderSimple Provider => ProviderFromPeer(this);
+
+    internal void RaiseSelectionChanged(CalendarEventSegment? segment)
+    {
+        if (segment is null) return;
+        var peer = owner.GetAccessibleAutomationPeers().FirstOrDefault(candidate => ReferenceEquals(candidate.Segment, segment));
+        if (peer is null) return;
+        peer.RaiseAutomationEvent(segment.IsSelected
+            ? AutomationEvents.SelectionItemPatternOnElementSelected
+            : AutomationEvents.SelectionItemPatternOnElementRemovedFromSelection);
+        RaiseAutomationEvent(AutomationEvents.SelectionPatternOnInvalidated);
+    }
     public override object? GetPattern(PatternInterface patternInterface) => patternInterface == PatternInterface.Selection ? this : null;
 
     protected override List<AutomationPeer>? GetChildrenCore()
     {
-        var children = owner.GetAccessibleSegments()
-            .Select(segment => (AutomationPeer)new MonthEventSegmentAutomationPeer(owner, segment))
+        var children = owner.GetAccessibleAutomationPeers()
+            .Cast<AutomationPeer>()
             .ToList();
         return children is { Count: > 0 } ? children : null;
     }
@@ -583,13 +636,14 @@ internal sealed class MonthEventSegmentAutomationPeer(MonthEventLayer owner, Cal
 {
     protected override string GetClassNameCore() => "CalendarEvent";
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+    internal CalendarEventSegment Segment => segment;
     protected override string GetNameCore() => $"{segment.Date:yyyy年M月d日} {segment.Event?.Title}".Trim();
     protected override bool IsContentElementCore() => true;
     protected override bool IsControlElementCore() => true;
     protected override List<AutomationPeer>? GetChildrenCore() => null;
     protected override Rect GetBoundingRectangleCore()
     {
-        if (segment.Lane < 0 || segment.Lane * MonthEventLayer.LanePitch >= owner.RenderSize.Height || !owner.IsVisible)
+        if (!owner.IsAccessibleSegment(segment) || !owner.IsVisible)
             return Rect.Empty;
         try
         {
