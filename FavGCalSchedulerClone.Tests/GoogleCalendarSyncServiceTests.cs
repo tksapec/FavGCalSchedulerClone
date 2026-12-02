@@ -1,5 +1,7 @@
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.App.Services;
+using System.Reflection;
 #if !CORE_RUNTIME_TESTS
 using FavGCalSchedulerClone.App.ViewModels;
 using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncService;
@@ -1166,6 +1168,57 @@ public sealed class GoogleCalendarSyncServiceTests
     }
 
     [Fact]
+    public async Task SyncAsync_ThreeWayMergeRechecksLocalRevisionImmediatelyBeforeConditionalUpdate()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "merge-race-local", CalendarId = "work", GoogleEventId = "merge-race-remote",
+            LastSyncedGoogleEtag = "merge-race-base", Title = "Base title", Location = "Base room",
+            Description = "Base description", Start = new DateTimeOffset(2026, 9, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        };
+        await repository.UpsertSyncedEventAsync(local);
+        var baseline = new Event
+        {
+            Id = local.GoogleEventId, ETag = "merge-race-base", Summary = "Base title", Location = "Base room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 1, 9),
+            End = DateTimeEvent(2026, 9, 1, 10), Status = "confirmed"
+        };
+        await repository.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", local.GoogleEventId!, "merge-race-base", 2,
+            System.Text.Json.JsonSerializer.Serialize(baseline), DateTimeOffset.UtcNow.UtcTicks));
+        var edited = await repository.FindEventByIdAsync(local.Id);
+        edited!.Title = "Planned local title";
+        edited.IsDirty = true;
+        edited.DirtyFields = "Title";
+        await repository.SaveEventAsync(edited);
+        api.UpsertRemote("work", new Event
+        {
+            Id = local.GoogleEventId, ETag = "merge-race-remote-etag", Summary = "Base title", Location = "Google room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 1, 9),
+            End = DateTimeEvent(2026, 9, 1, 10), Status = "confirmed"
+        });
+
+        var proxy = DispatchProxy.Create<ICalendarSyncRepository, MutatingSyncRepositoryProxy>();
+        var proxyState = (MutatingSyncRepositoryProxy)proxy;
+        proxyState.Inner = repository;
+        proxyState.MutateLocalEventId = local.Id;
+        var result = await new FavGCalSchedulerClone.App.Services.GoogleCalendarSyncEngine(proxy, api).SyncAsync(settings);
+
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
+        var stored = await repository.FindEventByIdAsync(local.Id);
+        Assert.Equal("Latest concurrent title", stored!.Title);
+        Assert.True(stored.IsDirty);
+        Assert.Equal("Base title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+        Assert.Null(await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Fact]
     public async Task SyncAsync_RecurrenceSplitCreatesFutureMasterAndMovesExceptionBeforeShorteningSource()
     {
         var repository = await CreateRepositoryAsync();
@@ -1293,6 +1346,55 @@ public sealed class GoogleCalendarSyncServiceTests
         {
             Assert.Equal(1, result.Conflicts);
         }
+    }
+
+    [Fact]
+    public async Task SyncAsync_UnsupportedRemoteTimeChangeIsHeldInsteadOfPreferLocalWholeEventOverwrite()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = new CalendarEvent
+        {
+            Id = "unsupported-time-local", CalendarId = "work", GoogleEventId = "unsupported-time-remote",
+            LastSyncedGoogleEtag = "unsupported-time-base", Title = "Base title", Location = "Room",
+            Description = "Details", Start = new DateTimeOffset(2026, 9, 3, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        };
+        await repository.UpsertSyncedEventAsync(local);
+        var baseline = new Event
+        {
+            Id = local.GoogleEventId, ETag = "unsupported-time-base", Summary = "Base title", Location = "Room",
+            Description = "Details", Start = DateTimeEvent(2026, 9, 3, 9),
+            End = DateTimeEvent(2026, 9, 3, 10), Status = "confirmed"
+        };
+        await repository.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", local.GoogleEventId!, "unsupported-time-base", 2,
+            System.Text.Json.JsonSerializer.Serialize(baseline), DateTimeOffset.UtcNow.UtcTicks));
+        var edited = await repository.FindEventByIdAsync(local.Id);
+        edited!.Title = "Local title";
+        edited.IsDirty = true;
+        edited.DirtyFields = "Title";
+        await repository.SaveEventAsync(edited);
+        api.UpsertRemote("work", new Event
+        {
+            Id = local.GoogleEventId, ETag = "unsupported-time-remote-etag", Summary = "Base title", Location = "Room",
+            Description = "Details", Start = DateTimeEvent(2026, 9, 4, 9),
+            End = DateTimeEvent(2026, 9, 4, 10), Status = "confirmed"
+        });
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var remote = api.EventsByCalendar["work"][local.GoogleEventId!];
+        var stored = await repository.FindEventByIdAsync(local.Id);
+
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
+        Assert.Equal(4, remote.Start.DateTimeDateTimeOffset!.Value.Day);
+        Assert.Equal("Local title", stored!.Title);
+        Assert.True(stored.IsDirty);
+        Assert.Null(await repository.GetSyncTokenAsync("work"));
     }
 
     [Fact]
@@ -3602,6 +3704,42 @@ public sealed class GoogleCalendarSyncServiceTests
     private static EventDateTime DateTimeEvent(int year, int month, int day, int hour)
     {
         return new EventDateTime { DateTimeDateTimeOffset = new DateTimeOffset(year, month, day, hour, 0, 0, TimeSpan.Zero) };
+    }
+
+    public class MutatingSyncRepositoryProxy : DispatchProxy
+    {
+        public ICalendarSyncRepository Inner { get; set; } = null!;
+        public string MutateLocalEventId { get; set; } = string.Empty;
+        private int _didMutate;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod is null) throw new ArgumentNullException(nameof(targetMethod));
+            var result = targetMethod.Invoke(Inner, args);
+            if (targetMethod.Name == nameof(ICalendarSyncRepository.FindSyncEventSnapshotAsync)
+                && result is Task<SyncEventSnapshot?> snapshotTask)
+            {
+                return MutateAfterSnapshotReadAsync(snapshotTask);
+            }
+
+            return result;
+        }
+
+        private async Task<SyncEventSnapshot?> MutateAfterSnapshotReadAsync(Task<SyncEventSnapshot?> snapshotTask)
+        {
+            var snapshot = await snapshotTask;
+            if (Interlocked.Exchange(ref _didMutate, 1) == 0)
+            {
+                var current = await Inner.FindEventByIdAsync(MutateLocalEventId)
+                    ?? throw new InvalidOperationException("The synthetic local event disappeared during the test.");
+                current.Title = "Latest concurrent title";
+                current.IsDirty = true;
+                current.DirtyFields = "Title";
+                await Inner.SaveEventAsync(current);
+            }
+
+            return snapshot;
+        }
     }
 
     private sealed class FakeGoogleCalendarApi : IGoogleCalendarApi, IConditionalGoogleCalendarClient

@@ -773,6 +773,18 @@ public class GoogleCalendarSyncEngine
                             $"信頼済みsnapshot上で同一テキスト項目が競合しています。設定: {settings.SyncConflictPolicy}"));
                         continue;
                     }
+                    if (textMergePreview == TextMergeExecutionResult.SkippedLocalChanged)
+                    {
+                        conflictItems.Add(ToPreviewItem(calendarId, localEvent, "conflict",
+                            "Preview中にローカル予定または同期基準が更新されました。最新状態を再読込して再試行します。"));
+                        continue;
+                    }
+                    if (textMergePreview == TextMergeExecutionResult.SkippedUnsupportedFields)
+                    {
+                        conflictItems.Add(ToPreviewItem(calendarId, localEvent, "conflict",
+                            "日時・繰り返し・ToDo・通知などの変更が同時に検出されました。予定単位の自動上書きを停止し、両方の値を確認してください。"));
+                        continue;
+                    }
                 }
 
                 var wasNotFound = resolved.NotFoundLocalIds.Contains(localEvent.Id);
@@ -842,6 +854,18 @@ public class GoogleCalendarSyncEngine
                                 "信頼済みsnapshotを基準に件名・場所・説明の3-way mergeを条件付き更新予定。")
                                 with { FieldDiffs = BuildFieldDiffs(local, remoteEvent, "ThreeWayMerge") };
                             pushItems.Add(mergeItem);
+                            continue;
+                        }
+                        if (textMergePreview == TextMergeExecutionResult.SkippedLocalChanged)
+                        {
+                            conflictItems.Add(ToPreviewItem(calendarId, local, "conflict",
+                                "Preview中にローカル予定または同期基準が更新されました。最新状態を再読込して再試行します。"));
+                            continue;
+                        }
+                        if (textMergePreview == TextMergeExecutionResult.SkippedUnsupportedFields)
+                        {
+                            conflictItems.Add(ToPreviewItem(calendarId, local, "conflict",
+                                "日時・繰り返し・ToDo・通知などの変更が同時に検出されました。予定単位の自動上書きを停止し、両方の値を確認してください。"));
                             continue;
                         }
                         if (planItem.Action == SyncPlanAction.SkipConflict)
@@ -1836,7 +1860,9 @@ public class GoogleCalendarSyncEngine
         var currentRemote = GoogleEventMapper.FromGoogleEvent(remote, calendarId);
         if (!IsTextOnlyMergeCandidate(baseline, local, currentRemote))
         {
-            return TextMergeExecutionResult.NotApplicable;
+            return HasUnsupportedConcurrentChanges(baseline, local, currentRemote)
+                ? TextMergeExecutionResult.SkippedUnsupportedFields
+                : TextMergeExecutionResult.NotApplicable;
         }
 
         var merged = ThreeWayTextMerge.Merge(
@@ -1857,6 +1883,10 @@ public class GoogleCalendarSyncEngine
 
         if (isPreview)
         {
+            if (!await IsCurrentTextMergeInputAsync(local, snapshot, accountBindingId, calendarId, cancellationToken))
+            {
+                return TextMergeExecutionResult.SkippedLocalChanged;
+            }
             return TextMergeExecutionResult.Applied;
         }
 
@@ -1870,6 +1900,10 @@ public class GoogleCalendarSyncEngine
             payload.Summary = title;
             payload.Location = location;
             payload.Description = description;
+            if (!await IsCurrentTextMergeInputAsync(local, snapshot, accountBindingId, calendarId, cancellationToken))
+            {
+                return TextMergeExecutionResult.SkippedLocalChanged;
+            }
             var updated = await UpdateEventAsync(client, calendarId, remote.Id!, payload, remote.ETag, cancellationToken);
             if (!string.Equals(updated.Id, remote.Id, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(updated.ETag))
             {
@@ -1900,6 +1934,35 @@ public class GoogleCalendarSyncEngine
         }
     }
 
+    private async Task<bool> IsCurrentTextMergeInputAsync(
+        CalendarEvent plannedLocal,
+        SyncEventSnapshot plannedSnapshot,
+        string accountBindingId,
+        string calendarId,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var latestLocal = await _repository.FindEventByIdAsync(plannedLocal.Id);
+        if (latestLocal is null
+            || latestLocal.UpdatedAt.UtcTicks != plannedLocal.UpdatedAt.UtcTicks
+            || !latestLocal.IsDirty
+            || latestLocal.IsDeleted
+            || !string.Equals(latestLocal.Id, plannedLocal.Id, StringComparison.Ordinal)
+            || !string.Equals(latestLocal.CalendarId, calendarId, StringComparison.Ordinal)
+            || !string.Equals(latestLocal.GoogleEventId, plannedLocal.GoogleEventId, StringComparison.Ordinal)
+            || !string.Equals(latestLocal.LastSyncedGoogleEtag, plannedLocal.LastSyncedGoogleEtag, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var latestSnapshot = await _repository.FindSyncEventSnapshotAsync(
+            plannedLocal.Id, accountBindingId, calendarId, plannedLocal.GoogleEventId ?? string.Empty);
+        return latestSnapshot is not null
+            && latestSnapshot.SchemaVersion == plannedSnapshot.SchemaVersion
+            && string.Equals(latestSnapshot.ETag, plannedSnapshot.ETag, StringComparison.Ordinal)
+            && string.Equals(latestSnapshot.FieldsJson, plannedSnapshot.FieldsJson, StringComparison.Ordinal);
+    }
+
     private static bool IsTextOnlyMergeCandidate(CalendarEvent baseline, CalendarEvent local, CalendarEvent remote)
     {
         if (!local.IsDirty || local.IsDeleted || local.IsTodoLike || baseline.IsTodoLike || remote.IsTodoLike
@@ -1926,9 +1989,38 @@ public class GoogleCalendarSyncEngine
         && string.Equals(left.ColorId, right.ColorId, StringComparison.Ordinal)
         && string.Equals(left.RecurrenceJson, right.RecurrenceJson, StringComparison.Ordinal)
         && left.IsDeleted == right.IsDeleted
+        && left.IsTodoLike == right.IsTodoLike
+        && left.ReminderMinutesBeforeStart == right.ReminderMinutesBeforeStart
+        && left.IsAppReminderEnabled == right.IsAppReminderEnabled
+        && left.IsGoogleEmailReminderEnabled == right.IsGoogleEmailReminderEnabled
+        && left.EffectiveAppReminderMinutesBeforeStart.SequenceEqual(right.EffectiveAppReminderMinutesBeforeStart)
+        && left.EffectiveGoogleEmailReminderMinutesBeforeStart.SequenceEqual(right.EffectiveGoogleEmailReminderMinutesBeforeStart)
         && left.IsRecurrenceException == right.IsRecurrenceException
         && string.Equals(left.RecurringEventId, right.RecurringEventId, StringComparison.Ordinal)
         && left.OriginalStart?.UtcTicks == right.OriginalStart?.UtcTicks;
+
+    private static bool HasUnsupportedConcurrentChanges(CalendarEvent baseline, CalendarEvent local, CalendarEvent remote)
+    {
+        var localTextChanged = !SameTextFields(baseline, local);
+        var remoteTextChanged = !SameTextFields(baseline, remote);
+        var localNonTextChanged = !SameNonTextFields(baseline, local);
+        var remoteNonTextChanged = !SameNonTextFields(baseline, remote);
+        if (!((localTextChanged || localNonTextChanged) && (remoteTextChanged || remoteNonTextChanged)))
+        {
+            return false;
+        }
+
+        return localNonTextChanged
+            || remoteNonTextChanged
+            || local.IsTodoLike || baseline.IsTodoLike || remote.IsTodoLike
+            || HasRecurrence(local) || HasRecurrence(baseline) || HasRecurrence(remote)
+            || local.IsDeleted || baseline.IsDeleted || remote.IsDeleted;
+    }
+
+    private static bool SameTextFields(CalendarEvent left, CalendarEvent right) =>
+        string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+        && string.Equals(left.Location, right.Location, StringComparison.Ordinal)
+        && string.Equals(left.Description, right.Description, StringComparison.Ordinal);
 
     private static SyncEventSnapshot? CreateRemoteSnapshot(
         string localEventId, string accountBindingId, string calendarId, Event remote)
@@ -2027,6 +2119,18 @@ public class GoogleCalendarSyncEngine
                     continue;
                 }
                 if (mergeOutcome == TextMergeExecutionResult.SkippedConflict)
+                {
+                    skipped++;
+                    conflicts++;
+                    continue;
+                }
+                if (mergeOutcome == TextMergeExecutionResult.SkippedLocalChanged)
+                {
+                    skipped++;
+                    conflicts++;
+                    continue;
+                }
+                if (mergeOutcome == TextMergeExecutionResult.SkippedUnsupportedFields)
                 {
                     skipped++;
                     conflicts++;
@@ -3005,6 +3109,8 @@ internal enum TextMergeExecutionResult
     NotApplicable,
     Applied,
     SkippedConflict,
+    SkippedLocalChanged,
+    SkippedUnsupportedFields,
     Failed
 }
 
