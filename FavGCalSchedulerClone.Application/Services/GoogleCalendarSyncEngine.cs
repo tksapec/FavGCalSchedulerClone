@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.Core.Services;
@@ -124,16 +126,32 @@ public class GoogleCalendarSyncEngine
 
     public Task<SyncResult> SyncAsync(AppSettings settings, CancellationToken cancellationToken = default)
     {
-        return SyncAsync(settings, refreshReminderMetadataAfterSync: false, cancellationToken,
-            allowUntrustedConflictPolicyOverride: true);
+        return SyncAsync(settings, refreshReminderMetadataAfterSync: false, cancellationToken);
+    }
+
+    [Obsolete("Untrusted conflict overrides now require an approval created from the exact reviewed SyncPreview.")]
+    public Task<SyncResult> SyncAsync(
+        AppSettings settings,
+        bool refreshReminderMetadataAfterSync,
+        CancellationToken cancellationToken,
+        bool allowUntrustedConflictPolicyOverride)
+    {
+        if (allowUntrustedConflictPolicyOverride)
+        {
+            return Task.FromException<SyncResult>(new InvalidOperationException(
+                "A boolean cannot authorize sync conflicts. Create an approval from the confirmed preview."));
+        }
+
+        return SyncAsync(settings, refreshReminderMetadataAfterSync, cancellationToken, previewApproval: null);
     }
 
     public async Task<SyncResult> SyncAsync(
         AppSettings settings,
         bool refreshReminderMetadataAfterSync,
         CancellationToken cancellationToken = default,
-        bool allowUntrustedConflictPolicyOverride = true)
+        SyncPreviewApproval? previewApproval = null)
     {
+        var approvedConflicts = ConsumeValidApproval(previewApproval, settings);
         var startedAt = DateTimeOffset.Now;
         EnsureOAuthSettings(settings);
 
@@ -195,7 +213,7 @@ public class GoogleCalendarSyncEngine
                 reminderDefaults,
                 settings.AdoptGoogleEmailRemindersAsLocalNotifications,
                 cancellationToken,
-                allowUntrustedConflictPolicyOverride);
+                approvedConflicts);
             pushed += execution.Pushed;
             pulled += execution.Pulled;
             skipped += execution.Skipped;
@@ -268,12 +286,34 @@ public class GoogleCalendarSyncEngine
         return result;
     }
 
+    private static HashSet<SyncConflictApprovalItem> ConsumeValidApproval(
+        SyncPreviewApproval? approval,
+        AppSettings settings)
+    {
+        if (approval is null || !approval.TryConsume())
+        {
+            return [];
+        }
+
+        var bindingId = settings.GoogleCalendarSyncBinding?.BindingId;
+        if (string.IsNullOrWhiteSpace(bindingId)
+            || !string.Equals(approval.AccountBindingId, bindingId, StringComparison.Ordinal)
+            || approval.ConflictPolicy != settings.SyncConflictPolicy
+            || settings.SyncConflictPolicy == SyncConflictPolicy.SkipLocalDirty)
+        {
+            return [];
+        }
+
+        return approval.Items.ToHashSet();
+    }
+
     public async Task<SyncResult> SyncDirtyEventsAsync(
         AppSettings settings,
         IReadOnlySet<string> localIds,
         CancellationToken cancellationToken = default,
-        bool allowUntrustedConflictPolicyOverride = true)
+        SyncPreviewApproval? previewApproval = null)
     {
+        var approvedConflicts = ConsumeValidApproval(previewApproval, settings);
         var startedAt = DateTimeOffset.Now;
         EnsureOAuthSettings(settings);
 
@@ -349,7 +389,7 @@ public class GoogleCalendarSyncEngine
                 reminderDefaults,
                 settings.AdoptGoogleEmailRemindersAsLocalNotifications,
                 cancellationToken,
-                allowUntrustedConflictPolicyOverride);
+                approvedConflicts);
             pushed += execution.Pushed;
             pulled += execution.Pulled;
             skipped += execution.Skipped;
@@ -373,6 +413,22 @@ public class GoogleCalendarSyncEngine
         await SaveFailureDiagnosticsAsync(failures, localIds);
         await SaveSyncResultAsync(result, settings.EnableSyncDiagnostics);
         return result;
+    }
+
+    [Obsolete("Untrusted conflict overrides now require an approval created from the exact reviewed SyncPreview.")]
+    public Task<SyncResult> SyncDirtyEventsAsync(
+        AppSettings settings,
+        IReadOnlySet<string> localIds,
+        CancellationToken cancellationToken,
+        bool allowUntrustedConflictPolicyOverride)
+    {
+        if (allowUntrustedConflictPolicyOverride)
+        {
+            return Task.FromException<SyncResult>(new InvalidOperationException(
+                "A boolean cannot authorize sync conflicts. Create an approval from the confirmed preview."));
+        }
+
+        return SyncDirtyEventsAsync(settings, localIds, cancellationToken, previewApproval: null);
     }
 
     public async Task<SyncResult> DiscardLocalChangesAsync(AppSettings settings, IReadOnlySet<string> localIds, CancellationToken cancellationToken = default)
@@ -673,6 +729,7 @@ public class GoogleCalendarSyncEngine
         var pullItems = new List<SyncPreviewItem>();
         var deleteItems = new List<SyncPreviewItem>();
         var conflictItems = new List<SyncPreviewItem>();
+        var untrustedConflictApprovals = new List<SyncConflictApprovalItem>();
         var errorItems = new List<SyncPreviewItem>();
         var calendars = new List<SyncCalendarDiagnostic>();
         var dirtyEvents = await _repository.LoadDirtyEventsAsync();
@@ -795,6 +852,7 @@ public class GoogleCalendarSyncEngine
                     }
                     if (textMergePreview == TextMergeExecutionResult.SkippedUntrustedBaseline)
                     {
+                        untrustedConflictApprovals.Add(CreateConflictApprovalItem(calendarId, localEvent, conflictRemote));
                         conflictItems.Add(ToPreviewItem(calendarId, localEvent, "conflict",
                             $"信頼できる同期基準snapshotまたはremote identity/ETagを確認できないため、自動上書きを保留します。競合方針: {settings.SyncConflictPolicy}。両方の値を確認してください。")
                             with { FieldDiffs = BuildFieldDiffs(localEvent, GoogleEventMapper.FromGoogleEvent(conflictRemote, calendarId), "UntrustedBaselineConflict") });
@@ -885,6 +943,7 @@ public class GoogleCalendarSyncEngine
                         }
                         if (textMergePreview == TextMergeExecutionResult.SkippedUntrustedBaseline)
                         {
+                            untrustedConflictApprovals.Add(CreateConflictApprovalItem(calendarId, local, googleEvent));
                             conflictItems.Add(ToPreviewItem(calendarId, local, "conflict",
                                 $"信頼できる同期基準snapshotまたはremote identity/ETagを確認できないため、自動上書きを保留します。競合方針: {settings.SyncConflictPolicy}。両方の値を確認してください。")
                                 with { FieldDiffs = BuildFieldDiffs(local, remoteEvent, "UntrustedBaselineConflict") });
@@ -945,7 +1004,9 @@ public class GoogleCalendarSyncEngine
 
         return new SyncPreview(DateTimeOffset.Now, pushItems, pullItems, deleteItems, conflictItems, errorItems, calendars)
         {
-            ConflictPolicy = settings.SyncConflictPolicy
+            ConflictPolicy = settings.SyncConflictPolicy,
+            AccountBindingId = settings.GoogleCalendarSyncBinding?.BindingId,
+            UntrustedConflictApprovals = untrustedConflictApprovals
         };
     }
 
@@ -2228,7 +2289,7 @@ public class GoogleCalendarSyncEngine
         IReadOnlyDictionary<string, IReadOnlyList<GoogleReminderOverride>> reminderDefaults,
         bool adoptEmailRemindersAsLocalNotifications,
         CancellationToken cancellationToken,
-        bool allowUntrustedConflictPolicyOverride)
+        IReadOnlySet<SyncConflictApprovalItem> approvedConflicts)
     {
         var pushed = 0;
         var pulled = 0;
@@ -2249,12 +2310,35 @@ public class GoogleCalendarSyncEngine
                     client, calendarId, accountBindingId, conflictLocal, conflictRemote,
                     conflictPolicy, cancellationToken, failures: failures);
                 if (mergeOutcome == TextMergeExecutionResult.SkippedUntrustedBaseline
-                    && allowUntrustedConflictPolicyOverride)
+                    && await IsPreviewApprovedConflictStillCurrentAsync(calendarId, item, approvedConflicts, cancellationToken))
                 {
-                    // The WPF host opts in only after preview confirmation. The
-                    // public default remains compatible for direct legacy callers;
-                    // hosts requiring conservative behavior must pass false.
-                    mergeOutcome = TextMergeExecutionResult.NotApplicable;
+                    var approvalStillCurrent = true;
+                    if (item.Action == SyncPlanAction.PullRemote)
+                    {
+                        try
+                        {
+                            var latestRemote = await client.GetEventAsync(calendarId, conflictRemote.Id!, cancellationToken);
+                            approvalStillCurrent = string.Equals(latestRemote.ETag, conflictRemote.ETag, StringComparison.Ordinal);
+                            if (approvalStillCurrent)
+                            {
+                                executableItem = item with { RemoteEvent = latestRemote };
+                            }
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            failures.Add(CreatePullFailureDiagnostic(calendarId, conflictRemote.Id, null, ex,
+                                "PreviewApprovalRevalidation", "競合承認後のGoogle予定の再確認に失敗しました。"));
+                            failed++;
+                            continue;
+                        }
+                    }
+
+                    if (approvalStillCurrent)
+                    {
+                        // A confirmed preview authorizes this exact local revision
+                        // and remote ETag only. New or changed conflicts remain held.
+                        mergeOutcome = TextMergeExecutionResult.NotApplicable;
+                    }
                 }
                 if (mergeOutcome == TextMergeExecutionResult.Applied)
                 {
@@ -2480,6 +2564,76 @@ public class GoogleCalendarSyncEngine
             failures.Add(CreatePullFailureDiagnostic(calendarId, syncToken, pageToken, ex, "Pull", ex.Message));
             return new RemoteDelta([], null, false, RemoteSyncMode.Incremental, null);
         }
+    }
+
+    private async Task<bool> IsPreviewApprovedConflictStillCurrentAsync(
+        string calendarId,
+        SyncPlanItem item,
+        IReadOnlySet<SyncConflictApprovalItem> approvedConflicts,
+        CancellationToken cancellationToken)
+    {
+        if (item.LocalEvent is not { } local
+            || item.RemoteEvent is not { } remote
+            || string.IsNullOrWhiteSpace(remote.Id)
+            || string.IsNullOrWhiteSpace(remote.ETag))
+        {
+            return false;
+        }
+
+        var expected = new SyncConflictApprovalItem(
+            calendarId, local.Id, remote.Id, remote.ETag, CreateLocalConflictFingerprint(local));
+        if (!approvedConflicts.Contains(expected))
+        {
+            return false;
+        }
+
+        // Re-read immediately before allowing the configured policy to act. The
+        // repository's subsequent compare-and-swap and Google If-Match checks
+        // protect the remaining execution window.
+        var currentLocal = await _repository.FindEventByIdAsync(local.Id);
+        cancellationToken.ThrowIfCancellationRequested();
+        return currentLocal is not null
+            && string.Equals(currentLocal.CalendarId, calendarId, StringComparison.Ordinal)
+            && string.Equals(currentLocal.GoogleEventId, remote.Id, StringComparison.Ordinal)
+            && string.Equals(CreateLocalConflictFingerprint(currentLocal), expected.LocalFingerprint, StringComparison.Ordinal);
+    }
+
+    private static SyncConflictApprovalItem CreateConflictApprovalItem(string calendarId, CalendarEvent local, Event remote) => new(
+        calendarId, local.Id, remote.Id ?? string.Empty, remote.ETag, CreateLocalConflictFingerprint(local));
+
+    private static string CreateLocalConflictFingerprint(CalendarEvent item)
+    {
+        var snapshot = new
+        {
+            item.Id,
+            item.CalendarId,
+            item.GoogleEventId,
+            item.LastSyncedGoogleEtag,
+            UpdatedAtUtcTicks = item.UpdatedAt.UtcTicks,
+            item.DirtyFields,
+            item.Title,
+            item.Description,
+            item.Location,
+            StartUtcTicks = item.Start.UtcTicks,
+            StartOffsetTicks = item.Start.Offset.Ticks,
+            EndUtcTicks = item.End.UtcTicks,
+            EndOffsetTicks = item.End.Offset.Ticks,
+            item.StartTimeZoneId,
+            item.EndTimeZoneId,
+            item.IsAllDay,
+            item.ColorId,
+            item.RecurrenceJson,
+            item.IsDeleted,
+            item.IsTodoLike,
+            item.ReminderMinutesBeforeStart,
+            AppReminders = item.AppReminderMinutesBeforeStart.Order().ToArray(),
+            EmailReminders = item.GoogleEmailReminderMinutesBeforeStart.Order().ToArray(),
+            item.RecurringEventId,
+            item.RecurringParentId,
+            item.OriginalStart,
+            item.IsRecurrenceException
+        };
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(snapshot))));
     }
 
     private async Task<ResolvedSyncPlan> ResolveSyncPlanAsync(

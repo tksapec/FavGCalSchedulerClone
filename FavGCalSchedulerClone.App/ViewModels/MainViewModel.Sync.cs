@@ -192,7 +192,7 @@ public sealed partial class MainViewModel
             }
 
             var settings = CreateSettingsSnapshot();
-            var previewWasConfirmed = false;
+            SyncPreviewApproval? previewApproval = null;
             if (settings.ShowSyncPreviewBeforeManualSync && _confirmManualSyncPreviewAsync is not null)
             {
                 var preview = await CreateSyncPreviewAsync();
@@ -201,13 +201,13 @@ public sealed partial class MainViewModel
                     Status = "同期をキャンセルしました。";
                     return null;
                 }
-                previewWasConfirmed = true;
+                previewApproval = preview.CreateApproval();
             }
 
             return await SynchronizeAsync(
                 reportErrors: true,
                 SyncInvocationKind.Manual,
-                allowUntrustedConflictPolicyOverride: previewWasConfirmed);
+                previewApproval: previewApproval);
         }
         finally
         {
@@ -304,8 +304,7 @@ public sealed partial class MainViewModel
         var targetIds = localIds.ToHashSet(StringComparer.Ordinal);
         await EnsureGoogleIdentityIntegrityAsync(targetIds);
         var result = await _syncService.SyncDirtyEventsAsync(
-            CreateSettingsSnapshot(), targetIds,
-            allowUntrustedConflictPolicyOverride: false);
+            CreateSettingsSnapshot(), targetIds);
         await RefreshCalendarAsync();
         Status = $"{result.Message} / 未同期残数 {(await _repository.LoadDirtyEventsAsync()).Count}";
         return result;
@@ -425,7 +424,7 @@ public sealed partial class MainViewModel
     private async Task<SyncResult?> SynchronizeAsync(
         bool reportErrors,
         SyncInvocationKind invocationKind,
-        bool allowUntrustedConflictPolicyOverride = false)
+        SyncPreviewApproval? previewApproval = null)
     {
         if (Volatile.Read(ref _databaseMaintenanceInProgress) != 0)
         {
@@ -500,7 +499,7 @@ public sealed partial class MainViewModel
             var result = await _syncService.SyncAsync(
                 syncSettings,
                 refreshReminderMetadataAfterSync: invocationKind == SyncInvocationKind.Manual,
-                allowUntrustedConflictPolicyOverride: allowUntrustedConflictPolicyOverride);
+                previewApproval: previewApproval);
             var finishedAt = DateTimeOffset.Now;
             SettingsPersistenceRequest settingsSnapshot;
             lock (_settingsStateLock)

@@ -29,11 +29,47 @@ public sealed record SyncPreview(
     IReadOnlyList<SyncCalendarDiagnostic> Calendars)
 {
     public SyncConflictPolicy ConflictPolicy { get; init; } = SyncConflictPolicy.SkipLocalDirty;
+    public string? AccountBindingId { get; init; }
+    public IReadOnlyList<SyncConflictApprovalItem> UntrustedConflictApprovals { get; init; } = [];
     public int PushCount => PushItems.Count;
     public int PullCount => PullItems.Count;
     public int DeleteCount => DeleteItems.Count;
     public int ConflictCount => ConflictItems.Count;
     public int ErrorCount => ErrorItems.Count;
+
+    /// <summary>Creates a one-use authorization for only the untrusted conflicts shown in this preview.</summary>
+    internal SyncPreviewApproval CreateApproval() => new(
+        AccountBindingId,
+        ConflictPolicy,
+        UntrustedConflictApprovals.ToArray());
+}
+
+public sealed record SyncConflictApprovalItem(
+    string CalendarId,
+    string LocalId,
+    string GoogleEventId,
+    string? RemoteETag,
+    string LocalFingerprint);
+
+public sealed class SyncPreviewApproval
+{
+    private int _consumed;
+
+    internal SyncPreviewApproval(
+        string? accountBindingId,
+        SyncConflictPolicy conflictPolicy,
+        IReadOnlyList<SyncConflictApprovalItem> items)
+    {
+        AccountBindingId = accountBindingId;
+        ConflictPolicy = conflictPolicy;
+        Items = Array.AsReadOnly(items.ToArray());
+    }
+
+    public string? AccountBindingId { get; }
+    public SyncConflictPolicy ConflictPolicy { get; }
+    public IReadOnlyList<SyncConflictApprovalItem> Items { get; }
+
+    internal bool TryConsume() => Interlocked.Exchange(ref _consumed, 1) == 0;
 }
 
 public sealed record SyncPreviewItem(

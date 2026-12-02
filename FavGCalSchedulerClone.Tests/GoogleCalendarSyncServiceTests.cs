@@ -1134,6 +1134,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "remote-matching",
+            ETag = "reviewed-etag",
             Summary = "Google change",
             Start = DateTimeEvent(2026, 8, 3, 9),
             End = DateTimeEvent(2026, 8, 3, 10),
@@ -1146,10 +1147,12 @@ public sealed class GoogleCalendarSyncServiceTests
         var preview = await service.PreviewAsync(settings);
 
         Assert.Contains(preview.ConflictItems, item => item.LocalId == local.Id);
+        var approval = preview.CreateApproval();
+        RearmPreviewEvents(preview, api);
 
         await repository.SaveSyncTokenAsync("work", "stale-token");
         api.StaleSyncTokens.Add("stale-token");
-        var result = await service.SyncAsync(settings);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         Assert.Equal(expectedPushed, result.Pushed);
         Assert.Equal(expectedSkipped, result.Skipped);
@@ -1189,6 +1192,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "policy-remote",
+            ETag = "policy-etag",
             Summary = "Google title",
             Description = "Google description",
             Start = DateTimeEvent(2026, 7, 1, 9),
@@ -1196,8 +1200,12 @@ public sealed class GoogleCalendarSyncServiceTests
             Status = "confirmed"
         });
         var service = new GoogleCalendarSyncService(repository, api);
+        var plannedPreview = await service.PreviewAsync(settings);
+        Assert.Contains(plannedPreview.UntrustedConflictApprovals, item => item.LocalId == local.Id);
+        RearmPreviewEvents(plannedPreview, api);
+        var approval = plannedPreview.CreateApproval();
 
-        var result = await service.SyncAsync(settings);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         var stored = await repository.FindEventByIdAsync(local.Id);
         Assert.NotNull(stored);
@@ -1232,6 +1240,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "planned-etag",
             Summary = "Google title",
             Start = DateTimeEvent(2026, 7, 2, 9),
             End = DateTimeEvent(2026, 7, 2, 10),
@@ -1239,10 +1248,14 @@ public sealed class GoogleCalendarSyncServiceTests
             Attendees = [new EventAttendee { Email = "guest@example.test" }]
         });
         var service = new GoogleCalendarSyncService(repository, api);
+        var plannedPreview = await service.PreviewAsync(settings);
+        Assert.Contains(plannedPreview.UntrustedConflictApprovals, item => item.LocalId == local.Id);
+        RearmPreviewEvents(plannedPreview, api);
+        var approval = plannedPreview.CreateApproval();
 
-        var result = await service.SyncAsync(settings);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
-        Assert.Equal(0, result.Failed);
+        Assert.True(result.Failed == 0, string.Join(" | ", api.Operations));
         var remote = api.EventsByCalendar["work"][local.GoogleEventId];
         Assert.Equal("Local title", remote.Summary);
         Assert.Contains(remote.Attendees!, attendee => attendee.Email == "guest@example.test");
@@ -1603,6 +1616,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "failed-plan-etag",
             Summary = "Google title",
             Start = DateTimeEvent(2026, 7, 3, 9),
             End = DateTimeEvent(2026, 7, 3, 10),
@@ -1643,6 +1657,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "failed-planned-etag",
             Summary = "Google title",
             Start = DateTimeEvent(2026, 7, 4, 9),
             End = DateTimeEvent(2026, 7, 4, 10),
@@ -1650,7 +1665,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        var result = await service.SyncAsync(settings);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         Assert.Equal(1, result.Failed);
         Assert.Equal("old-token", await repository.GetSyncTokenAsync("work"));
@@ -1830,6 +1846,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "same-id",
+            ETag = "work-same-id-etag",
             Summary = "work remote",
             Start = DateTimeEvent(2026, 1, 5, 9),
             End = DateTimeEvent(2026, 1, 5, 10),
@@ -1847,6 +1864,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("private", new Event
         {
             Id = "same-id",
+            ETag = "private-same-id-etag",
             Summary = "private remote old",
             Start = DateTimeEvent(2026, 1, 5, 11),
             End = DateTimeEvent(2026, 1, 5, 12),
@@ -1854,7 +1872,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        await service.SyncAsync(settings);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         Assert.Equal("work remote", api.EventsByCalendar["work"]["same-id"].Summary);
         Assert.Equal("private local update", api.EventsByCalendar["private"]["same-id"].Summary);
@@ -1973,6 +1992,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "recurrence-etag",
             Summary = "remote master",
             Start = DateTimeEvent(2026, 8, 3, 9),
             End = DateTimeEvent(2026, 8, 3, 10),
@@ -1980,7 +2000,9 @@ public sealed class GoogleCalendarSyncServiceTests
             Recurrence = ["RRULE:FREQ=DAILY;COUNT=9"]
         });
 
-        await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         var recurrence = api.EventsByCalendar["work"][local.GoogleEventId].Recurrence;
         Assert.Equal(expectedRule, recurrence?.SingleOrDefault());
@@ -2044,6 +2066,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "remote-unmanaged",
+            ETag = "unmanaged-etag",
             Summary = "remote title",
             Start = DateTimeEvent(2026, 7, 1, 9),
             End = DateTimeEvent(2026, 7, 1, 10),
@@ -2060,7 +2083,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        await service.SyncAsync(settings);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         var updated = api.EventsByCalendar["work"]["remote-unmanaged"];
         Assert.Equal("local title", updated.Summary);
@@ -2100,7 +2124,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        var result = await service.SyncAsync(settings);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         Assert.Equal(1, result.Failed);
         Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
@@ -2238,13 +2263,16 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "initial-conflict-etag",
             Summary = "remote title",
             Start = DateTimeEvent(2026, 8, 1, 9),
             End = DateTimeEvent(2026, 8, 1, 10),
             Status = "confirmed"
         });
 
-        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         Assert.Equal(expectedPushed, result.Pushed);
         Assert.Equal(expectedPulled, result.Pulled);
@@ -2359,15 +2387,19 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = local.GoogleEventId,
+            ETag = "dirty-conflict-etag",
             Summary = "remote title",
             Start = DateTimeEvent(2026, 8, 2, 9),
             End = DateTimeEvent(2026, 8, 2, 10),
             Status = "confirmed"
         });
 
-        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncDirtyEventsAsync(
             settings,
-            new HashSet<string>(StringComparer.Ordinal) { local.Id });
+            new HashSet<string>(StringComparer.Ordinal) { local.Id },
+            previewApproval: approval);
 
         Assert.Equal(expectedPushed, result.Pushed);
         Assert.Equal(expectedPulled, result.Pulled);
@@ -2458,13 +2490,15 @@ public sealed class GoogleCalendarSyncServiceTests
         }
 
         var service = new GoogleCalendarSyncService(repository, api);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
         var result = syncPath == "DirtyOnly"
-            ? await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id })
-            : await service.SyncAsync(settings);
+            ? await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id }, previewApproval: approval)
+            : await service.SyncAsync(settings, refreshReminderMetadataAfterSync: false, previewApproval: approval);
 
         var isTrueConflict = etagState != "Unchanged";
-        var shouldPull = isTrueConflict && policy == SyncConflictPolicy.PreferGoogle;
-        var shouldSkip = isTrueConflict && policy == SyncConflictPolicy.SkipLocalDirty;
+        var canAuthorize = true;
+        var shouldPull = isTrueConflict && canAuthorize && policy == SyncConflictPolicy.PreferGoogle;
+        var shouldSkip = isTrueConflict && (policy == SyncConflictPolicy.SkipLocalDirty || !canAuthorize);
         var shouldPush = !shouldPull && !shouldSkip;
         var stored = (await repository.FindEventByIdAsync(local.Id))!;
 
@@ -2523,8 +2557,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.Operations.Clear();
 
         var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(
-            settings, new HashSet<string>(StringComparer.Ordinal) { local.Id },
-            allowUntrustedConflictPolicyOverride: false);
+            settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
 
         Assert.Equal(0, result.Pushed);
         Assert.Equal(0, result.Pulled);
@@ -2536,6 +2569,214 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal("local title", stored.Title);
         Assert.Equal("remote title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
     }
+
+    [Fact]
+    public async Task ConfirmedPreviewApproval_DoesNotAuthorizeConflictAddedAfterPreview()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var reviewed = CreateUntrustedConflict("reviewed", "reviewed-remote");
+        await repository.SaveEventAsync(reviewed);
+        api.UpsertRemote("work", CreateRemoteConflict(reviewed.GoogleEventId!, "remote reviewed"));
+        var service = new GoogleCalendarSyncService(repository, api);
+
+        var preview = await service.PreviewAsync(settings);
+        Assert.Contains(preview.UntrustedConflictApprovals, item => item.LocalId == reviewed.Id);
+        var approval = preview.CreateApproval();
+
+        var addedAfterPreview = CreateUntrustedConflict("late", "late-remote");
+        await repository.SaveEventAsync(addedAfterPreview);
+        api.UpsertRemote("work", CreateRemoteConflict(addedAfterPreview.GoogleEventId!, "remote late"));
+
+        var result = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { reviewed.Id, addedAfterPreview.Id },
+            previewApproval: approval);
+
+        Assert.Equal(1, result.Pushed);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(1, result.Conflicts);
+        Assert.Equal("local reviewed", api.EventsByCalendar["work"][reviewed.GoogleEventId!].Summary);
+        Assert.Equal("remote late", api.EventsByCalendar["work"][addedAfterPreview.GoogleEventId!].Summary);
+        Assert.True((await repository.FindEventByIdAsync(addedAfterPreview.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task ConfirmedPreviewApproval_IsInvalidatedWhenReviewedLocalRevisionChanges()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = CreateUntrustedConflict("review-revision", "review-revision-remote");
+        await repository.SaveEventAsync(local);
+        api.UpsertRemote("work", CreateRemoteConflict(local.GoogleEventId!, "remote title"));
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = (await service.PreviewAsync(settings)).CreateApproval();
+
+        var changedLocal = (await repository.FindEventByIdAsync(local.Id))!;
+        changedLocal.Title = "edited after confirmation";
+        await repository.SaveEventAsync(changedLocal);
+        api.ChangedRemoteKeys.Add($"work:{local.GoogleEventId}");
+
+        var result = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { local.Id },
+            previewApproval: approval);
+
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(0, result.Pulled);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal("edited after confirmation", (await repository.FindEventByIdAsync(local.Id))!.Title);
+        Assert.Equal("remote title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+    }
+
+    [Fact]
+    public async Task ConfirmedPreviewApproval_IsInvalidatedWhenRemoteEtagChanges()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferGoogle;
+        var local = CreateUntrustedConflict("review-remote-etag", "review-remote-etag-remote");
+        await repository.SaveEventAsync(local);
+        api.UpsertRemote("work", CreateRemoteConflict(local.GoogleEventId!, "remote preview title"));
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = (await service.PreviewAsync(settings)).CreateApproval();
+        var changedRemote = CreateRemoteConflict(local.GoogleEventId!, "remote changed title");
+        changedRemote.ETag = "new-etag";
+        api.UpsertRemote("work", changedRemote);
+
+        var result = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { local.Id },
+            previewApproval: approval);
+
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(0, result.Pulled);
+        Assert.Equal(1, result.Skipped);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Equal("remote changed title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+    }
+
+    [Theory]
+    [InlineData("binding")]
+    [InlineData("policy")]
+    public async Task ConfirmedPreviewApproval_IsInvalidatedWhenBindingOrPolicyChanges(string change)
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var local = CreateUntrustedConflict($"review-{change}-change", $"review-{change}-remote");
+        await repository.SaveEventAsync(local);
+        api.UpsertRemote("work", CreateRemoteConflict(local.GoogleEventId!, "remote title"));
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = (await service.PreviewAsync(settings)).CreateApproval();
+
+        if (change == "binding")
+        {
+            settings.GoogleCalendarSyncBinding = settings.GoogleCalendarSyncBinding! with
+            {
+                BindingId = Guid.NewGuid().ToString("N")
+            };
+        }
+        else
+        {
+            settings.SyncConflictPolicy = SyncConflictPolicy.PreferGoogle;
+        }
+
+        var result = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { local.Id },
+            previewApproval: approval);
+
+        Assert.Equal(0, result.Pushed);
+        Assert.Equal(0, result.Pulled);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(1, result.Conflicts);
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Equal("remote title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+    }
+
+    [Fact]
+    public async Task ConfirmedPreviewApproval_CannotBeReusedForAnotherReviewedConflict()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = SyncConflictPolicy.PreferLocal;
+        var first = CreateUntrustedConflict("review-one-use-first", "review-one-use-first-remote");
+        var second = CreateUntrustedConflict("review-one-use-second", "review-one-use-second-remote");
+        await repository.SaveEventAsync(first);
+        await repository.SaveEventAsync(second);
+        api.UpsertRemote("work", CreateRemoteConflict(first.GoogleEventId!, "remote first"));
+        api.UpsertRemote("work", CreateRemoteConflict(second.GoogleEventId!, "remote second"));
+        var service = new GoogleCalendarSyncService(repository, api);
+        var preview = await service.PreviewAsync(settings);
+        Assert.Equal(2, preview.UntrustedConflictApprovals.Count);
+        RearmPreviewEvents(preview, api);
+        var approval = preview.CreateApproval();
+
+        var firstResult = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { first.Id },
+            previewApproval: approval);
+        var secondResult = await service.SyncDirtyEventsAsync(
+            settings,
+            new HashSet<string>(StringComparer.Ordinal) { second.Id },
+            previewApproval: approval);
+
+        Assert.Equal(1, firstResult.Pushed);
+        Assert.Equal(0, secondResult.Pushed);
+        Assert.Equal(1, secondResult.Skipped);
+        Assert.Equal(1, secondResult.Conflicts);
+        Assert.Equal("local review-one-use-first", api.EventsByCalendar["work"][first.GoogleEventId!].Summary);
+        Assert.Equal("remote second", api.EventsByCalendar["work"][second.GoogleEventId!].Summary);
+        Assert.True((await repository.FindEventByIdAsync(second.Id))!.IsDirty);
+    }
+
+    [Fact]
+    public async Task LegacyBooleanConflictOverride_IsRejectedInsteadOfAuthorizingUnreviewedChanges()
+    {
+        var repository = await CreateRepositoryAsync();
+        var service = new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi());
+        var settings = CreateSettings("work");
+
+#pragma warning disable CS0618
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SyncAsync(
+            settings, refreshReminderMetadataAfterSync: false, CancellationToken.None,
+            allowUntrustedConflictPolicyOverride: true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SyncDirtyEventsAsync(
+            settings, new HashSet<string>(StringComparer.Ordinal), CancellationToken.None,
+            allowUntrustedConflictPolicyOverride: true));
+#pragma warning restore CS0618
+    }
+
+    private static CalendarEvent CreateUntrustedConflict(string localId, string remoteId) => new()
+    {
+        Id = localId,
+        CalendarId = "work",
+        GoogleEventId = remoteId,
+        LastSyncedGoogleEtag = "etag-before-remote-edit",
+        Title = $"local {localId}",
+        Start = new DateTimeOffset(2026, 8, 5, 9, 0, 0, TimeSpan.Zero),
+        End = new DateTimeOffset(2026, 8, 5, 10, 0, 0, TimeSpan.Zero),
+        IsDirty = true,
+        DirtyFields = "Title"
+    };
+
+    private static Event CreateRemoteConflict(string id, string title) => new()
+    {
+        Id = id,
+        ETag = "etag-after-remote-edit",
+        Summary = title,
+        Start = DateTimeEvent(2026, 8, 5, 9),
+        End = DateTimeEvent(2026, 8, 5, 10),
+        Status = "confirmed"
+    };
 
     [Theory]
     [InlineData(SyncConflictPolicy.SkipLocalDirty)]
@@ -3115,6 +3356,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "remote-description-match",
+            ETag = "description-match-etag",
             Summary = local.Title,
             Description = "remote description",
             Location = local.Location,
@@ -3124,7 +3366,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id }, previewApproval: approval);
 
         Assert.Equal(1, result.Pushed);
         Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
@@ -3159,6 +3402,7 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event
         {
             Id = "remote-description-failure",
+            ETag = "description-failure-etag",
             Summary = local.Title,
             Description = "remote description",
             Start = DateTimeEvent(2026, 1, 8, 15),
@@ -3167,7 +3411,8 @@ public sealed class GoogleCalendarSyncServiceTests
         });
         var service = new GoogleCalendarSyncService(repository, api);
 
-        var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { local.Id }, previewApproval: approval);
 
         Assert.Equal(1, result.Failed);
         Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
@@ -3751,7 +3996,8 @@ public sealed class GoogleCalendarSyncServiceTests
 
         var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-no-etag" });
 
-        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
         Assert.Empty(api.ConditionalDeleteEtags);
         Assert.Contains("remote-delete-no-etag", api.EventsByCalendar["work"].Keys);
         Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
@@ -3775,9 +4021,12 @@ public sealed class GoogleCalendarSyncServiceTests
         api.UpsertRemote("work", new Event { Id = local.GoogleEventId, ETag = "new-etag", Summary = local.Title,
             Start = new EventDateTime { DateTimeDateTimeOffset = local.Start }, End = new EventDateTime { DateTimeDateTimeOffset = local.End } });
 
-        var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-precondition" });
+        var service = new GoogleCalendarSyncService(repository, api);
+        var approval = await ConfirmPreviewAsync(service, settings, api);
+        var result = await service.SyncDirtyEventsAsync(settings, new HashSet<string>(StringComparer.Ordinal) { "delete-precondition" }, previewApproval: approval);
 
         Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Skipped);
         Assert.Equal(1, result.Conflicts);
         Assert.Single(api.ConditionalDeleteEtags);
         Assert.Contains("remote-delete-precondition", api.EventsByCalendar["work"].Keys);
@@ -3804,7 +4053,8 @@ public sealed class GoogleCalendarSyncServiceTests
         var result = await new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(
             settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
 
-        Assert.Equal(1, result.Failed);
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(1, result.Skipped);
         Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
         Assert.Equal("local edit", (await repository.FindEventByIdAsync(local.Id))!.Title);
         Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
@@ -3897,6 +4147,28 @@ public sealed class GoogleCalendarSyncServiceTests
             SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty,
             GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
         };
+    }
+
+    private static async Task<SyncPreviewApproval> ConfirmPreviewAsync(
+        GoogleCalendarSyncService service,
+        AppSettings settings,
+        FakeGoogleCalendarApi api)
+    {
+        var preview = await service.PreviewAsync(settings);
+        RearmPreviewEvents(preview, api);
+        return preview.CreateApproval();
+    }
+
+    private static void RearmPreviewEvents(SyncPreview preview, FakeGoogleCalendarApi api)
+    {
+        foreach (var item in preview.PushItems
+                     .Concat(preview.PullItems)
+                     .Concat(preview.DeleteItems)
+                     .Concat(preview.ConflictItems)
+                     .Where(item => !string.IsNullOrWhiteSpace(item.GoogleEventId)))
+        {
+            api.ChangedRemoteKeys.Add($"{item.CalendarId}:{item.GoogleEventId}");
+        }
     }
 
     private static EventDateTime DateTimeEvent(int year, int month, int day, int hour)
