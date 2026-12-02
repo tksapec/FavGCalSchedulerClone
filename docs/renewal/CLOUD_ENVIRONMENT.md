@@ -84,3 +84,7 @@ Phase 3A追加検証: `.NET SDK 10.0.404`; `DOTNET_ROOT=/workspace/.dotnet ./scr
 PowerShell 7.7.0の公式GitHub配布archiveを取得し、SHA-256 `c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb`を照合して`/tmp/phase8ef-pwsh`へ展開した。PATH/system package/configは変更していない。`/tmp`上のPowerShellとdotnet wrapper/cache/checkoutはセッション後の保持対象ではなく、再作成時は再取得・再検証が必要。SDKは.NET 10.0.404を使用。
 
 一時checkout `/tmp/phase8ef-release-work`で`publish-release.ps1`のFDD/SCD `win-x64`を実行した。初回は隔離checkoutへのファイル配置ミスでduplicate source warningsが出たため、一時ファイルだけを除去して再実行し、正常結果を得た。MSBuild child-node異常終了回避の`/tmp/phase8ef-tools/dotnet` wrapper（restore/publishへ`-m:1`追加）も再現用一時ファイルで、リポジトリ・system PATHには保存していない。FDD/SCD出力、manifest/hash検証とfailure injectionの根拠は`PROJECT_STATUS.md`および`ISSUE_REGISTER.csv` I-027。Windowsでの起動、署名、release公開は行っていない。
+
+## Phase 8K measured environment (2026-12-02)
+
+Linux runtime benchmark ran on Debian GNU/Linux 13, x64, SQLite 3.53.4, .NET runtime 10.0.15. Available SDKs: 9.0.318, 10.0.101, 10.0.404. Available runtimes include Microsoft.NETCore.App 9.0.20, 10.0.1, 10.0.15 and Microsoft.AspNetCore.App equivalents. The benchmark compares production SQLite paging behavior using synthetic records only. It is not a Windows UI benchmark.

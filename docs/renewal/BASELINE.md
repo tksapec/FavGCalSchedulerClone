@@ -100,3 +100,7 @@ No package, TFM, database schema, Google auth/client_secret mechanism, OAuth sco
 ### Final release-script revalidation for Phase 8G (2026-12-02)
 
 PowerShell 7.7.0 official Linux x64 archive was downloaded to `/tmp`, matched the previously recorded SHA-256 `c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb`, and extracted without system installation. On an isolated source copy of the Phase 8G working tree, `scripts/publish-release.ps1` completed for win-x64 FDD and SCD. FDD manifest lists 29 payload files and SHA256SUMS contains 30 records including the manifest; every manifest file hash was recomputed. SCD manifest lists 483 payload files and SHA256SUMS contains 484 records including the manifest; all hashes were recomputed. Output stayed under `/tmp`; no Windows launch/signing/release publication. A temporary `dotnet` wrapper adds `-m:1` to restore/publish to avoid the previously documented MSBuild child-node issue.
+
+## Phase 8K–8L post-change baseline (2026-12-02)
+
+On starting revision `0799859db38d200dd5fe5168bad16a19d42e2c2a`, restored and ran Linux Core suite after CSV/search/reminder changes: 411 passed, 0 failed, 0 skipped. Release Windows-targeted build succeeded with 0 warnings/errors. Fresh isolated FDD/SCD regeneration succeeded and all SHA256SUMS entries passed: FDD 29 payload/30 entries, SCD 483 payload/484 entries. Executables were not run on Windows. Current source audit manifest is 360 paths, 309 complete / 51 partial / 0 uninspected; baseline 282-path historical manifest is not rewritten.

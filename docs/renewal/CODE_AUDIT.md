@@ -79,3 +79,11 @@ UIは既存WPFの月/週/日、ToDo一覧、shortcut、bulk edit、sync/backup�
 二次起動mutex IPC実装とCloud protocol testを追加。Windows named-pipe ACL/activation/foreground behaviorは未確認なのでI-022を解決済みにしない。Restore notification attempt mergeはevent ID/calendar/revision identityを確認し、異revision snoozeの混入を防いだ。
 
 App sourceの追加静的監査で、`GoogleCalendarExportCompareService.LoadFromZipAsync`はZIP entry count/展開byteの上限なしでICSを全件`ReadToEndAsync`することを確認した。選択するローカルfile入力に対するメモリ圧迫の潜在riskとしてI-032を起票。再現実験や悪用を確認したわけではない。
+
+## Phase 8K current static-audit delta (2026-12-02)
+
+`CalendarCsvService` moved to `FavGCalSchedulerClone.Core` to permit production parsing/import tests on Linux without WPF. CSV parser bounds the actual stream read and rejects malformed structure; MainViewModel now previews and requires explicit confirmation before partial import, and commits stable Google-create intents atomically with events. `CalendarRepository.SearchEventsPageAsync` counts rows in its fingerprint pass instead of a second count query. `ProductionReminderServiceTests` add retry/snooze success and blocking-notifier shutdown drain. These current-source deltas and test assertions are recorded in `AUDIT_COVERAGE_CURRENT.csv` / `TEST_CLASSIFICATION.csv`. Current coverage is 309/360 complete; 51 paths remain partial. Changed 1,844-line MainWindow code-behind and 2,486-line repository remain partial because only changed/related paths were reviewed, not the entire file. Static status is separate from Windows runtime acceptance.
+
+### Current-to-baseline path crosswalk (Phase 8K, 2026-12-02)
+
+Baseline `AUDIT_COVERAGE.csv` retains 282 exact historical paths (193 complete/89 partial). The current manifest has 360 paths (309 complete/51 partial). There are 281 same-name paths: baseline complete 192 remain complete, one becomes partial; baseline partial 42 remain partial and 46 become complete. The current-only cohort has 79 paths (71 complete/8 partial). The missing baseline App CSV service path was moved into Core and is counted among current-only paths. This yields 309 complete and 51 partial without rewriting the historical baseline.

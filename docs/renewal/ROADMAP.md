@@ -60,3 +60,7 @@ Cloud Linux上でCalendarWeekNumberのCore.Testsを実行できるnet9 Core/net1
 - 3C: 未着手。snapshot persistenceのみ。純merge/sync pathは未接続で既存whole-event policyが残る。
 
 次の優先順: (1) account/calendar bindingの確認導線と不一致時write/token更新停止、(2) legacy dirty/create ambiguityとduplicate Google mappingの明示診断・resolve/hold、(3) new event save/create intentのproduction atomic integration + outbox sync. ここが合成DB/復元/競合テストで通るまで3B/3Cへ進まない。
+
+## Phase 8K–8L current status (2026-12-02)
+
+Current inventory: 360 files, 309 complete / 51 partial / 0 uninspected (current CSV is the source of truth). Phase 8K CSV preview/safety, search one-pass count+fingerprint, and reminder retry/snooze/stop tests are implemented and Cloud tested. Phase 8K–8L is not closed: broad A2/A3 static review and the restore process-restart, notification persistence-failure, Windows acceptance and remaining feature matrices are open.

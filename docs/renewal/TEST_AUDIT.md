@@ -162,3 +162,16 @@ All 57 test sources previously marked 未調査 were read in full and individual
 Release `FavGCalSchedulerClone.Core.Tests` full run: **385 passed / 0 failed / 0 skipped**. Eight targeted approval/legacy API cases cover late-added conflict, local revision, remote ETag, binding/policy/calendar change, one-use approval reuse, and rejection of explicit legacy bool authorization. The full suite also exercises synthetic SQLite restore failure preserving prior DB/WAL/SHM, Core notification ledger restart-to-OutcomeUnknown/automatic retry block/explicit retry policy, and restore-state merge cases.
 
 Five previously unlisted Core test sources were read end-to-end and added to `TEST_CLASSIFICATION.csv` / coverage: `CalendarEventTests` (A), `CsvCellSanitizerTests` (A), `GoogleCalendarTimeZoneCoreTests` (A), `RepositoryPathIsolationTests` (B), and `TodoMarkerServiceTests` (A). They call production behavior and are not source-string tests. The 385-test run is Core.Tests only. Windows-targeted WPF/service integration tests compile in Release but were not executed on Linux; in particular notification service claim/delivery/database-failure injection remains open.
+
+## Phase 8K Core verification (2026-12-02)
+
+`CalendarCsvImportSafetyTests` adds seven production-parser/SQLite tests: quoted multiline parsing and errors, bounded size/field/record inputs, one-shot preview snapshot despite file replacement, formula-safe roundtrip, existing/duplicate ID rejection, and rollback of event insert when intent save fails. `ProductionReminderServiceTests` add explicit retry/snooze state transitions and StopAsync drain of an in-flight blocking notifier. `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test` passed 411/411, 0 skipped. Windows-targeted tests were compiled only; actual file picker, notification OS host and WPF runtime were not tested.
+
+## Phase 8K remaining source review slice (2026-12-02)
+
+`RepositoryAtomicityCoreTests.cs` (4 behavior facts/27 asserts) was read fully and is included in the 411-pass Linux Core suite. It tests unchanged Todo/recurrence snapshot acceptance, stale selected-row rejection/preservation, stale synced upsert rejection, and atomic tag rollback. `BulkEventOperationRegressionTests.cs` (9 facts/60 asserts) was also read fully; assertions cover bulk update/delete counts, Todo reminder exclusion, generated recurrence/missing target handling, and dirty/tombstone state. Its MainViewModel/SQLite cases compile in the Linux→Windows cross-build but the Windows test assembly was not executed. Static review found the fixture creates per-test GUID SQLite paths without clearing pools or deleting DB/WAL/SHM files; logged as I-034, not fixed here.
+
+
+## Phase 8K fixture cleanup follow-up (2026-12-02)
+
+`SyncEditRaceRegressionTests` and `BulkEventOperationRegressionTests` now implement class disposal that clears SQLite pools and removes their per-test DB/WAL/SHM paths. The former is source-linked and executed in the 411-pass Linux suite. The latter depends on MainViewModel/WPF and was only compile-verified in the Release Windows-targeted build, so actual Windows temp-directory cleanup remains unverified. I-034 tracks this remaining evidence limitation.

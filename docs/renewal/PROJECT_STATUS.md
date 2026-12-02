@@ -1,5 +1,17 @@
 ﻿# Phase 8I～8J Cloud exit gate update (2026-12-02)
 
+# Phase 8K～8L remaining closure (2026-12-02)
+
+開発ブランチ `renewal/develop`、作業開始SHA `0799859db38d200dd5fe5168bad16a19d42e2c2a`。指示書SHA `e1fe93da3834cac8c610e621a4fe157331e62e28` のCOMMON/8I–8J/8K–8Lを参照専用で確認し、指示書ブランチはmergeしていない。アプリのTFM、NuGet、client_secret認証方式、DB schemaは変更なし。実Google/OAuth/ユーザーDBおよびGitHub Actionsは不使用。
+
+- **CSV import safety**: CSV parserをWPF非依存Coreへ移し、実読取サイズ・フィールド・レコードの上限、構文/型エラー診断、全行previewを実装。UIはpreview後に利用者が有効行の取込を明示承認し、保存先calendarと同期予定を確認する。承認時はpreviewの不変snapshotを一度だけ保存し、同時に発生したevent ID競合をtransaction内で拒否。eventとstable Google create intentは同一transactionで保存する。キャンセル・承認なし・重複・上限超過はDBを書き換えない。合成データCore testsを追加。
+- **Search**: 通常予定DBページ検索で、別COUNT queryを結果fingerprint scan内の行数集計に統合。read transaction、filter/order、snapshot fingerprint、LIMIT/OFFSET、キャンセル契約は維持。synthetic SQLite 1k/10k/100kでID/順序parityを確認。100k first pageはmedian 160.47→152.05ms、allocation 52.43→32.62MB。一方next pageは151.88→156.19msと約2.8%遅く、100kでのallocationは約37.8%減。小規模も時間回帰があるため一律高速化とは結論しない。recurrence fallback、QuickSearch、全件fingerprint scanは残る。
+- **Reminder reliability**: 本番Core reminder serviceに対し、retry/snooze state遷移とin-flight notifierを待つshutdown drainの合成動作testを追加。DB保存故障の全matrix、Windows notifierは未完。
+- **Audit**: current manifest 360 paths中 **309監査完了 / 51部分調査 / 0未調査**。開始時69 partialから18 pathsを完了へ移行。新規/変更pathもcurrent ledgerへ反映。全静的監査は未完了であり、Google sync engine、repository、App/UI、Windows test等の部分調査を残す。
+- **Validation**: Linux Core suite **411 passed / 0 failed / 0 skipped**（テストfixtureのSQLite一時DB cleanup修正を含む）。Windows向けRelease cross-buildは最終確認を実施予定。検索benchmark結果は上記のとおり。隔離PowerShell Linux環境でwin-x64 FDD/SCD配布スクリプトを実行し、FDD 29 payload/30 checksum entryおよびSCD 483 payload/484 checksum entryのSHA256を全件検証。Windows実行、署名、復元プロセス再起動/電源断故障注入は未確認。依存脆弱性はNuGet公式VulnerabilityInfoの取得時点snapshotで32 unique ID-versionとの一致0。NuGet CLI例外は未解決扱いとし、feed外/将来情報や全runtime/nativeの適用性を「脆弱性なし」とは判定しない。
+
+Phase 8K–8Lの完了条件は**未達**。CSV実装と通常予定検索の最適化、Linux動作test、配布hash検証は進んだが、残51 pathsの静的監査、再起動をまたぐbackup recovery fault matrix、通知DB保存故障matrixおよびWindows実機受入が残る。
+
 開発ブランチ `renewal/develop`、開始SHA `257c221741cb5954ca0d909fe9856e0e306b92cd`。指示書SHA `f9efcc45b0e8988b6d6807ee86592909634eb519` と親指示書を `renewal/instructions` から取得し、参照のみで確認。指示書ブランチはmergeしていない。開始作業ツリーはclean。
 
 - 現行監査台帳: 359ファイル（監査完了290 / 部分調査69 / 未調査0）。基準282ファイル: 完了193 / 部分89 / 未調査0。静的監査完了はWindows動作受入を意味しない。今回新規 `DatabaseRestoreRecoveryJournal.cs` を追加。残69件は `AUDIT_COVERAGE_CURRENT.csv` の部分調査行を参照。
@@ -259,3 +271,23 @@ Start SHA `a4d49768eb91ec9ecebb53208604a498c38f9f5c`; branch `renewal/develop`; 
 最終Cloud配布確認: `/tmp`隔離環境に公式PowerShell 7.7.0をchecksum検証後展開し、現作業treeから作成した一時copyでFDD/SCD win-x64 `publish-release.ps1`を実行。FDDはmanifest 29 files/`SHA256SUMS` 30 records、SCDは483 files/484 recordsで全hash照合成功。publish出力は`/tmp`に留め、署名・公開・Windows起動はしていない。
 
 監査: 過去Phase管理文書14件を歴史資料として精読し、current inventoryを358件（265完了/93部分/0未調査）へ更新。Current source/testに残る部分監査があるため全ファイル監査完了とはしない。Google実アカウント/client_secret/token/user DB、Windows実機、power-loss/ACL/disk-fullは未検証。
+
+# Phase 8K–8L Cloud closure update (2026-12-02)
+
+開発branch `renewal/develop`、作業開始SHA `0799859db38d200dd5fe5168bad16a19d42e2c2a`。指示書SHA `e1fe93da3834cac8c610e621a4fe157331e62e28`からCOMMON/8I–8J/8K–8Lを参照専用で読解。現行main/指示branchへのmergeなし。
+
+## 完了した具体slice
+
+- **CSV import (I-019)**: production `CalendarCsvService`をCoreへ配置し、Linuxから同一実装を直接テスト可能にした。単一bounded file streamで10 MiB、25,000 data rows、64 KiB/field、32 columnsを制限し、引用改行/escaped quote、malformed quote拒否、重複header検出、安全な行エラーを実装。UIで読込preview・行数/エラー件数を出し、エラー行を除いて継続するときも明示確定を要求する。キャンセルは保存なし。確定は読み直しではなく同じ解析snapshotを一度だけ消費し、新規Google予定intentも同一SQLite transactionに保存。既存event ID/孤立create intent/重複IDは拒否。Formula-safe exportは維持。合成Core tests 7件。
+- **Search page (I-009)**: `SearchEventsPageAsync`で重複したCOUNT scanを除き、fingerprint走査中の件数集計に統合。同じread transaction、filter/order/page/cancel/snapshot契約を保持。synthetic SQLite 1k/10k/100kでID/order parityを確認。100k first-page median 160.47→152.05ms、managed allocation 52.43→32.62MB。次ページは151.88→156.19msとわずかに遅く、割当量は同程度減少。1kでも時間回帰があるため、全規模で高速化したとは扱わない。全体行fingerprint、recurrence fallback、QuickSearch、Windows UIは未完。
+- **Notifications (I-024)**: 本番Application service + SQLiteに対し、明示retry/snoozeの遷移（snooze中は送らず、期限後に送る）とStop中のblockするnotifier drainを追加試験。既存再起動/保存障害時のfail-closed試験を含めCore suite全411件成功。snoozeのDB保存失敗注入はfixtureが意図したfailureをtriggerせず、テストを除去したため未確認。Windows notification host、restore同時実行も未確認。exactly-onceは主張しない。
+- `README.md`に復元journalが残った場合の保全手順と、CSV preview/確認の挙動を追記。認証方式・NuGet・TFM/schemaは変えていない。
+
+## 監査とゲート
+
+現行manifestは**360 paths: 309 監査完了 / 51 部分調査 / 0 未調査**。基準282件は歴史値として保持する。開始時の69 partialから、MainViewModel.ImportExport、CalendarEventSearchServiceTests、GoogleEventMapper、RecurrenceExpansionService、RecurrenceExpansionServiceTests、CalendarRepositoryAtomicWriter、RepositoryAtomicityCoreTests、BulkEventOperationRegressionTests、SyncConcurrentEditClassificationRegressionTests、SyncEditRaceRegressionTestsおよび管理文書8件の読解で合計18 pathを監査完了へ移行。Core CSV parser/testは新規pathとして完了状態で追加し、旧App parser pathはCoreへ移動した。基準との差分: 同名281 path（基準完了192→完了192、基準部分89のうち42→部分/46→完了、基準完了1→部分）、current追加79 path（完了71/部分8）。合計current 309完了/51部分。大規模App/同期/repository/UI群、残Windows.Tests、歴史文書の部分調査が残るため、Phase 8K–8Lおよび全静的監査は**未完了**。変更したMainWindow code-behind、repository/reminder service等は差分を確認したがファイル全体を読み切っていないものはpartialのまま。I-034のtemp DB cleanupはSyncEditRaceでLinux実行確認、Bulk ViewModel fixtureはcross-buildのみ。
+
+- `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`: **411 passed / 0 failed / 0 skipped**。
+- `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`: Release Windows-targeted solution succeeded, 0 warnings / 0 errors. Fresh isolated FDD and SCD Windows x64 publish both succeeded from current source; FDD manifest 29 files/30 checksum entries, SCD 483/484. `sha256sum -c SHA256SUMS.txt` passed all 30 and all 484 entries. Packages stayed under `/tmp`; publish script and WPF executable were not run on Windows.
+- Release notes: official .NET 10.0.15 release (2026-11-10) states security and non-security fixes; latest 10.0 SDK 10.0.404. Release page includes .NET/ASP.NET Core/Visual Studio CVEs, but package/runtime-by-runtime applicability to this WPF app has not been classified. FDD Windows Desktop runtime 10.0.15 remains external; SCD-bundled runtime/native inventory requires generated-manifest verification. Feed-level NuGet point-in-time result from 8I (7 projects/121 rows/32 package versions, no matching ranges at retrieval) reused; dependency versions unchanged. Vulnerability CLI internal exception remains unresolved.
+- 未実施: fresh-process restore marker fault matrix; snooze persistence fault case (injection did not reproduce and was removed); Windows WPF file picker/notification/DPAPI/DPI/accessibility/tray and IPC; real Google/OAuth/user data; Actions. Windows-targeted build is compilation, not execution.

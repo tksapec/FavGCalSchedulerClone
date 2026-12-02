@@ -124,3 +124,7 @@ EventListDialogは安定順序 (Start, Title, Id) の検索結果を200件ごと
 | 100,000 | 643.45 ms / 169,052,304 B | 177.34 ms / 52,626,080 B | 先頭200 ID一致 |
 
 性能値はCloud synthetic datasetに限り、本番データやWindows PC性能を代表しない。COUNT/fingerprintが候補/一致rowをscanするためmanaged allocationは全row数に比例しうる。SQL pageからmaterializeする結果は200件以下。
+
+## Phase 8K one-pass snapshot benchmark (2026-12-02)
+
+`CalendarRepository.SearchEventsPageAsync` now increments result count while computing the ordered fingerprint in the existing matched-row scan; the separate `COUNT(*)` query is removed. Results are from the production query path on synthetic SQLite, Debian 13, SQLite 3.53.4, .NET 10.0.15, 1 warmup + 4 measured runs. All tested result IDs/order matched. At 100k total / 50k selected-calendar rows, first-page median was 160.47ms / 52,431,372 allocated bytes before vs 152.05ms / 32,624,208 after (~5.2% faster, ~37.8% fewer managed allocations). Next page was 151.88ms vs 156.19ms (~2.8% slower) with ~37.8% fewer allocations. At 1k, the new route was slower; at 10k first-page time was also slightly slower. These synthetic results support the allocation reduction but do not establish consistent latency improvement. Search culture/Japanese corpus, recurrence density, cancellation under load, Windows UI, and larger datasets were not covered. Existing full recurrence fallback remains.

@@ -94,3 +94,7 @@ Backup create UIは予定/ToDo/settingsを含む暗号化されないZIPであ�
 ## Phase 8E restore fault-injection update (2026-12-02)
 
 Core synthetic SQLite tests inject prepared-database swap failure, independent WAL/SHM displacement failure, and rollback DB move failure after the original database has been displaced. On ordinary swap failure the original DB and sidecar marker generation are restored and SQLite reads back the prior setting. If rollback DB movement itself fails, the exception includes retained recovery file paths, later WAL/SHM restore attempts continue, and the ViewModel latches database restart-required state instead of resuming reminder monitoring. This does not simulate OS process kill, disk-full, ACL denial, process power loss, or prove crash-atomic replacement. Recovery files must be preserved for manual recovery.
+
+## Phase 8K CSV import transaction boundary (2026-12-02)
+
+CSV import now parses once into a private one-use preview snapshot; replacing the source file after preview cannot alter what confirmation applies. Import confirmation rejects existing IDs or pre-existing create intents and writes local events plus stable Google create intents atomically. Synthetic SQLite tests verify collisions and event+intent rollback. The 10 MiB input, 25,000 data-row, 64 KiB field, and 32-column caps are enforced on bounded input processing. No real user database or CSV was used. Backup recovery fresh-process interruption tests remain open.

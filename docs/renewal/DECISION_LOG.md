@@ -34,3 +34,11 @@
 - D-025: schema v1→v2ではCreate operationにlocal calendar identityを追加し、remote target calendarとは別に保存する。primary alias等のlocal値を勝手に書換えず、遅延Create完了が移動後の行へ誤結合することを防ぐ。
 - D-026: Phase 8Gで通知service本体をApplicationへCompile Linkし、`IReminderRepository`を通して本番SQLite実装へ接続する。Windows WPF popup/audioは既存App adapterに残し、Cloud testsは本番service+SQLite+fake notifierを実行する。serviceの公開namespace/source pathと認証方式は維持し、通知配送とDB commitのexactly-once性は主張しない。
 - D-027: Restoreのrollback operationは互いに独立して試行する。rollbackそのものが失敗した場合は元例外・rollback errors・残存 recovery pathsを返し、アプリはRepository maintenanceを保持してrestart-requiredにする。利用者が回復ファイルを保全できる診断を優先し、自動削除しない。OS kill/power-loss atomicityは別受入れ対象。
+
+## 2026-12-02 — CSV parsing in Core and explicit import preview
+
+Moved the CSV service implementation into the platform-independent Core assembly so Linux can execute the production parser directly. File/record/field/column caps and a one-shot parse snapshot prevent unbounded reads and preview/confirm TOCTOU. UI must explicitly confirm importing valid rows when other rows fail. Existing data remains protected by atomic event+create-intent writes and duplicate ID rejection. Windows picker runtime acceptance remains separate.
+
+## 2026-12-02 — Reuse fingerprint scan for paged result count
+
+Compute total matched rows during the existing stable-order fingerprint scan and eliminate the duplicate count query. This keeps snapshot invalidation semantics intact. Benchmark evidence is mixed for latency, though large synthetic dataset allocation falls; do not claim universal speedup.
