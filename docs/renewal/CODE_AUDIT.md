@@ -1,5 +1,11 @@
 # コード監査（途中）
 
+## Phase 8A–8B closure update (2026-12-02)
+
+`AUDIT_COVERAGE.csv` の282基準pathsは **137監査完了 / 145部分調査 / 0未調査**。開始時に未調査だった57 test sourcesを全読解してA/B/C/D/Eと残存assertion・cleanup・runtime gapを`TEST_AUDIT.md`およびcoverage ledgersへ記録し、6件の過去plan/specは現行実装の証拠ではない歴史資料として全読解した。全ファイル監査完了ではない。145部分調査の実装全域確認とWindows-targeted test runtime/実機UI・通知は残る。
+
+B1 IPC: WPF startup synchronous client waitをasync化し、listenerをdispatcher外で実行、normal exit drainとnonblocking OnExit fallbackへstopを分離。Core protocol tests 6件成功。B2 search: toolbar/page/reload/closeをlatest-wins coordinatorへ統合し、bulk mutation直前にSQLite page snapshotと選択IDを再検証する。B3 ICS: Core配置のZIP parserへ実読取量/entry/event/line/property上限を追加。合成Core tests全体371件成功、Release Windows cross-build 0 warning/0 error。WPF runtime、real Google/ZIP data、Actionsは未使用。詳細は`PROJECT_STATUS.md`。
+
 ## Phase 0G〜0J 統合更新（2026-12-01）
 
 通知/常駐/起動終了の静的所見は`LIFECYCLE_REMINDER_AUDIT.md`、データフロー/依存/配布は`SECURITY_DEPENDENCY_AUDIT.md`、テスト個別分類は`TEST_CLASSIFICATION.csv`を参照。新規課題I-022〜I-028を追加。二次起動時の既存window非活性化と通知成功後のfired-state永続化窓、終了時in-flight処理のdrain不在はコード経路で確認した挙動/潜在リスクであり、障害再現ではない。ローカルDB/backup暗号化はコード上見つからずOS ACLは未確認。CLIの脆弱性一覧は内部例外で取得できず、公式feed照合は日時点の限定結果。

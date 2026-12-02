@@ -34,6 +34,7 @@ internal static class EventListDialog
         var remotePageCount = request.InitialPage.PageCount;
         var snapshotToken = request.InitialPage.SnapshotToken;
         var databasePaged = request.InitialPage.IsDatabasePaged;
+        var searchCoordinator = new LatestSearchRequestCoordinator();
         var eventItems = new ObservableCollection<CalendarEvent>(paging.CurrentItems);
         var operationGate = new AsyncOperationGate();
         var window = ui.CreateOwnedDialog(request.Title, 1180, 680);
@@ -55,6 +56,7 @@ internal static class EventListDialog
             e.Cancel = true;
             status.Text = "一括処理中は閉じられません。完了後に閉じてください。";
         };
+        window.Closed += (_, _) => searchCoordinator.Dispose();
         window.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -106,9 +108,9 @@ internal static class EventListDialog
                 UpdateStatus(status, result.TotalCount, filter, result.WasRecurrenceExpansionTruncated, result.IsDatabasePaged);
         }
         previousPage.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
-            await LoadPageAsync(request, currentFilter, remotePageIndex - 1, snapshotToken, PublishResults, status), "検索ページ");
+            await LoadPageAsync(request, currentFilter, remotePageIndex - 1, snapshotToken, PublishResults, status, searchCoordinator, window), "検索ページ");
         nextPage.Click += (_, _) => DialogAsyncGuard.Run(window, async () =>
-            await LoadPageAsync(request, currentFilter, remotePageIndex + 1, snapshotToken, PublishResults, status), "検索ページ");
+            await LoadPageAsync(request, currentFilter, remotePageIndex + 1, snapshotToken, PublishResults, status, searchCoordinator, window), "検索ページ");
         grid.SelectionChanged += (_, _) =>
         {
             var first = remoteTotal == 0 ? 0 : remotePageIndex * paging.PageSize + 1;
@@ -121,7 +123,7 @@ internal static class EventListDialog
         pageToolbar.Children.Add(nextPage);
         DockPanel.SetDock(pageToolbar, Dock.Top);
         panel.Children.Add(pageToolbar);
-        var searchToolbarState = CreateToolbar(request, eventItems, grid, status, currentFilter, filter => currentFilter = filter, PublishResults, window);
+        var searchToolbarState = CreateToolbar(request, eventItems, grid, status, currentFilter, filter => currentFilter = filter, PublishResults, window, searchCoordinator);
         var searchToolbar = searchToolbarState.Element;
         var invalidatePendingSearch = searchToolbarState.InvalidatePendingSearch;
         window.Closing += (_, _) => invalidatePendingSearch();
@@ -138,7 +140,7 @@ internal static class EventListDialog
                 try
                 {
                     await request.EditEventAsync(calendarEvent);
-                    await ReloadAsync(request, status, PublishResults, currentFilter, remotePageIndex, snapshotToken);
+                    await ReloadAsync(request, status, PublishResults, currentFilter, remotePageIndex, snapshotToken, searchCoordinator, window);
                 }
                 finally
                 {
@@ -185,7 +187,7 @@ internal static class EventListDialog
         };
 
         AddColumns(grid);
-        var bulkToolbar = CreateBulkToolbar(ui, request, grid, searchToolbar, eventItems, status, () => currentFilter, PublishResults, invalidatePendingSearch, operationGate, window);
+        var bulkToolbar = CreateBulkToolbar(ui, request, grid, searchToolbar, eventItems, status, () => currentFilter, PublishResults, invalidatePendingSearch, operationGate, window, searchCoordinator, () => (remotePageIndex, snapshotToken));
         DockPanel.SetDock(bulkToolbar, Dock.Top);
         panel.Children.Add(bulkToolbar);
         panel.Children.Add(grid);
@@ -203,7 +205,8 @@ internal static class EventListDialog
         EventListFilter initialFilter,
         Action<EventListFilter> updateCurrentFilter,
         Action<CalendarEventSearchPage, EventListFilter> publishResults,
-        Window window)
+        Window window,
+        LatestSearchRequestCoordinator searchCoordinator)
     {
         var root = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(0, 0, 0, 6) };
         var firstRow = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -217,13 +220,9 @@ internal static class EventListDialog
         var query = new TextBox { Text = initialFilter.Query, MinWidth = 240, Margin = new Thickness(0, 0, 8, 0) };
         var search = new Button { Content = "検索", MinWidth = 72 };
         var cancel = new Button { Content = "中止", MinWidth = 64, IsEnabled = false, Margin = new Thickness(4, 0, 0, 0) };
-        var searchGeneration = 0L;
-        CancellationTokenSource? activeSearch = null;
-
         void InvalidatePendingSearch()
         {
-            Interlocked.Increment(ref searchGeneration);
-            CancelSearch(Interlocked.Exchange(ref activeSearch, null));
+            searchCoordinator.Invalidate();
             cancel.IsEnabled = false;
         }
 
@@ -261,17 +260,15 @@ internal static class EventListDialog
         void SearchClick(object? sender, RoutedEventArgs e)
         {
             var nextFilter = CreateFilter(query, kind, range, startDate, endDate, calendar, initialFilter.ReferenceDate);
-            var generation = Interlocked.Increment(ref searchGeneration);
-            var cancellation = new CancellationTokenSource();
-            CancelSearch(Interlocked.Exchange(ref activeSearch, cancellation));
+            var operation = searchCoordinator.Begin();
             cancel.IsEnabled = true;
             status.Text = "検索中です。必要なら中止できます。";
             DialogAsyncGuard.Run(window, async () =>
             {
                 try
                 {
-                    var refreshed = await request.SearchPageAsync(nextFilter, 0, null, cancellation.Token);
-                    if (generation != Volatile.Read(ref searchGeneration))
+                    var refreshed = await request.SearchPageAsync(nextFilter, 0, null, operation.Token);
+                    if (!operation.IsCurrent || window.IsVisible == false)
                     {
                         return;
                     }
@@ -279,24 +276,22 @@ internal static class EventListDialog
                     publishResults(refreshed, nextFilter);
                     updateCurrentFilter(nextFilter);
                 }
-                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-                catch when (generation != Volatile.Read(ref searchGeneration))
+                catch (OperationCanceledException) when (operation.Token.IsCancellationRequested) { }
+                catch when (!operation.IsCurrent || !window.IsVisible)
                 {
                     // A superseded request must not replace a newer result or surface a stale error.
                 }
                 finally
                 {
-                    if (generation == Volatile.Read(ref searchGeneration)) cancel.IsEnabled = false;
-                    Interlocked.CompareExchange(ref activeSearch, null, cancellation);
-                    cancellation.Dispose();
+                    if (operation.IsCurrent) cancel.IsEnabled = false;
+                    operation.Dispose();
                 }
             }, "検索");
         }
 
         cancel.Click += (_, _) =>
         {
-            Interlocked.Increment(ref searchGeneration);
-            CancelSearch(Interlocked.Exchange(ref activeSearch, null));
+            searchCoordinator.Invalidate();
             cancel.IsEnabled = false;
             status.Text = "検索を中止しました。現在の結果を保持しています。";
         };
@@ -390,7 +385,9 @@ internal static class EventListDialog
         Action<CalendarEventSearchPage, EventListFilter> publishResults,
         Action invalidatePendingSearch,
         AsyncOperationGate operationGate,
-        Window window)
+        Window window,
+        LatestSearchRequestCoordinator searchCoordinator,
+        Func<(int PageIndex, string Snapshot)> getPageState)
     {
         var panel = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
         var bulkEdit = new Button { Content = "一括編集", MinWidth = 88, Height = 26, IsEnabled = request.BulkEditAsync is not null, Margin = new Thickness(0, 0, 8, 0) };
@@ -452,8 +449,11 @@ internal static class EventListDialog
 
             await RunBulkOperationAsync(async () =>
             {
+                var state = getPageState();
+                if (!await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator))
+                    return;
                 var result = await request.BulkEditAsync(ids, update);
-                await ReloadAsync(request, status, publishResults, getCurrentFilter());
+                await ReloadAsync(request, status, publishResults, getCurrentFilter(), 0, null, searchCoordinator);
                 status.Text = result.FormatStatus("一括編集", "変更");
             });
         }, "一括編集");
@@ -475,8 +475,11 @@ internal static class EventListDialog
 
             await RunBulkOperationAsync(async () =>
             {
+                var state = getPageState();
+                if (!await ConfirmSelectionStillCurrentAsync(request, ids, state.PageIndex, state.Snapshot, getCurrentFilter(), publishResults, status, searchCoordinator))
+                    return;
                 var result = await request.BulkDeleteAsync(ids);
-                await ReloadAsync(request, status, publishResults, getCurrentFilter());
+                await ReloadAsync(request, status, publishResults, getCurrentFilter(), 0, null, searchCoordinator);
                 status.Text = result.FormatStatus("一括削除", "削除");
             });
         }, "一括削除");
@@ -502,11 +505,22 @@ internal static class EventListDialog
         Action<CalendarEventSearchPage, EventListFilter> publishResults,
         EventListFilter filter,
         int pageIndex = 0,
-        string? snapshot = null)
+        string? snapshot = null,
+        LatestSearchRequestCoordinator? coordinator = null,
+        Window? window = null)
     {
-        using var cancellation = new CancellationTokenSource();
+        using var operation = coordinator?.Begin();
+        using var cancellation = operation is null ? new CancellationTokenSource() : null;
+        var token = operation?.Token ?? cancellation!.Token;
         status.Text = "編集後の結果を再読み込みしています...";
-        var refreshed = await request.SearchPageAsync(filter, pageIndex, snapshot, cancellation.Token);
+        CalendarEventSearchPage refreshed;
+        try
+        {
+            refreshed = await request.SearchPageAsync(filter, pageIndex, snapshot, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch when (operation is not null && (!operation.IsCurrent || window?.IsVisible == false)) { return; }
+        if (operation is not null && !operation.IsCurrent) return;
         publishResults(refreshed, filter);
     }
 
@@ -516,12 +530,46 @@ internal static class EventListDialog
         int pageIndex,
         string snapshot,
         Action<CalendarEventSearchPage, EventListFilter> publishResults,
-        TextBlock status)
+        TextBlock status,
+        LatestSearchRequestCoordinator coordinator,
+        Window window)
     {
-        using var cancellation = new CancellationTokenSource();
+        using var operation = coordinator.Begin();
         status.Text = "検索ページを読み込んでいます...";
-        var result = await request.SearchPageAsync(filter, pageIndex, snapshot, cancellation.Token);
+        CalendarEventSearchPage result;
+        try
+        {
+            result = await request.SearchPageAsync(filter, pageIndex, snapshot, operation.Token);
+        }
+        catch (OperationCanceledException) when (operation.Token.IsCancellationRequested) { return; }
+        catch when (!operation.IsCurrent || !window.IsVisible) { return; }
+        if (!operation.IsCurrent) return;
         publishResults(result, filter);
+    }
+
+    private static async Task<bool> ConfirmSelectionStillCurrentAsync(
+        EventListDialogRequest request,
+        IReadOnlyList<string> selectedIds,
+        int pageIndex,
+        string snapshot,
+        EventListFilter filter,
+        Action<CalendarEventSearchPage, EventListFilter> publishResults,
+        TextBlock status,
+        LatestSearchRequestCoordinator coordinator)
+    {
+        using var operation = coordinator.Begin();
+        var latest = await request.SearchPageAsync(filter, pageIndex, snapshot, operation.Token);
+        if (!operation.IsCurrent) return false;
+
+        var selected = latest.Events.Where(item => selectedIds.Contains(item.Id, StringComparer.Ordinal)).ToArray();
+        var selectionIsSame = !latest.WasInvalidated
+            && selected.Length == selectedIds.Count
+            && selected.All(item => !item.IsDeleted);
+        if (selectionIsSame) return true;
+
+        publishResults(latest, filter);
+        status.Text = "選択した行が最新データと一致しないため、一括処理を中止しました。結果を確認して再選択してください。";
+        return false;
     }
 
     private static void ReplaceEventItems(

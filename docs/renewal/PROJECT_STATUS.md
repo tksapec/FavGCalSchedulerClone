@@ -2,12 +2,26 @@
 
 開始SHA `375eaff0c1f77ab8a5a1259828890e35286c95e1`、branch `renewal/develop`。指示書SHA `5c209ce73a41cf2354f81212e2867595612a38c1`を参照のみで取得。
 
+## B2 search concurrency/selection guard and B3 ICS import limits
+
+`EventListDialog` now sends toolbar search, page movement, post-edit reload, bulk-operation preflight, and close invalidation through one latest-request coordinator. Superseded/canceled page and reload errors are discarded so stale requests cannot publish results or errors after a newer action or close. Bulk edit/delete re-query the current page snapshot before mutating; an invalidated result or missing/deleted selection aborts and refreshes the visible page. This is conservative and can ask the user to select again after any snapshot change.
+
+The coordinator is a platform-independent Core service with four behavioral tests. `CalendarEventSearchServiceTests` now also verifies SQLite snapshot invalidation and page reset after soft delete. Existing source-structure tests were updated for the coordinator API and explicitly remain non-runtime assertions.
+
+ICS ZIP loading now rejects compressed archives above 128 MiB, archives above 512 entries, more than 128 ICS entries, any expanded ICS above 32 MiB, total expanded ICS above 128 MiB, more than 250,000 events, lines above 1,000,000 characters, or more than 512 distinct properties per event. Expanded-byte caps are enforced on actual stream reads with a one-byte overflow probe; ZIP declared lengths are only an early rejection. The existing BOM-aware reader, folded-line handling, UID matching and TZID conversion remain. Caps are configurable to support synthetic boundary tests.
+
+Cloud Core.Tests: **371 passed / 0 failed / 0 skipped**; Release Windows-targeted solution cross-build succeeded with **0 warnings / 0 errors**. Windows WPF interaction, mid-stream cancellation timing, and real user ZIPs were not exercised. `ISSUE_REGISTER.csv` I-032 is implemented and synthetic-tested; I-009 notes the page selection guard and remaining full fingerprint scan. The 282-path audit manifest is now **137監査完了 / 145部分調査 / 0未調査**. All original 57 untouched Windows test sources and 6 historical plan/spec documents were read and categorized; this closes the untouched cohort, not the remaining partial static audit. New/changed Core source/tests are additionally recorded in `AUDIT_COVERAGE_DELTA.csv`.
+
+IPC B1 was separately committed and pushed as `4d2240a`. B2/B3 are implemented and validated below; this closure update is being committed and pushed separately.
+
+---
+
 ## B1 IPC close-out
 修正前はWPF `OnStartup`がIPC clientを同期待機し、`OnExit`がlistenerの`DisposeAsync`を同期待機していた。listenerの最初のawaitは`Start()`呼出し元SynchronizationContextを捕捉するため、終了dispatcher停止時に継続処理がstallする。Core testでnon-pumping context上の停止を修正前4秒timeoutとして再現。修正後はOnStartupのclient callをasync await、listenerをthreadpoolへ隔離し内部awaitをcontext-free化。通常tray shutdown drainにIPC stop/disposeを含め、OnExit fallbackは非待機`RequestStop`のみ。listener fatal errorを型名だけdebug出力し、IOException後はbackoffする。
 
 Cloud test: `SingleInstanceActivationTests` 6件が成功（6/6）。Windows Release solution cross-build 0 warning/0 error。Windows ACL、実multi-process rapid launch、foreground policy、WPF window/tray操作は未実行。GitHub Actions/Google実データ/OAuth/user DB不使用。
 
-B2ページ競合とB3 ICS bounded importは次の独立slice。監査台帳は282基準pathsとdelta pathsを継続して更新する。
+B2/B3は下記の継続sectionで実装・テスト済み。監査台帳は282基準pathsとdelta pathsを継続して更新する。
 
 ---
 

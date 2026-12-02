@@ -188,6 +188,26 @@ public sealed class CalendarEventSearchServiceTests
     }
 
     [Fact]
+    public async Task SearchPageAsync_ChangesSnapshotAndResetsToFirstPageAfterDelete()
+    {
+        await using var fixture = await SearchFixture.CreateAsync();
+        var start = new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero);
+        for (var index = 0; index < 220; index++)
+            await fixture.SaveAsync($"event-{index:D3}", start.AddMinutes(index), "meeting");
+        var filter = new EventListFilter("meeting", EventKindFilter.All, EventSearchRange.Year, start.DateTime);
+        var first = await fixture.Service.SearchPageAsync(filter, null, _ => false, 0);
+
+        var selected = first.Events[0];
+        await fixture.Repository.DeleteEventAsync(selected);
+        var stale = await fixture.Service.SearchPageAsync(filter, null, _ => false, 1, first.SnapshotToken);
+
+        Assert.True(stale.WasInvalidated);
+        Assert.Equal(0, stale.PageIndex);
+        Assert.DoesNotContain(stale.Events, item => item.Id == selected.Id);
+        Assert.Equal(219, stale.TotalCount);
+    }
+
+    [Fact]
     public async Task SearchPageAsync_UsesExactExpansionFallbackWhenRecurrenceExists()
     {
         await using var fixture = await SearchFixture.CreateAsync();

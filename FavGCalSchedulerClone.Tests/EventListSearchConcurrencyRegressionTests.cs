@@ -37,11 +37,12 @@ public sealed class EventListSearchConcurrencyRegressionTests
     {
         var source = await File.ReadAllTextAsync(SourcePath());
 
-        Assert.Contains("var searchGeneration = 0L;", source, StringComparison.Ordinal);
-        Assert.Contains("Interlocked.Increment(ref searchGeneration)", source, StringComparison.Ordinal);
-        Assert.Contains("generation != Volatile.Read(ref searchGeneration)", source, StringComparison.Ordinal);
+        Assert.Contains("LatestSearchRequestCoordinator searchCoordinator", source, StringComparison.Ordinal);
+        Assert.Contains("searchCoordinator.Begin()", source, StringComparison.Ordinal);
+        Assert.Contains("!operation.IsCurrent", source, StringComparison.Ordinal);
+        Assert.Contains("request.SearchPageAsync(nextFilter, 0, null, operation.Token)", source, StringComparison.Ordinal);
 
-        var reloadIndex = source.IndexOf("var refreshed = await request.ReloadEventsAsync(nextFilter, cancellation.Token);", StringComparison.Ordinal);
+        var reloadIndex = source.IndexOf("var refreshed = await request.SearchPageAsync(nextFilter, 0, null, operation.Token);", StringComparison.Ordinal);
         var commitIndex = source.IndexOf("updateCurrentFilter(nextFilter);", StringComparison.Ordinal);
         Assert.True(reloadIndex >= 0, "The search must load results before committing the filter.");
         Assert.True(commitIndex > reloadIndex, "The filter must be committed only after the latest search loads successfully.");
@@ -52,7 +53,7 @@ public sealed class EventListSearchConcurrencyRegressionTests
     {
         var source = await File.ReadAllTextAsync(SourcePath());
 
-        Assert.Contains("catch when (generation != Volatile.Read(ref searchGeneration))", source, StringComparison.Ordinal);
+        Assert.Contains("catch when (!operation.IsCurrent || !window.IsVisible)", source, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -73,7 +74,18 @@ public sealed class EventListSearchConcurrencyRegressionTests
         Assert.True(callbackIndex >= 0);
         var afterCallback = source[callbackIndex..];
 
-        Assert.Contains("window.Closing += (_, _) => invalidatePendingSearch();", afterCallback, StringComparison.Ordinal);
+        Assert.Contains("window.Closed += (_, _) => searchCoordinator.Dispose();", afterCallback, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BulkMutations_RevalidateTheSelectedRowsAgainstTheCurrentSearchSnapshot()
+    {
+        var source = await File.ReadAllTextAsync(SourcePath());
+
+        Assert.Equal(2, CountOccurrences(source, "ConfirmSelectionStillCurrentAsync(request, ids,"));
+        Assert.Contains("latest.WasInvalidated", source, StringComparison.Ordinal);
+        Assert.Contains("selected.Length == selectedIds.Count", source, StringComparison.Ordinal);
+        Assert.Contains("一括処理を中止しました", source, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -108,3 +108,28 @@ Cloud Linux behavior tests added: custom date range high-frequency RRULE budget 
 ## Phase 7C/8A test-source audit (2026-12-02)
 
 既存Windows test sourceを20ファイル全体読解し、behavior assertionとsource-string/structure検査を区別してAUDIT_COVERAGE.csvへ反映した。うち6ファイルはD相当のsource assertionを含み（CalendarDayTests, DescriptionClipboardRegressionTests, MonthEventLayerDragStateRegressionTests, ReminderNotifierCancellationSourceTests, SettingsAtomicSaveSourceTests, UiDiscoverabilityRegressionTests）、文字列の存在/順序をruntime挙動の証拠として扱わない。残る14ファイルはproduction helper/service/repository/ViewModelへassertionを行うが、このWindows-targeted suiteはLinuxで実行していない。対象の実行確認はWindows hostに残し、全128 test source監査も未完了。
+
+## Phase 8A–8B B2/B3 regression slice (2026-12-02)
+
+- Full `./scripts/cloud-env.sh test`: **371 passed / 0 failed / 0 skipped** before final retest. Added 4 latest-request coordinator behavior cases, synthetic ICS ZIP entry/aggregate size caps, entry/event/line caps, multi-ICS folded line/TZID compatibility and cancellation, plus SQLite soft-delete page snapshot invalidation. These execute in Linux Core.Tests.
+- `EventListSearchConcurrencyRegressionTests.cs` was read in full; the retained-selection helper assertion exercises behavior, while source-string/order checks are D-class static assertions. They were updated to coordinator wiring but do not validate WPF runtime races.
+- Windows-targeted UI test runtime, mid-read cancellation timing, real Google export files, compression-ratio-specific bomb fixture, and high concurrency load remain untested.
+
+
+## Phase 8A–8B test-source audit continuation (2026-12-02)
+
+30 additional previously-uninvestigated Windows test sources were read end-to-end and individually recorded in `AUDIT_COVERAGE.csv`/`AUDIT_COVERAGE_DELTA.csv`: A=5 platform-independent behavior candidates, B=16 dependency-separation candidates, C=0 Windows-only behavior tests in this slice, D=8 source/document-structure tests, E=1 test-runner configuration file. Categories describe test-source nature/migration potential, not evidence that the Windows-targeted assembly executed. Several files combine behavior and D assertions; the row notes distinguish them. Six historical superpowers plan/spec documents were also fully read and marked complete as historical documentation; their old completion/build claims were not revalidated.
+
+Six more previously-uninvestigated test sources were fully read and classified in the coverage ledgers: A=2, B=3, D=1. Synthetic backup/SQLite/ViewModel tests remain platform dependency-separation candidates; source-order tests remain D and are not runtime evidence.
+
+Two further source files completed: `RetiredCloseBehaviorSettingTests.cs` (B+D) and `TimeZoneDayShiftRegressionTests.cs` (B); static assertions and DST cases, plus untested edges, are recorded in both coverage ledgers.
+
+Five additional previously-uninvestigated test sources completed: B=3 and D=2; their assertion mechanisms and gaps are per file in the coverage ledgers. Another six full source reviews completed in this pass: B=4, B+D=1, D=1, A=1 (seven files), including configuration/error cases, calendar moves, reminders and month rendering source checks. These source reviews do not substitute for the Windows runtime suite.
+
+Additional complete reviews: `MainViewModelRecurrenceReminderTests.cs` (B), `ScheduleEditingRegressionTests.cs` (D+B), and `TagServiceTests.cs` (A); details and remaining assertions are recorded per file.
+
+`FavGCalSchedulerImportServiceTests.cs` (B) and `GoogleEventMapperTests.cs` (A) were read end-to-end; positive/repair/preservation assertions and cleanup/compatibility gaps are recorded per file. The legacy-import tests use synthetic binary/INI/ICS input only.
+
+## Phase 8A–8B untouched-file audit closure (2026-12-02)
+
+All 57 test sources previously marked 未調査 were read in full and individually classified in the coverage ledgers. Primary migration classifications for this 57-file tranche: **A=9, B=33, C=0, D=14, E=1** (mixed behavior/source tests retain both labels in their row). All six previously untouched superpowers plans/specs were read as historical documentation and marked complete; their stale branch/test claims were not revalidated. This closes the Phase 8A–8B 未調査 cohort, but does not complete the 145 files still marked 部分調査 or run the Windows test suite.
