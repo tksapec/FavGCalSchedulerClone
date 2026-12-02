@@ -74,7 +74,10 @@ public sealed record SyncDirtyItem(
     DateTimeOffset UpdatedAt,
     string? FailureReason,
     string? ErrorMessage,
-    string? ChangeFields = null)
+    string? ChangeFields = null,
+    string? CreateOperationState = null,
+    string? CreateOperationReason = null,
+    string? StableRemoteId = null)
 {
     public string ChangeFieldsText => Services.EventDirtyFieldTracker.ToDisplayText(ChangeFields);
 

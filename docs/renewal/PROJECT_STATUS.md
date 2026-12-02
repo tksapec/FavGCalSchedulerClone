@@ -130,3 +130,9 @@ I-006: `Events.Instances` adapterが全ページ取得し、同じquery filters�
 I-008: Debug出力から予定タイトル/説明/場所/日時、Google event ID、calendar ID、個別local IDを削除。集計件数だけを残す。永続sync diagnosticsには利用者向けの予定概要等が残るため、診断の共有/保持に関する追加セキュリティ監査は継続。
 
 Release solution cross-buildは0 warning/0 error、Linux Core.Testsは**258 passed, 0 failed, 0 skipped**。SQLite schema/SQL/migration、Google実API操作、OAuth/DPAPI仕様、UIは変更していない。I-002 (ambiguous Insert/outbox)とI-004 (field-level three-way merge)は重大課題として未解決。
+
+## Phase 4C–5A–5B (指示SHA 81d645e4, 実装継続)
+
+検索の全期間以外の繰り返し展開にも50,000候補budgetを導入し、RRULE/RDATE/EXRULE/EXDATEの作業量を制限。検索キャンセル状態と詳細検索中止操作を実装。WPF共通Theme.xamlを追加し、SystemColorsをDynamicResourceとして利用、標準Button/TextBox/ComboBox/DataGridスタイルとDataGrid recycling virtualizationを定義。メイン画面の右ペインは固定330 DIPから2*:0.85*の比率（250–380 DIP）へ変更し、Window背景をシステム色へ追従させる。同期センターではCreate intentの状態・安定ID・理由を未同期行へ追加し、結果不明系に説明tooltipを表示する。
+
+本作業中であり、検索結果のdata paging、競合差分の利用者解決、Stable-ID再照合のread-only preview→明示承認→CAS導線、Windows上の操作確認は未完了。LinuxではWPF画面を表示できない。

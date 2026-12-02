@@ -932,6 +932,10 @@ public class GoogleCalendarSyncEngine
         var history = await LoadSyncHistoryAsync();
         var failures = await LoadFailureDiagnosticsAsync();
         var dirtyEvents = await _repository.LoadDirtyEventsAsync();
+        var createOperations = await _repository.LoadSyncCreateOperationsAsync();
+        var createOperationsByLocalId = createOperations
+            .GroupBy(operation => operation.LocalEventId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.UpdatedAtUtcTicks).First(), StringComparer.Ordinal);
         var dirtyIds = dirtyEvents.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         var activeFailures = failures
             .Where(failure => string.IsNullOrWhiteSpace(failure.LocalId) || dirtyIds.Contains(failure.LocalId))
@@ -948,7 +952,9 @@ public class GoogleCalendarSyncEngine
 
         var dirtyItems = dirtyEvents
             .OrderBy(item => item.UpdatedAt)
-            .Select(item => ToDirtyItem(item, activeFailures.LastOrDefault(failure => string.Equals(failure.LocalId, item.Id, StringComparison.Ordinal))))
+            .Select(item => ToDirtyItem(item,
+                activeFailures.LastOrDefault(failure => string.Equals(failure.LocalId, item.Id, StringComparison.Ordinal)),
+                createOperationsByLocalId.GetValueOrDefault(item.Id)))
             .ToArray();
         return new SyncDiagnosticsSnapshot(history.FirstOrDefault(), history, calendars, dirtyEvents.Count, dirtyItems, activeFailures);
     }
@@ -2664,7 +2670,7 @@ public class GoogleCalendarSyncEngine
             $"Google側予定の確認に失敗したため、この予定は今回の同期対象から除外されます。{metadata}");
     }
 
-    private static SyncDirtyItem ToDirtyItem(CalendarEvent calendarEvent, SyncFailureDiagnostic? failure)
+    private static SyncDirtyItem ToDirtyItem(CalendarEvent calendarEvent, SyncFailureDiagnostic? failure, SyncCreateOperation? createOperation)
     {
         return new SyncDirtyItem(
             calendarEvent.Id,
@@ -2677,7 +2683,10 @@ public class GoogleCalendarSyncEngine
             calendarEvent.UpdatedAt,
             failure?.FailureReason,
             failure?.ExceptionMessage ?? failure?.GoogleErrorMessage,
-            calendarEvent.DirtyFields);
+            calendarEvent.DirtyFields,
+            createOperation?.State.ToString(),
+            createOperation?.Diagnostic ?? createOperation?.ReasonCode,
+            createOperation?.RemoteEventId ?? (createOperation is null ? null : createOperation.OperationId));
     }
 
     private static string GetPushOperation(CalendarEvent calendarEvent)

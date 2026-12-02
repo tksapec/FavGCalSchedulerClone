@@ -282,10 +282,22 @@ internal static class SyncDialogs
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "開始", Binding = new Binding(nameof(SyncDirtyItem.Start)), Width = 150 });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "件名", Binding = new Binding(nameof(SyncDirtyItem.Title)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "Google ID", Binding = new Binding(nameof(SyncDirtyItem.GoogleEventId)), Width = 140 });
+        dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "作成照合状態", Binding = new Binding(nameof(SyncDirtyItem.CreateOperationState)), Width = 115 });
+        dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "安定ID", Binding = new Binding(nameof(SyncDirtyItem.StableRemoteId)), Width = 150 });
+        dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "照合理由", Binding = new Binding(nameof(SyncDirtyItem.CreateOperationReason)), Width = 240 });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "更新", Binding = new Binding(nameof(SyncDirtyItem.UpdatedAt)), Width = 150 });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "失敗理由", Binding = new Binding(nameof(SyncDirtyItem.FailureReason)), Width = 180 });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "詳細", Binding = new Binding(nameof(SyncDirtyItem.ErrorMessage)), Width = 220 });
         dirtyGrid.Columns.Add(new DataGridTextColumn { Header = "変更内容", Binding = new Binding(nameof(SyncDirtyItem.ChangeFieldsText)), Width = 160 });
+        dirtyGrid.LoadingRow += (_, e) =>
+        {
+            if (e.Row.Item is SyncDirtyItem { CreateOperationState: "OutcomeUnknown" or "Held" or "Orphaned" } item)
+            {
+                e.Row.ToolTip = string.IsNullOrWhiteSpace(item.CreateOperationReason)
+                    ? "作成結果を確認できていません。再登録せず、同期時に同じ安定IDで照合します。"
+                    : item.CreateOperationReason;
+            }
+        };
         var dirtyPanel = new DockPanel();
         var dirtyButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
         var openDirty = new Button { Content = "選択行を開く", MinWidth = 104, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = openDirtyItemAsync is not null };
@@ -427,9 +439,12 @@ internal static class SyncDialogs
     private static string BuildDiagnosticsSummary(SyncDiagnosticsSnapshot diagnostics)
     {
         var last = diagnostics.LastResult;
-        return last is null
-            ? $"未同期変更: {diagnostics.DirtyCount} 件\n最後の同期結果はありません。"
-            : $"未同期変更: {diagnostics.DirtyCount} 件\n最後の同期: {last.FinishedAt:yyyy/MM/dd HH:mm:ss} / {last.SummaryText}";
+        var unknown = diagnostics.DirtyItems.Count(item => item.CreateOperationState == "OutcomeUnknown");
+        var held = diagnostics.DirtyItems.Count(item => item.CreateOperationState is "Held" or "Orphaned");
+        var lastText = last is null
+            ? "最後の同期結果はありません。"
+            : $"最後の同期応答: {last.FinishedAt:yyyy/MM/dd HH:mm:ss} / {last.SummaryText}";
+        return $"ローカル未同期: {diagnostics.DirtyCount} 件 / 作成結果不明: {unknown} 件 / 作成保留: {held} 件 / 同期エラー: {diagnostics.Failures.Count} 件\n{lastText}";
     }
 
     private static void ReplaceAll<T>(ObservableCollection<T> target, IEnumerable<T> items)
