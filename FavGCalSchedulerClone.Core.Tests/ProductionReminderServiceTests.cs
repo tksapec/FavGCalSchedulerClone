@@ -147,6 +147,61 @@ public sealed class ProductionReminderServiceTests
         finally { await DisposeRepositoryAsync(directory); }
     }
 
+    [Fact]
+    public async Task ProductionService_ExplicitRetryAndSnoozeDoNotBypassDeliveryState()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now.AddMinutes(30), reminderMinutesBeforeStart: 60);
+            var notifier = new FailOnceNotifier();
+            await using var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now));
+
+            await service.CheckDueRemindersAsync(now);
+            var attempt = await LoadSingleAttemptAsync(repository);
+            Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, attempt.State);
+
+            Assert.True(await service.RetryDeliveryAttemptAsync(attempt.OccurrenceKey));
+            Assert.Equal(2, notifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+
+            await service.SnoozeAsync(attempt.OccurrenceKey, 10, now);
+            Assert.Equal(ReminderDeliveryAttemptState.RetryScheduled, (await LoadSingleAttemptAsync(repository)).State);
+            await service.CheckDueRemindersAsync(now.AddMinutes(5));
+            Assert.Equal(2, notifier.Count);
+            await service.CheckDueRemindersAsync(now.AddMinutes(11));
+            Assert.Equal(3, notifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
+    public async Task ProductionService_StopWaitsForInFlightNotifierAndFinalPersistence()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            var notifier = new BlockingNotifier();
+            var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now));
+            var check = service.CheckDueRemindersAsync(now);
+            await notifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var stop = service.StopAsync();
+            Assert.False(stop.IsCompleted);
+            notifier.Release.TrySetResult();
+            await Task.WhenAll(check, stop);
+
+            Assert.Equal(1, notifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            await service.DisposeAsync();
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
     private static async Task<(string Directory, CalendarRepository Repository)> CreateRepositoryAsync()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"production-reminder-{Guid.NewGuid():N}");
@@ -156,11 +211,11 @@ public sealed class ProductionReminderServiceTests
         return (directory, repository);
     }
 
-    private static Task SaveDueEventAsync(CalendarRepository repository, DateTimeOffset now) => repository.SaveEventAsync(new CalendarEvent
+    private static Task SaveDueEventAsync(CalendarRepository repository, DateTimeOffset now, int reminderMinutesBeforeStart = 0) => repository.SaveEventAsync(new CalendarEvent
     {
         Id = "cloud-due-event", CalendarId = "primary", Title = "Synthetic reminder",
-        Start = now, End = now.AddHours(1), ReminderMinutesBeforeStart = 0,
-        AppReminderMinutesBeforeStart = [0], IsAppReminderEnabled = true
+        Start = now, End = now.AddHours(1), ReminderMinutesBeforeStart = reminderMinutesBeforeStart,
+        AppReminderMinutesBeforeStart = [reminderMinutesBeforeStart], IsAppReminderEnabled = true
     });
 
     private static async Task<ReminderDeliveryAttempt> LoadSingleAttemptAsync(CalendarRepository repository)
@@ -185,6 +240,35 @@ public sealed class ProductionReminderServiceTests
             Count++;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class FailOnceNotifier : IReminderNotifier
+    {
+        public int Count { get; private set; }
+        public Task ShowAsync(ReminderNotification notification, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return Count == 1 ? Task.FromException(new IOException("synthetic first delivery failure")) : Task.CompletedTask;
+        }
+    }
+
+    private sealed class BlockingNotifier : IReminderNotifier
+    {
+        public int Count { get; private set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task ShowAsync(ReminderNotification notification, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     private sealed class FailAttemptLedgerWrite(IReminderRepository inner) : IReminderRepository
