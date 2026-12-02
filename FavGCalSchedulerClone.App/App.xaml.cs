@@ -34,7 +34,7 @@ public partial class App : System.Windows.Application
     private IApplicationInteractionGuard? _interactionGuard;
     private IAppLogger? _logger;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         _instanceMutex = new Mutex(initiallyOwned: false, SingleInstanceMutexName);
         try
@@ -52,8 +52,8 @@ public partial class App : System.Windows.Application
             var activated = false;
             try
             {
-                activated = SingleInstanceActivationClient.TryActivateAsync(
-                    GetActivationPipeName(), TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                activated = await SingleInstanceActivationClient.TryActivateAsync(
+                    GetActivationPipeName(), TimeSpan.FromSeconds(2));
             }
             catch (Exception ex)
             {
@@ -81,7 +81,11 @@ public partial class App : System.Windows.Application
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
         MainWindow = mainWindow;
         MainWindow.Show();
-        _activationServer = new SingleInstanceActivationServer(GetActivationPipeName(), ActivateExistingWindowAsync);
+        _activationServer = new SingleInstanceActivationServer(
+            GetActivationPipeName(),
+            ActivateExistingWindowAsync,
+            listenerFailure: exception => System.Diagnostics.Debug.WriteLine(
+                $"Single-instance activation listener stopped: {exception.GetType().Name}"));
         try
         {
             _activationServer.Start();
@@ -102,15 +106,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _isExiting = true;
-        try
-        {
-            _activationServer?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        }
-        catch (Exception ex)
-        {
-            try { _logger?.LogError(ex, "Single-instance activation listener shutdown failed."); }
-            catch { System.Diagnostics.Debug.WriteLine("Single-instance activation listener shutdown failed."); }
-        }
+        _activationServer?.RequestStop();
         _deactivationCancellation?.Cancel();
         _serviceProvider?.GetService<MainViewModel>()?.CancelPendingSearch();
         _trayDateTimer?.Stop();
@@ -355,7 +351,8 @@ public partial class App : System.Windows.Application
                 using var shutdownTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                 Task DrainAsync(CancellationToken token) => Task.WhenAll(
                     viewModel.StopAndDrainForShutdownAsync(token),
-                    startup.StopAsync(token));
+                    startup.StopAsync(token),
+                    _activationServer?.StopAsync(token) ?? Task.CompletedTask);
                 try
                 {
                     await DrainAsync(shutdownTimeout.Token);
@@ -403,6 +400,14 @@ public partial class App : System.Windows.Application
                 if (MainWindow is MainWindow window)
                 {
                     window.ExitFromTray();
+                }
+
+                var activationServer = _activationServer;
+                _activationServer = null;
+                if (activationServer is not null)
+                {
+                    try { await activationServer.DisposeAsync(); }
+                    catch (Exception ex) { _logger?.LogError(ex, "Single-instance activation listener shutdown failed."); }
                 }
 
                 var provider = _serviceProvider;

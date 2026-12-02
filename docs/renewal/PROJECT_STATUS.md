@@ -1,3 +1,16 @@
+# Phase 8A–8B closure (2026-12-02)
+
+開始SHA `375eaff0c1f77ab8a5a1259828890e35286c95e1`、branch `renewal/develop`。指示書SHA `5c209ce73a41cf2354f81212e2867595612a38c1`を参照のみで取得。
+
+## B1 IPC close-out
+修正前はWPF `OnStartup`がIPC clientを同期待機し、`OnExit`がlistenerの`DisposeAsync`を同期待機していた。listenerの最初のawaitは`Start()`呼出し元SynchronizationContextを捕捉するため、終了dispatcher停止時に継続処理がstallする。Core testでnon-pumping context上の停止を修正前4秒timeoutとして再現。修正後はOnStartupのclient callをasync await、listenerをthreadpoolへ隔離し内部awaitをcontext-free化。通常tray shutdown drainにIPC stop/disposeを含め、OnExit fallbackは非待機`RequestStop`のみ。listener fatal errorを型名だけdebug出力し、IOException後はbackoffする。
+
+Cloud test: `SingleInstanceActivationTests` 6件が成功（6/6）。Windows Release solution cross-build 0 warning/0 error。Windows ACL、実multi-process rapid launch、foreground policy、WPF window/tray操作は未実行。GitHub Actions/Google実データ/OAuth/user DB不使用。
+
+B2ページ競合とB3 ICS bounded importは次の独立slice。監査台帳は282基準pathsとdelta pathsを継続して更新する。
+
+---
+
 ## Phase 7C・8A継続（指示SHA 253c7aad、2026-12-02）
 
 開始SHA `46a7fc017a27f5f84693f64fd8470edf106f8e10`、ブランチ `renewal/develop`。指示branchは参照専用で、開発branchへmergeしていない。アプリコードでは通知復元stateの同一予定revision条件、二次起動からのIPC activation、検索一覧のSQLite LIMIT/OFFSET pageを実装した。

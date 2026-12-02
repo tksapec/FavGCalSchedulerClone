@@ -12,13 +12,19 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
     private const int MaximumPipeNameLength = 200;
     private readonly Func<CancellationToken, Task<bool>> _activate;
     private readonly TimeSpan _requestTimeout;
+    private readonly Action<Exception>? _listenerFailure;
     private readonly CancellationTokenSource _stop = new();
+    private readonly object _lifecycleLock = new();
     private Task? _runTask;
+    private Task? _disposeTask;
+    private bool _started;
+    private bool _disposed;
 
     public SingleInstanceActivationServer(
         string pipeName,
         Func<CancellationToken, Task<bool>> activate,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null,
+        Action<Exception>? listenerFailure = null)
     {
         if (string.IsNullOrWhiteSpace(pipeName) || pipeName.Length > MaximumPipeNameLength
             || pipeName.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-')))
@@ -27,6 +33,7 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
         }
         PipeName = pipeName;
         _activate = activate ?? throw new ArgumentNullException(nameof(activate));
+        _listenerFailure = listenerFailure;
         _requestTimeout = requestTimeout ?? TimeSpan.FromSeconds(2);
         if (_requestTimeout <= TimeSpan.Zero || _requestTimeout > TimeSpan.FromSeconds(10))
         {
@@ -38,17 +45,34 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
 
     public void Start()
     {
-        if (_runTask is not null) throw new InvalidOperationException("The activation server has already been started.");
-        _runTask = RunAsync();
+        lock (_lifecycleLock)
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(SingleInstanceActivationServer));
+            if (_started) throw new InvalidOperationException("The activation server has already been started.");
+            _started = true;
+            _runTask = Task.Run(RunAsync);
+        }
     }
 
-    public async Task StopAsync()
+    public void RequestStop()
     {
-        _stop.Cancel();
-        if (_runTask is null) return;
+        lock (_lifecycleLock)
+        {
+            if (_disposed) return;
+        }
+        try { _stop.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        RequestStop();
+        Task? runTask;
+        lock (_lifecycleLock) runTask = _runTask;
+        if (runTask is null) return;
         try
         {
-            await _runTask.WaitAsync(TimeSpan.FromSeconds(3));
+            await runTask.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -56,14 +80,37 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        await StopAsync();
-        _stop.Dispose();
+        lock (_lifecycleLock)
+        {
+            if (_disposeTask is not null) return new ValueTask(_disposeTask);
+            _disposed = true;
+            _disposeTask = DisposeCoreAsync(_runTask);
+            return new ValueTask(_disposeTask);
+        }
+    }
+
+    private async Task DisposeCoreAsync(Task? runTask)
+    {
+        try
+        {
+            _stop.Cancel();
+            if (runTask is not null)
+            {
+                try { await runTask.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+                catch (TimeoutException) { }
+            }
+        }
+        finally
+        {
+            _stop.Dispose();
+        }
     }
 
     private async Task RunAsync()
     {
+        var retryDelay = TimeSpan.FromMilliseconds(50);
         while (!_stop.IsCancellationRequested)
         {
             try
@@ -76,8 +123,9 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
                     inBufferSize: ActivationPayload.Length,
                     outBufferSize: 1);
-                await pipe.WaitForConnectionAsync(_stop.Token);
-                await HandleConnectionAsync(pipe, _stop.Token);
+                await pipe.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false);
+                retryDelay = TimeSpan.FromMilliseconds(50);
+                await HandleConnectionAsync(pipe, _stop.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
@@ -86,9 +134,21 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
             catch (IOException)
             {
                 // Malformed or disconnected clients cannot terminate the primary app listener.
+                try { await Task.Delay(retryDelay, _stop.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+                retryDelay = TimeSpan.FromMilliseconds(Math.Min(1000, retryDelay.TotalMilliseconds * 2));
             }
             catch (ObjectDisposedException) when (_stop.IsCancellationRequested)
             {
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (!_stop.IsCancellationRequested)
+                {
+                    try { _listenerFailure?.Invoke(ex); }
+                    catch { }
+                }
                 return;
             }
         }
@@ -102,10 +162,10 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
         var accepted = false;
         try
         {
-            await pipe.ReadExactlyAsync(payload, timeout.Token);
+            await pipe.ReadExactlyAsync(payload, timeout.Token).ConfigureAwait(false);
             if (payload.AsSpan().SequenceEqual(ActivationPayload))
             {
-                accepted = await _activate(timeout.Token).WaitAsync(timeout.Token);
+                accepted = await _activate(timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -123,8 +183,8 @@ public sealed class SingleInstanceActivationServer : IAsyncDisposable
 
         if (pipe.IsConnected && !stopToken.IsCancellationRequested)
         {
-            await pipe.WriteAsync(new[] { accepted ? Accepted : (byte)0 }, stopToken);
-            await pipe.FlushAsync(stopToken);
+            await pipe.WriteAsync(new[] { accepted ? Accepted : (byte)0 }, stopToken).ConfigureAwait(false);
+            await pipe.FlushAsync(stopToken).ConfigureAwait(false);
         }
     }
 }
@@ -150,11 +210,11 @@ public static class SingleInstanceActivationClient
             try
             {
                 await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-                await pipe.ConnectAsync(deadline.Token);
-                await pipe.WriteAsync(ActivationPayload, deadline.Token);
-                await pipe.FlushAsync(deadline.Token);
+                await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
+                await pipe.WriteAsync(ActivationPayload, deadline.Token).ConfigureAwait(false);
+                await pipe.FlushAsync(deadline.Token).ConfigureAwait(false);
                 var response = new byte[1];
-                await pipe.ReadExactlyAsync(response, deadline.Token);
+                await pipe.ReadExactlyAsync(response, deadline.Token).ConfigureAwait(false);
                 return response[0] == 1;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -164,7 +224,7 @@ public static class SingleInstanceActivationClient
             catch (IOException)
             {
                 if (stopwatch.Elapsed >= timeout) return false;
-                await Task.Delay(TimeSpan.FromMilliseconds(40), deadline.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(40), deadline.Token).ConfigureAwait(false);
             }
         }
         cancellationToken.ThrowIfCancellationRequested();
