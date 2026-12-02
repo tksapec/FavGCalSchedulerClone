@@ -14,4 +14,8 @@ public interface ISyncOperationRepository
     Task<bool> CompleteSyncCreateOperationAsync(SyncCreateOperation operation, long expectedUpdatedAtUtcTicks, string etag, string remoteSnapshotJson);
     Task SaveSyncEventSnapshotAsync(SyncEventSnapshot snapshot);
     Task<SyncEventSnapshot?> FindSyncEventSnapshotAsync(string localEventId, string accountBindingId, string calendarId, string remoteEventId);
+    Task<bool> TryCommitMergedTextEventAsync(
+        string localEventId, string accountBindingId, string calendarId, string remoteEventId, long expectedLocalRevisionUtcTicks,
+        string etag, string remoteSnapshotJson, string mergedTitle, string? mergedLocation, string? mergedDescription,
+        string? remoteTitle, string? remoteLocation, string? remoteDescription, bool clearDirty);
 }

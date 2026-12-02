@@ -19,7 +19,7 @@ public sealed class SyncPersistenceCoreTests
             await using var connection = OpenConnection(databasePath);
             await using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version;";
-            Assert.Equal(2L, (long)(await command.ExecuteScalarAsync())!);
+            Assert.Equal(3L, (long)(await command.ExecuteScalarAsync())!);
             Assert.Equal("preserved", (await repository.FindEventByIdAsync("preserved"))!.Id);
             Assert.Empty(await repository.LoadSyncCreateOperationsAsync());
         }
@@ -53,6 +53,42 @@ public sealed class SyncPersistenceCoreTests
             var migrated = Assert.Single(await reopened.LoadSyncCreateOperationsAsync(local.Id));
             Assert.Equal("local-calendar-alias", migrated.LocalCalendarId);
             Assert.Equal(SyncCreateOperationState.PendingBinding, migrated.State);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task InitializeAsync_RecoversCancellationReasonFromLegacyDiagnostic()
+    {
+        var (directory, databasePath, repository) = CreateRepository();
+        try
+        {
+            await repository.InitializeAsync();
+            var local = CreateEvent("legacy-cancelled-operation");
+            var pending = CreateOperation(local.Id, Guid.NewGuid().ToString("N"));
+            await repository.SaveNewEventWithCreateOperationAsync(local, pending);
+            var stored = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+            Assert.True(await repository.TryUpdateSyncCreateOperationAsync(stored with
+            {
+                State = SyncCreateOperationState.Held,
+                Diagnostic = "Cancelled before any Google request because the local event was deleted."
+            }, stored.UpdatedAtUtcTicks));
+            SqliteConnection.ClearAllPools();
+            await using (var connection = OpenConnection(databasePath))
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "ALTER TABLE sync_create_operations DROP COLUMN reason_code; PRAGMA user_version = 2;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var reopened = new CalendarRepository(databasePath);
+            await reopened.InitializeAsync();
+            var migrated = Assert.Single(await reopened.LoadSyncCreateOperationsAsync(local.Id));
+            Assert.Equal(SyncCreateOperationState.Held, migrated.State);
+            Assert.Equal("CancelledBeforeRequest", migrated.ReasonCode);
         }
         finally
         {

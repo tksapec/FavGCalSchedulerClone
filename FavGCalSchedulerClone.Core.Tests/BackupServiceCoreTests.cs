@@ -94,6 +94,20 @@ public sealed class BackupServiceCoreTests
             };
             await source.SaveNewEventWithCreateOperationAsync(unbound,
                 SyncCreateOperation.CreatePending(unbound, "{\"Summary\":\"unbound\"}"));
+            var cancelled = new CalendarEvent
+            {
+                Id = "restore-cancelled", CalendarId = "work", Title = "Cancelled before request",
+                Start = local.Start.AddDays(2), End = local.Start.AddDays(2).AddHours(1)
+            };
+            await source.SaveNewEventWithCreateOperationAsync(cancelled,
+                SyncCreateOperation.CreatePending(cancelled, "{\"Summary\":\"cancelled\"}"));
+            var pendingCancelled = Assert.Single(await source.LoadSyncCreateOperationsAsync(cancelled.Id));
+            Assert.True(await source.TryUpdateSyncCreateOperationAsync(pendingCancelled with
+            {
+                State = SyncCreateOperationState.Held,
+                ReasonCode = "CancelledBeforeRequest",
+                Diagnostic = "Cancelled before any Google request because the local event was deleted."
+            }, pendingCancelled.UpdatedAtUtcTicks));
             await new BackupService().CreateBackupAsync(sourcePath, backupPath);
 
             var service = new BackupService();
@@ -111,6 +125,9 @@ public sealed class BackupServiceCoreTests
             var heldUnbound = Assert.Single(await restored.LoadSyncCreateOperationsAsync(unbound.Id));
             Assert.Equal(SyncCreateOperationState.Held, heldUnbound.State);
             Assert.Null(heldUnbound.AccountBindingId);
+            var restoredCancelled = Assert.Single(await restored.LoadSyncCreateOperationsAsync(cancelled.Id));
+            Assert.Equal(SyncCreateOperationState.Held, restoredCancelled.State);
+            Assert.Equal("CancelledBeforeRequest", restoredCancelled.ReasonCode);
         }
         finally
         {

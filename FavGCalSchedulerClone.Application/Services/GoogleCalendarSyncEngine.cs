@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
+using FavGCalSchedulerClone.Core.Services;
 using Google;
 using Google.Apis.Calendar.v3.Data;
 
@@ -186,6 +187,7 @@ public class GoogleCalendarSyncEngine
                 calendarId,
                 settings.GoogleCalendarSyncBinding!.BindingId,
                 settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
+                settings.SyncConflictPolicy,
                 resolved.Plan,
                 failures,
                 reminderDefaults,
@@ -334,6 +336,7 @@ public class GoogleCalendarSyncEngine
                 calendarId,
                 settings.GoogleCalendarSyncBinding!.BindingId,
                 settings.GoogleCalendarSyncBinding.PrimaryCalendarId,
+                settings.SyncConflictPolicy,
                 plan,
                 failures,
                 reminderDefaults,
@@ -514,7 +517,8 @@ public class GoogleCalendarSyncEngine
                 continue;
             }
 
-            var pull = await PullRemoteEventsAsync(client, calendarId, settings.SyncConflictPolicy, failures, reminderDefaults, settings.AdoptGoogleEmailRemindersAsLocalNotifications, cancellationToken);
+            var pull = await PullRemoteEventsAsync(client, calendarId, settings.GoogleCalendarSyncBinding.BindingId,
+                settings.SyncConflictPolicy, failures, reminderDefaults, settings.AdoptGoogleEmailRemindersAsLocalNotifications, cancellationToken);
             pulled += pull.Pulled;
             allFailures.AddRange(failures);
         }
@@ -690,7 +694,7 @@ public class GoogleCalendarSyncEngine
                         || (operation.CalendarId is null && targetIdentities.Contains(operation.LocalCalendarId ?? string.Empty)))
                     && (operation.State is SyncCreateOperationState.InFlight or SyncCreateOperationState.OutcomeUnknown
                         or SyncCreateOperationState.Held or SyncCreateOperationState.Orphaned)
-                    && !string.Equals(operation.Diagnostic, "Cancelled before any Google request because the local event was deleted.", StringComparison.Ordinal))
+                    && !string.Equals(operation.ReasonCode, "CancelledBeforeRequest", StringComparison.Ordinal))
                 .ToArray();
             if (uncertainOperations.Length > 0)
             {
@@ -757,6 +761,20 @@ public class GoogleCalendarSyncEngine
                     continue;
                 }
 
+                var textMergePreview = TextMergeExecutionResult.NotApplicable;
+                if (planItem.IsConflict && planItem.RemoteEvent is { } conflictRemote)
+                {
+                    textMergePreview = await TryMergeTextConflictAsync(
+                        client, calendarId, settings.GoogleCalendarSyncBinding.BindingId,
+                        localEvent, conflictRemote, settings.SyncConflictPolicy, cancellationToken, isPreview: true);
+                    if (textMergePreview == TextMergeExecutionResult.SkippedConflict)
+                    {
+                        conflictItems.Add(ToPreviewItem(calendarId, localEvent, "conflict",
+                            $"信頼済みsnapshot上で同一テキスト項目が競合しています。設定: {settings.SyncConflictPolicy}"));
+                        continue;
+                    }
+                }
+
                 var wasNotFound = resolved.NotFoundLocalIds.Contains(localEvent.Id);
                 var detail = wasNotFound
                     ? localEvent.IsDeleted
@@ -766,6 +784,8 @@ public class GoogleCalendarSyncEngine
                             : "Google側に存在しないため再作成予定"
                     : planItem.RequiresTodoReminderCleanup
                         ? "Googleへ送信予定。同じ更新でGoogle側の通知も削除します。アプリ内通知は期限日の08:15です。"
+                        : textMergePreview == TextMergeExecutionResult.Applied
+                            ? $"信頼済みsnapshotを基準に件名・場所・説明の3-way mergeを条件付き更新予定（競合方針: {settings.SyncConflictPolicy}）。"
                         : localEvent.IsDeleted ? "Googleから削除予定" : "Googleへ送信予定";
                 var item = ToPreviewItem(calendarId, localEvent, localEvent.IsDeleted ? "delete" : "push", detail);
                 if (planItem.RequiresTodoReminderCleanup)
@@ -809,22 +829,48 @@ public class GoogleCalendarSyncEngine
                     var item = ToPreviewItem(calendarId, remoteEvent, "pull", "Googleから取得予定");
                     var local = await _repository.FindEventByGoogleEventIdAsync(calendarId, googleEvent.Id);
                     var planItem = previewPlan.FirstOrDefault(entry => string.Equals(entry.RemoteEvent?.Id, googleEvent.Id, StringComparison.Ordinal));
-                    if (planItem is { Action: SyncPlanAction.SkipConflict, LocalEvent: not null } plannedConflict)
+                    if (planItem is { IsConflict: true, LocalEvent: not null } plannedConflict
+                        && planItem.Action != SyncPlanAction.PushLocal)
                     {
                         local = plannedConflict.LocalEvent;
-                        conflictItems.Add(item with { Detail = $"ローカル未同期変更とGoogle変更が競合: {settings.SyncConflictPolicy}" });
-                        var conflictIndex = conflictItems.Count - 1;
-                        conflictItems[conflictIndex] = conflictItems[conflictIndex] with
+                        var textMergePreview = await TryMergeTextConflictAsync(
+                            client, calendarId, settings.GoogleCalendarSyncBinding.BindingId,
+                            local, googleEvent, settings.SyncConflictPolicy, cancellationToken, isPreview: true);
+                        if (textMergePreview == TextMergeExecutionResult.Applied)
                         {
-                            LocalId = local.Id,
-                            ChangeFields = planItem.RequiresTodoReminderCleanup
-                                ? EventDirtyFieldTracker.MergeFieldNames(local.DirtyFields, "Reminder")
-                                : local.DirtyFields,
-                            Detail = planItem.RequiresTodoReminderCleanup
-                                ? "通常フィールドは競合のためスキップします。Google側の通知だけ削除予定です。ローカルの未同期変更は維持されます。"
-                                : $"Conflict: {settings.SyncConflictPolicy}",
-                            FieldDiffs = BuildFieldDiffs(local, remoteEvent, "Conflict")
-                        };
+                            var mergeItem = ToPreviewItem(calendarId, local, "push",
+                                "信頼済みsnapshotを基準に件名・場所・説明の3-way mergeを条件付き更新予定。")
+                                with { FieldDiffs = BuildFieldDiffs(local, remoteEvent, "ThreeWayMerge") };
+                            pushItems.Add(mergeItem);
+                            continue;
+                        }
+                        if (planItem.Action == SyncPlanAction.SkipConflict)
+                        {
+                            conflictItems.Add(item with { Detail = $"ローカル未同期変更とGoogle変更が競合: {settings.SyncConflictPolicy}" });
+                            var conflictIndex = conflictItems.Count - 1;
+                            conflictItems[conflictIndex] = conflictItems[conflictIndex] with
+                            {
+                                LocalId = local.Id,
+                                ChangeFields = planItem.RequiresTodoReminderCleanup
+                                    ? EventDirtyFieldTracker.MergeFieldNames(local.DirtyFields, "Reminder")
+                                    : local.DirtyFields,
+                                Detail = planItem.RequiresTodoReminderCleanup
+                                    ? "通常フィールドは競合のためスキップします。Google側の通知だけ削除予定です。ローカルの未同期変更は維持されます。"
+                                    : $"Conflict: {settings.SyncConflictPolicy}",
+                                FieldDiffs = BuildFieldDiffs(local, remoteEvent, "Conflict")
+                            };
+                        }
+                        else if (planItem.Action == SyncPlanAction.PullRemote)
+                        {
+                            if (remoteEvent.IsDeleted)
+                            {
+                                deleteItems.Add(item with { Kind = "remote-delete", Detail = "Google側削除を反映予定" });
+                            }
+                            else
+                            {
+                                pullItems.Add(item);
+                            }
+                        }
                     }
                     else if (planItem?.Action == SyncPlanAction.PullRemote && remoteEvent.IsDeleted)
                     {
@@ -1171,7 +1217,21 @@ public class GoogleCalendarSyncEngine
         var remoteEvent = plannedRemoteEvent ?? await client.GetEventAsync(calendarId, localEvent.GoogleEventId, cancellationToken);
         ApplyAppOwnedFields(remoteEvent, localPayload, includeOriginalStartTime: false, includeRecurrence: true);
         var updated = await UpdateEventAsync(client, calendarId, localEvent.GoogleEventId, remoteEvent, remoteEvent.ETag, cancellationToken);
-        await _repository.MarkSyncedAsync(localEvent, lastSyncedGoogleEtag: updated.ETag);
+        if (!string.IsNullOrWhiteSpace(accountBindingId) && !string.IsNullOrWhiteSpace(updated.ETag))
+        {
+            var committed = await _repository.TryCommitMergedTextEventAsync(
+                localEvent.Id, accountBindingId, calendarId, localEvent.GoogleEventId, localEvent.UpdatedAt.UtcTicks,
+                updated.ETag, JsonSerializer.Serialize(updated), localEvent.Title, localEvent.Location, localEvent.Description,
+                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(localPayload, updated));
+            if (!committed)
+            {
+                throw new InvalidOperationException("Google update succeeded but the local revision or snapshot commit changed before it could be saved.");
+            }
+        }
+        else
+        {
+            await _repository.MarkSyncedAsync(localEvent, lastSyncedGoogleEtag: updated.ETag);
+        }
         Debug.WriteLine("Push update succeeded and marked synced.");
         return SyncPushOutcome.Pushed;
     }
@@ -1708,7 +1768,181 @@ public class GoogleCalendarSyncEngine
             plan.Add(new SyncPlanItem(SyncPlanAction.PushLocal, dirtyLocal, null, IsConflict: false));
         }
 
-        return plan;
+        var newRecurringMasterIds = dirtyEvents
+            .Where(item => item.IsRecurringMaster && string.IsNullOrWhiteSpace(item.GoogleEventId))
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return plan
+            .OrderBy(item => item.LocalEvent switch
+            {
+                { IsRecurringMaster: true, GoogleEventId: null } => 0,
+                { IsRecurrenceException: true, RecurringParentId: not null } exception
+                    when newRecurringMasterIds.Contains(exception.RecurringParentId) => 1,
+                { IsRecurringMaster: true } => 3,
+                { IsRecurrenceException: true } => 4,
+                _ => 2
+            })
+            .ThenBy(item => item.LocalEvent?.UpdatedAt ?? DateTimeOffset.MinValue)
+            .ToArray();
+    }
+
+    private async Task<TextMergeExecutionResult> TryMergeTextConflictAsync(
+        IGoogleCalendarClient client,
+        string calendarId,
+        string accountBindingId,
+        CalendarEvent local,
+        Event remote,
+        SyncConflictPolicy conflictPolicy,
+        CancellationToken cancellationToken,
+        bool isPreview = false,
+        ICollection<SyncFailureDiagnostic>? failures = null)
+    {
+        if (string.IsNullOrWhiteSpace(local.GoogleEventId)
+            || !string.Equals(local.CalendarId, calendarId, StringComparison.Ordinal)
+            || !string.Equals(remote.Id, local.GoogleEventId, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(remote.ETag)
+            || string.Equals(remote.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            return TextMergeExecutionResult.NotApplicable;
+        }
+
+        var snapshot = await _repository.FindSyncEventSnapshotAsync(
+            local.Id, accountBindingId, calendarId, local.GoogleEventId);
+        if (snapshot is null || snapshot.SchemaVersion != 2
+            || !string.Equals(snapshot.ETag, local.LastSyncedGoogleEtag, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(snapshot.FieldsJson))
+        {
+            return TextMergeExecutionResult.NotApplicable;
+        }
+
+        Event? baselineGoogle;
+        try
+        {
+            baselineGoogle = JsonSerializer.Deserialize<Event>(snapshot.FieldsJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (JsonException)
+        {
+            return TextMergeExecutionResult.NotApplicable;
+        }
+        if (baselineGoogle is null
+            || !string.Equals(baselineGoogle.Id, local.GoogleEventId, StringComparison.Ordinal)
+            || !string.Equals(baselineGoogle.ETag, snapshot.ETag, StringComparison.Ordinal))
+        {
+            return TextMergeExecutionResult.NotApplicable;
+        }
+
+        var baseline = GoogleEventMapper.FromGoogleEvent(baselineGoogle, calendarId);
+        var currentRemote = GoogleEventMapper.FromGoogleEvent(remote, calendarId);
+        if (!IsTextOnlyMergeCandidate(baseline, local, currentRemote))
+        {
+            return TextMergeExecutionResult.NotApplicable;
+        }
+
+        var merged = ThreeWayTextMerge.Merge(
+            baseline.Title, local.Title, currentRemote.Title,
+            baseline.Location, local.Location, currentRemote.Location,
+            baseline.Description, local.Description, currentRemote.Description);
+        if (merged.HasConflicts && conflictPolicy == SyncConflictPolicy.SkipLocalDirty)
+        {
+            return TextMergeExecutionResult.SkippedConflict;
+        }
+
+        var title = merged.ConflictingFields.Contains(nameof(CalendarEvent.Title), StringComparer.Ordinal)
+            && conflictPolicy == SyncConflictPolicy.PreferGoogle ? currentRemote.Title : merged.Title;
+        var location = merged.ConflictingFields.Contains(nameof(CalendarEvent.Location), StringComparer.Ordinal)
+            && conflictPolicy == SyncConflictPolicy.PreferGoogle ? currentRemote.Location : merged.Location;
+        var description = merged.ConflictingFields.Contains(nameof(CalendarEvent.Description), StringComparer.Ordinal)
+            && conflictPolicy == SyncConflictPolicy.PreferGoogle ? currentRemote.Description : merged.Description;
+
+        if (isPreview)
+        {
+            return TextMergeExecutionResult.Applied;
+        }
+
+        try
+        {
+            // Clone the current Google object, then alter only the three supported text fields.
+            // Attendees, reminders, conference data, extended properties and other Google-owned values survive.
+            var payload = JsonSerializer.Deserialize<Event>(JsonSerializer.Serialize(remote),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidOperationException("Remote event could not be cloned for a conditional merge.");
+            payload.Summary = title;
+            payload.Location = location;
+            payload.Description = description;
+            var updated = await UpdateEventAsync(client, calendarId, remote.Id!, payload, remote.ETag, cancellationToken);
+            if (!string.Equals(updated.Id, remote.Id, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(updated.ETag))
+            {
+                throw new InvalidOperationException("Conditional merge response did not retain the remote event identity and ETag.");
+            }
+
+            var committed = await _repository.TryCommitMergedTextEventAsync(
+                local.Id, accountBindingId, calendarId, local.GoogleEventId, local.UpdatedAt.UtcTicks,
+                updated.ETag, JsonSerializer.Serialize(updated), title ?? string.Empty, location, description,
+                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(payload, updated));
+            if (!committed)
+            {
+                throw new InvalidOperationException("Remote text merge succeeded but the local revision changed before its atomic snapshot commit.");
+            }
+
+            return TextMergeExecutionResult.Applied;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogError(exception, $"Conditional text merge failed for local event {local.Id}.");
+            failures?.Add(CreateFailureDiagnostic(local, "ThreeWayTextMerge", exception,
+                "条件付きテキスト統合を確定できませんでした。ローカル変更と基準snapshotを保持しています。"));
+            return TextMergeExecutionResult.Failed;
+        }
+    }
+
+    private static bool IsTextOnlyMergeCandidate(CalendarEvent baseline, CalendarEvent local, CalendarEvent remote)
+    {
+        if (!local.IsDirty || local.IsDeleted || local.IsTodoLike || baseline.IsTodoLike || remote.IsTodoLike
+            || HasRecurrence(local) || HasRecurrence(baseline) || HasRecurrence(remote)
+            || !string.Equals(local.GoogleEventId, remote.GoogleEventId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return SameNonTextFields(baseline, local) && SameNonTextFields(baseline, remote);
+    }
+
+    private static bool HasRecurrence(CalendarEvent item) => item.IsRecurrenceException
+        || item.IsGeneratedOccurrence || !string.IsNullOrWhiteSpace(item.RecurrenceJson)
+        || !string.IsNullOrWhiteSpace(item.RecurringEventId)
+        || !string.IsNullOrWhiteSpace(item.RecurringParentId);
+
+    private static bool SameNonTextFields(CalendarEvent left, CalendarEvent right) =>
+        left.Start.UtcTicks == right.Start.UtcTicks
+        && left.End.UtcTicks == right.End.UtcTicks
+        && left.IsAllDay == right.IsAllDay
+        && string.Equals(left.StartTimeZoneId, right.StartTimeZoneId, StringComparison.Ordinal)
+        && string.Equals(left.EndTimeZoneId, right.EndTimeZoneId, StringComparison.Ordinal)
+        && string.Equals(left.ColorId, right.ColorId, StringComparison.Ordinal)
+        && string.Equals(left.RecurrenceJson, right.RecurrenceJson, StringComparison.Ordinal)
+        && left.IsDeleted == right.IsDeleted
+        && left.IsRecurrenceException == right.IsRecurrenceException
+        && string.Equals(left.RecurringEventId, right.RecurringEventId, StringComparison.Ordinal)
+        && left.OriginalStart?.UtcTicks == right.OriginalStart?.UtcTicks;
+
+    private static SyncEventSnapshot? CreateRemoteSnapshot(
+        string localEventId, string accountBindingId, string calendarId, Event remote)
+    {
+        if (string.IsNullOrWhiteSpace(localEventId) || string.IsNullOrWhiteSpace(accountBindingId)
+            || string.IsNullOrWhiteSpace(calendarId) || string.IsNullOrWhiteSpace(remote.Id)
+            || string.IsNullOrWhiteSpace(remote.ETag)
+            || string.Equals(remote.Status, "cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return new SyncEventSnapshot(localEventId, accountBindingId, calendarId, remote.Id, remote.ETag,
+            2, JsonSerializer.Serialize(remote), DateTimeOffset.UtcNow.UtcTicks);
     }
 
     private async Task<SyncPlanExecution> ExecuteSyncPlanAsync(
@@ -1716,6 +1950,7 @@ public class GoogleCalendarSyncEngine
         string calendarId,
         string accountBindingId,
         string primaryCalendarId,
+        SyncConflictPolicy conflictPolicy,
         IReadOnlyList<SyncPlanItem> plan,
         ICollection<SyncFailureDiagnostic> failures,
         IReadOnlyDictionary<string, IReadOnlyList<GoogleReminderOverride>> reminderDefaults,
@@ -1780,6 +2015,31 @@ public class GoogleCalendarSyncEngine
                 }
             }
 
+            if (item.IsConflict && item.LocalEvent is { IsDeleted: false } mergeLocal
+                && item.RemoteEvent is { } mergeRemote)
+            {
+                var mergeOutcome = await TryMergeTextConflictAsync(
+                    client, calendarId, accountBindingId, mergeLocal, mergeRemote,
+                    conflictPolicy, cancellationToken, failures: failures);
+                if (mergeOutcome == TextMergeExecutionResult.Applied)
+                {
+                    pushed++;
+                    continue;
+                }
+                if (mergeOutcome == TextMergeExecutionResult.SkippedConflict)
+                {
+                    skipped++;
+                    conflicts++;
+                    continue;
+                }
+                if (mergeOutcome == TextMergeExecutionResult.Failed)
+                {
+                    failed++;
+                    conflicts++;
+                    continue;
+                }
+            }
+
             switch (executableItem.Action)
             {
                 case SyncPlanAction.SkipConflict:
@@ -1791,13 +2051,14 @@ public class GoogleCalendarSyncEngine
                     try
                     {
                         var remoteEvent = executableItem.RemoteEvent!;
-                        var applied = await _repository.TryUpsertSyncedEventAsync(
-                            GoogleEventMapper.FromGoogleEvent(
-                                remoteEvent,
-                                calendarId,
-                                GetDefaultReminders(reminderDefaults, calendarId),
-                                adoptEmailRemindersAsLocalNotifications),
-                            executableItem.LocalEvent);
+                        var mappedRemote = GoogleEventMapper.FromGoogleEvent(
+                            remoteEvent,
+                            calendarId,
+                            GetDefaultReminders(reminderDefaults, calendarId),
+                            adoptEmailRemindersAsLocalNotifications);
+                        var remoteSnapshot = CreateRemoteSnapshot(
+                            executableItem.LocalEvent?.Id ?? mappedRemote.Id, accountBindingId, calendarId, remoteEvent);
+                        var applied = await _repository.TryUpsertSyncedEventAsync(mappedRemote, executableItem.LocalEvent, remoteSnapshot);
                         if (applied)
                         {
                             pulled++;
@@ -2070,6 +2331,7 @@ public class GoogleCalendarSyncEngine
     private async Task<SyncPullSummary> PullRemoteEventsAsync(
         IGoogleCalendarClient client,
         string calendarId,
+        string accountBindingId,
         SyncConflictPolicy conflictPolicy,
         ICollection<SyncFailureDiagnostic> failures,
         IReadOnlyDictionary<string, IReadOnlyList<GoogleReminderOverride>> reminderDefaults,
@@ -2108,13 +2370,14 @@ public class GoogleCalendarSyncEngine
                         continue;
                     }
 
-                    var applied = await _repository.TryUpsertSyncedEventAsync(
-                        GoogleEventMapper.FromGoogleEvent(
-                            googleEvent,
-                            calendarId,
-                            GetDefaultReminders(reminderDefaults, calendarId),
-                            adoptEmailRemindersAsLocalNotifications),
-                        localEvent);
+                    var mappedRemote = GoogleEventMapper.FromGoogleEvent(
+                        googleEvent,
+                        calendarId,
+                        GetDefaultReminders(reminderDefaults, calendarId),
+                        adoptEmailRemindersAsLocalNotifications);
+                    var remoteSnapshot = CreateRemoteSnapshot(
+                        localEvent?.Id ?? mappedRemote.Id, accountBindingId, calendarId, googleEvent);
+                    var applied = await _repository.TryUpsertSyncedEventAsync(mappedRemote, localEvent, remoteSnapshot);
                     if (applied)
                     {
                         pulled++;
@@ -2144,7 +2407,8 @@ public class GoogleCalendarSyncEngine
         {
             failures.Add(CreatePullFailureDiagnostic(calendarId, syncToken, pageToken, ex, "SyncTokenExpired", "410 Gone: sync token をリセットして再取得します。"));
             await _repository.SaveSyncTokenAsync(calendarId, null);
-            var retry = await PullRemoteEventsAsync(client, calendarId, conflictPolicy, failures, reminderDefaults, adoptEmailRemindersAsLocalNotifications, cancellationToken);
+            var retry = await PullRemoteEventsAsync(client, calendarId, accountBindingId, conflictPolicy, failures,
+                reminderDefaults, adoptEmailRemindersAsLocalNotifications, cancellationToken);
             return new SyncPullSummary(pulled + retry.Pulled, skipped + retry.Skipped, conflicts + retry.Conflicts, retry.Failed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -2390,7 +2654,7 @@ public class GoogleCalendarSyncEngine
                 || (item.CalendarId is null && equivalentCalendarIds.Contains(item.LocalCalendarId ?? string.Empty)))
             .Where(item => item.State is SyncCreateOperationState.InFlight or SyncCreateOperationState.OutcomeUnknown
                 or SyncCreateOperationState.Held or SyncCreateOperationState.Orphaned)
-            .Where(item => !string.Equals(item.Diagnostic, "Cancelled before any Google request because the local event was deleted.", StringComparison.Ordinal))
+            .Where(item => !string.Equals(item.ReasonCode, "CancelledBeforeRequest", StringComparison.Ordinal))
             .GroupBy(item => item.LocalEventId, StringComparer.Ordinal)
             .ToArray();
         foreach (var group in operations)
@@ -2735,6 +2999,14 @@ internal sealed record SyncPlanExecution(
     int Failed,
     int Deleted,
     int Recreated);
+
+internal enum TextMergeExecutionResult
+{
+    NotApplicable,
+    Applied,
+    SkippedConflict,
+    Failed
+}
 
 internal sealed record RemoteDirtyLookupResult(IReadOnlyList<Event> Events, IReadOnlySet<string> NotFoundLocalIds, IReadOnlySet<string> FailedLocalIds);
 

@@ -281,17 +281,22 @@ public sealed class BackupService
                     SET state = CASE
                         WHEN state = 'Confirmed' THEN state
                         WHEN state = 'Orphaned' THEN state
+                        WHEN reason_code = 'CancelledBeforeRequest' THEN 'Held'
                         WHEN account_binding_id IS NOT NULL AND calendar_id IS NOT NULL AND remote_event_id IS NOT NULL
                             THEN 'OutcomeUnknown'
                         ELSE 'Held'
                     END,
+                    reason_code = CASE
+                        WHEN reason_code = 'CancelledBeforeRequest' THEN reason_code
+                        ELSE 'RestoreRequiresReconciliation'
+                    END,
                     diagnostic = CASE
-                        WHEN state IN ('Confirmed', 'Orphaned') THEN diagnostic
+                        WHEN state IN ('Confirmed', 'Orphaned') OR reason_code = 'CancelledBeforeRequest' THEN diagnostic
                         ELSE 'バックアップ復元後の同期結果照合が必要です。同じアカウント・安定ID・markerを確認するまで再送しません。' ||
                             CASE WHEN diagnostic IS NULL OR diagnostic = '' THEN '' ELSE ' 以前の診断: ' || diagnostic END
                     END,
                     updated_at_utc_ticks = updated_at_utc_ticks + 1
-                    WHERE state <> 'Confirmed'
+                    WHERE state NOT IN ('Confirmed', 'Orphaned')
                     """;
                 await operations.ExecuteNonQueryAsync(cancellationToken);
             }

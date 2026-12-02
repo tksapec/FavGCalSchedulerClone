@@ -890,10 +890,15 @@ public sealed class GoogleCalendarSyncServiceTests
             new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero))).Single();
         Assert.Equal("remote create", local.Title);
         Assert.False(local.IsDirty);
+        var initialSnapshot = await repository.FindSyncEventSnapshotAsync(
+            local.Id, settings.GoogleCalendarSyncBinding!.BindingId, "work", "remote-1");
+        Assert.Equal(2, initialSnapshot!.SchemaVersion);
+        Assert.Equal(local.LastSyncedGoogleEtag, initialSnapshot.ETag);
 
         api.UpsertRemote("work", new Event
         {
             Id = "remote-1",
+            ETag = "remote-etag-2",
             Summary = "remote update",
             Start = DateTimeEvent(2026, 1, 3, 9),
             End = DateTimeEvent(2026, 1, 3, 10),
@@ -902,6 +907,9 @@ public sealed class GoogleCalendarSyncServiceTests
         await service.SyncAsync(settings);
         local = (await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1))).Single();
         Assert.Equal("remote update", local.Title);
+        var updatedSnapshot = await repository.FindSyncEventSnapshotAsync(
+            local.Id, settings.GoogleCalendarSyncBinding.BindingId, "work", "remote-1");
+        Assert.NotEqual(initialSnapshot.ETag, updatedSnapshot!.ETag);
 
         api.UpsertRemote("work", new Event
         {
@@ -1092,6 +1100,239 @@ public sealed class GoogleCalendarSyncServiceTests
         var remote = api.EventsByCalendar["work"][local.GoogleEventId];
         Assert.Equal("Local title", remote.Summary);
         Assert.Contains(remote.Attendees!, attendee => attendee.Email == "guest@example.test");
+    }
+
+    [Fact]
+    public async Task SyncAsync_ThreeWayMergePreservesIndependentTextEditsAndCommitsRemoteSnapshot()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var local = new CalendarEvent
+        {
+            Id = "merge-local", CalendarId = "work", GoogleEventId = "merge-remote",
+            LastSyncedGoogleEtag = "base-etag", Title = "Base title", Location = "Base room",
+            Description = "Base description", Start = new DateTimeOffset(2026, 9, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        };
+        await repository.UpsertSyncedEventAsync(local);
+        var baseline = new Event
+        {
+            Id = local.GoogleEventId, ETag = "base-etag", Summary = "Base title", Location = "Base room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 1, 9),
+            End = DateTimeEvent(2026, 9, 1, 10), Status = "confirmed"
+        };
+        await repository.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", local.GoogleEventId!, "base-etag", 2,
+            System.Text.Json.JsonSerializer.Serialize(baseline), DateTimeOffset.UtcNow.UtcTicks));
+
+        var edited = await repository.FindEventByIdAsync(local.Id);
+        edited!.Title = "Local title";
+        edited.IsDirty = true;
+        edited.DirtyFields = "Title";
+        await repository.SaveEventAsync(edited);
+        api.UpsertRemote("work", new Event
+        {
+            Id = local.GoogleEventId, ETag = "remote-etag", Summary = "Base title", Location = "Google room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 1, 9),
+            End = DateTimeEvent(2026, 9, 1, 10), Status = "confirmed",
+            Attendees = [new EventAttendee { Email = "guest@example.test" }]
+        });
+
+        var service = new GoogleCalendarSyncService(repository, api);
+        var preview = await service.PreviewAsync(settings);
+        Assert.Single(preview.PushItems, item => item.LocalId == local.Id);
+        Assert.Empty(preview.ConflictItems);
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
+        Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+
+        var result = await service.SyncAsync(settings);
+
+        var remote = api.EventsByCalendar["work"][local.GoogleEventId!];
+        var stored = await repository.FindEventByIdAsync(local.Id);
+        var snapshot = await repository.FindSyncEventSnapshotAsync(local.Id,
+            settings.GoogleCalendarSyncBinding.BindingId, "work", local.GoogleEventId!);
+        Assert.Equal(1, result.Pushed);
+        Assert.Equal("Local title", remote.Summary);
+        Assert.Equal("Google room", remote.Location);
+        Assert.Contains(remote.Attendees!, attendee => attendee.Email == "guest@example.test");
+        Assert.Equal("Local title", stored!.Title);
+        Assert.Equal("Google room", stored.Location);
+        Assert.False(stored.IsDirty);
+        Assert.Equal(remote.ETag, stored.LastSyncedGoogleEtag);
+        Assert.Equal(2, snapshot!.SchemaVersion);
+        Assert.Equal(remote.ETag, snapshot.ETag);
+        Assert.Contains("Google room", snapshot.FieldsJson);
+    }
+
+    [Fact]
+    public async Task SyncAsync_RecurrenceSplitCreatesFutureMasterAndMovesExceptionBeforeShorteningSource()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var splitStart = new DateTimeOffset(2026, 10, 3, 9, 0, 0, TimeSpan.Zero);
+        var future = new CalendarEvent
+        {
+            Id = "split-future-master", CalendarId = "work", Title = "Series",
+            Start = splitStart, End = splitStart.AddHours(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\"]",
+            IsDirty = true
+        };
+        await repository.SaveNewEventWithCreateOperationAsync(future,
+            SyncCreateOperation.CreatePending(future,
+                System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(future))));
+        var futureOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(future.Id));
+        var source = new CalendarEvent
+        {
+            Id = "split-source-master", CalendarId = "work", GoogleEventId = "split-source-remote",
+            LastSyncedGoogleEtag = "source-before", Title = "Series",
+            Start = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=1\"]", IsDirty = true, DirtyFields = "Recurrence"
+        };
+        await repository.SaveEventAsync(source);
+        var movedException = new CalendarEvent
+        {
+            Id = "split-moved-exception", CalendarId = "work", Title = "Moved exception",
+            Description = "Exception body", Start = splitStart.AddHours(1), End = splitStart.AddHours(2),
+            OriginalStart = splitStart, RecurringParentId = future.Id, IsRecurrenceException = true,
+            IsDirty = true, DirtyFields = "Title,Description"
+        };
+        await repository.SaveEventAsync(movedException);
+        api.UpsertRemote("work", new Event
+        {
+            Id = "split-source-remote", ETag = "source-before", Summary = "Series",
+            Start = DateTimeEvent(2026, 10, 1, 9), End = DateTimeEvent(2026, 10, 1, 10),
+            Recurrence = ["RRULE:FREQ=DAILY;COUNT=4"], Status = "confirmed"
+        });
+        api.UpsertRemote("work", new Event
+        {
+            Id = "future-instance", ETag = "instance-before", Summary = "Series",
+            RecurringEventId = futureOperation.OperationId,
+            OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = splitStart },
+            Start = DateTimeEvent(2026, 10, 3, 9), End = DateTimeEvent(2026, 10, 3, 10), Status = "confirmed"
+        });
+        api.ExcludedListEventIds.Add("future-instance");
+
+        var result = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+
+        Assert.Equal(0, result.Failed);
+        Assert.Single(api.Operations, operation => operation == $"insert:work:{futureOperation.OperationId}");
+        Assert.Single(api.Operations, operation => operation == "update:work:future-instance");
+        Assert.Single(api.Operations, operation => operation == "update:work:split-source-remote");
+        Assert.True(api.Operations.IndexOf($"insert:work:{futureOperation.OperationId}")
+            < api.Operations.IndexOf("update:work:future-instance"));
+        Assert.True(api.Operations.IndexOf("update:work:future-instance")
+            < api.Operations.IndexOf("update:work:split-source-remote"));
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("insert:work:", StringComparison.Ordinal)
+            && !operation.EndsWith(futureOperation.OperationId, StringComparison.Ordinal));
+        Assert.False((await repository.FindEventByIdAsync(movedException.Id))!.IsDirty);
+    }
+
+    [Theory]
+    [InlineData(SyncConflictPolicy.SkipLocalDirty, "Local title", true, 0)]
+    [InlineData(SyncConflictPolicy.PreferLocal, "Local title", false, 1)]
+    [InlineData(SyncConflictPolicy.PreferGoogle, "Google title", false, 1)]
+    public async Task SyncAsync_ThreeWayTextMergeAppliesPolicyOnlyToTrueTextConflict(
+        SyncConflictPolicy policy, string expectedTitle, bool expectedDirty, int expectedUpdates)
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        settings.SyncConflictPolicy = policy;
+        var local = new CalendarEvent
+        {
+            Id = "merge-policy-local", CalendarId = "work", GoogleEventId = "merge-policy-remote",
+            LastSyncedGoogleEtag = "policy-base-etag", Title = "Base title", Location = "Base room",
+            Description = "Base description", Start = new DateTimeOffset(2026, 9, 2, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 9, 2, 10, 0, 0, TimeSpan.Zero), IsDirty = false
+        };
+        await repository.UpsertSyncedEventAsync(local);
+        var baseline = new Event
+        {
+            Id = local.GoogleEventId, ETag = "policy-base-etag", Summary = "Base title", Location = "Base room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 2, 9),
+            End = DateTimeEvent(2026, 9, 2, 10), Status = "confirmed"
+        };
+        await repository.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", local.GoogleEventId!, "policy-base-etag", 2,
+            System.Text.Json.JsonSerializer.Serialize(baseline), DateTimeOffset.UtcNow.UtcTicks));
+        var edited = await repository.FindEventByIdAsync(local.Id);
+        edited!.Title = "Local title";
+        edited.IsDirty = true;
+        edited.DirtyFields = "Title";
+        await repository.SaveEventAsync(edited);
+        api.UpsertRemote("work", new Event
+        {
+            Id = local.GoogleEventId, ETag = "policy-remote-etag", Summary = "Google title", Location = "Base room",
+            Description = "Base description", Start = DateTimeEvent(2026, 9, 2, 9),
+            End = DateTimeEvent(2026, 9, 2, 10), Status = "confirmed"
+        });
+
+        var service = new GoogleCalendarSyncService(repository, api);
+        var preview = await service.PreviewAsync(settings);
+        if (policy == SyncConflictPolicy.SkipLocalDirty)
+        {
+            Assert.Single(preview.ConflictItems, item => item.LocalId == local.Id);
+            Assert.Empty(preview.PushItems);
+        }
+        else
+        {
+            Assert.Single(preview.PushItems, item => item.LocalId == local.Id);
+            Assert.Empty(preview.ConflictItems);
+        }
+        Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
+
+        var result = await service.SyncAsync(settings);
+
+        var stored = await repository.FindEventByIdAsync(local.Id);
+        Assert.Equal(expectedTitle, stored!.Title);
+        Assert.Equal(expectedDirty, stored.IsDirty);
+        Assert.Equal(expectedUpdates, api.Operations.Count(operation => operation == $"update:work:{local.GoogleEventId}"));
+        if (policy == SyncConflictPolicy.SkipLocalDirty)
+        {
+            Assert.Equal(1, result.Conflicts);
+        }
+    }
+
+    [Fact]
+    public async Task Repository_TextMergeSnapshotFailureRollsBackLocalCleanState()
+    {
+        var repository = await CreateRepositoryAsync();
+        var local = new CalendarEvent
+        {
+            Id = "merge-rollback-local", CalendarId = "work", GoogleEventId = "merge-rollback-remote",
+            LastSyncedGoogleEtag = "before-etag", Title = "Local", Start = new DateTimeOffset(2026, 9, 3, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 9, 3, 10, 0, 0, TimeSpan.Zero), IsDirty = true, DirtyFields = "Title"
+        };
+        await repository.SaveEventAsync(local);
+        var settings = CreateSettings("work");
+        var persistedLocal = await repository.FindEventByIdAsync(local.Id);
+        await repository.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", local.GoogleEventId!, "before-etag", 2,
+            "{\"Id\":\"merge-rollback-remote\",\"ETag\":\"before-etag\"}", DateTimeOffset.UtcNow.UtcTicks));
+        await using (var connection = new SqliteConnection($"Data Source={repository.DatabasePath}"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER fail_merge_snapshot BEFORE INSERT ON sync_event_snapshots
+                BEGIN SELECT RAISE(ABORT, 'synthetic snapshot failure'); END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await Assert.ThrowsAsync<SqliteException>(() => repository.TryCommitMergedTextEventAsync(
+            local.Id, settings.GoogleCalendarSyncBinding.BindingId, "work", local.GoogleEventId!, persistedLocal!.UpdatedAt.UtcTicks,
+            "after-etag", "{\"Id\":\"merge-rollback-remote\",\"ETag\":\"after-etag\"}",
+            "Local", null, null, "Local", null, null, clearDirty: true));
+
+        var stored = await repository.FindEventByIdAsync(local.Id);
+        var snapshot = await repository.FindSyncEventSnapshotAsync(local.Id,
+            settings.GoogleCalendarSyncBinding.BindingId, "work", local.GoogleEventId!);
+        Assert.True(stored!.IsDirty);
+        Assert.Equal("before-etag", stored.LastSyncedGoogleEtag);
+        Assert.Equal("before-etag", snapshot!.ETag);
     }
 
     [Fact]
@@ -3371,6 +3612,7 @@ public sealed class GoogleCalendarSyncServiceTests
         public Dictionary<string, Dictionary<string, Event>> EventsByCalendar { get; } = new(StringComparer.Ordinal);
         public string PrimaryCalendarId { get; set; } = "owner@example.test";
         public HashSet<string> ChangedRemoteKeys { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> ExcludedListEventIds { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, IReadOnlyList<GoogleReminderOverride>> DefaultRemindersByCalendar { get; } = new(StringComparer.Ordinal);
         public List<string> Operations { get; } = [];
         public List<GoogleEventListRequest> ListRequests { get; } = [];
@@ -3576,9 +3818,10 @@ public sealed class GoogleCalendarSyncServiceTests
             }
 
             var events = string.IsNullOrWhiteSpace(request.SyncToken)
-                ? Calendar(request.CalendarId).Values.Select(Clone).ToArray()
+                ? Calendar(request.CalendarId).Values.Where(item => !ExcludedListEventIds.Contains(item.Id!)).Select(Clone).ToArray()
                 : Calendar(request.CalendarId)
                     .Where(item => ChangedRemoteKeys.Contains($"{request.CalendarId}:{item.Key}"))
+                    .Where(item => !ExcludedListEventIds.Contains(item.Key))
                     .Select(item => Clone(item.Value))
                     .ToArray();
             if (HonorInitialFullTimeMin && string.IsNullOrWhiteSpace(request.SyncToken) && request.TimeMin is { } timeMin)

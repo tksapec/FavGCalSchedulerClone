@@ -26,6 +26,7 @@ public sealed record SyncCreateOperation(
     long UpdatedAtUtcTicks)
 {
     public string? LocalCalendarId { get; init; }
+    public string? ReasonCode { get; init; }
 
     public static SyncCreateOperation CreatePending(CalendarEvent localEvent, string payloadJson, DateTimeOffset? createdAt = null)
     {
