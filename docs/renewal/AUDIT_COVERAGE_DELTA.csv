@@ -23,3 +23,23 @@ FavGCalSchedulerClone.App/ViewModels/MainViewModel.Sync.cs,部分調査,legacy-c
 FavGCalSchedulerClone.App/Views/Dialogs/SyncDialogs.cs,部分調査,dirty row actions and legacy new-create confirmation availability/conditions inspected,WPF interaction/accessibility/runtime untested; uncertain operation action remains incomplete
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Search.cs,部分調査,year search generation guard and uncancelled search dispatch inspected for handoff,"Cancellation, debounce, virtualization and full search audit remain"
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.CalendarNavigation.cs,部分調査,"SearchEventsAsync range load, expansion, in-memory Contains and sort inspected; no code changed",FTS/benchmark/cancellation remain for search phase
+FavGCalSchedulerClone.Core/Services/CalendarEventSearchService.cs,部分調査,"New production Core search use case reviewed with linked options, SQLite repository path, UI consumers and tests","All search semantics/property combinations, deeper cancellation and large-data behaviors remain"
+FavGCalSchedulerClone.Core.Tests/CalendarEventSearchServiceTests.cs,部分調査,Added 7 synthetic SQLite/Core behavioral tests; included in 316-case Cloud suite,"More search contract, locale/Unicode, cancellation-under-load and DST matrix remains"
+FavGCalSchedulerClone.SearchBenchmarks/Program.cs,部分調査,Synthetic benchmark exercises production service at 1k/10k/100k; compares candidate paths and query/storage metrics,"4 repeats only; no 1M, realistic Japanese corpus, recurrence density or Windows run"
+FavGCalSchedulerClone.SearchBenchmarks/FavGCalSchedulerClone.SearchBenchmarks.csproj,部分調査,Standalone benchmark project references Core/Infrastructure; not added to app solution,Packaging/security/full project audit remains
+scripts/search-benchmark.sh,部分調査,Reproducible temporary DB benchmark driver; run completed successfully,No cross-platform Windows benchmark execution
+docs/renewal/SEARCH_PERFORMANCE_AUDIT.md,部分調査,"Added Phase 4A/4B production route, budget/cancel, index/query and benchmark evidence",Paging/FTS/Windows and realistic data conclusions remain
+docs/renewal/PROJECT_STATUS.md,部分調査,Added current Phase 3B/4A/4B state and verified/unverified distinction,Update after final build/commit/push
+docs/renewal/TEST_AUDIT.md,部分調査,Added new test and benchmark coverage with execution scope,Full test-source audit remains
+FavGCalSchedulerClone.App/Services/RecurrenceExpansionService.cs,部分調査,"Cancellation, budget and cross-calendar exception behavior reviewed",Full recurrence/DST/performance matrix remains
+FavGCalSchedulerClone.App/Services/RecurrenceSetExpander.cs,部分調査,Recurrence budget/cancellation wiring reviewed,Library blocking and complex recurrence matrix remains
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.cs,部分調査,Search service construction/query cancellation reviewed,Full ViewModel audit remains
+FavGCalSchedulerClone.App/Views/Dialogs/EventListDialog.cs,部分調査,Search cancellation/close and All bounds UI reviewed statically,Windows UX runtime remains
+FavGCalSchedulerClone.Tests/EventListSearchConcurrencyRegressionTests.cs,部分調査,Existing source assertion signature updated,Not behavioral UI coverage
+FavGCalSchedulerClone.Core/FavGCalSchedulerClone.Core.csproj,部分調査,Search options source link and friend benchmark assembly reviewed,Full project audit remains
+FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,部分調査,Compile link relocation of EventSearchOptions reviewed,Full WPF project closure/runtime remains
+FavGCalSchedulerClone.App/Repositories/IEventRepository.cs,部分調査,All-events/calendar-filter query contract reviewed,All implementations and consumers remain
+FavGCalSchedulerClone.App/App.xaml.cs,部分調査,Search cancellation at application exit reviewed,Full lifecycle/platform audit remains
+docs/renewal/ISSUE_REGISTER.csv,部分調査,I-004/I-009/I-010/I-011 updated to current partial state,Full issue register validation remains
+docs/renewal/AUDIT_COVERAGE.csv,部分調査,Existing source file statuses updated for this phase,Base coverage remains a historical set; delta tracks current/new paths
+docs/renewal/AUDIT_COVERAGE_DELTA.csv,部分調査,Added current phase changed/new file coverage entries,"Rows identify phase scope, not complete static audit"

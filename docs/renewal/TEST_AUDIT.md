@@ -1,5 +1,15 @@
 # テスト品質監査（Phase 0I closure 1A）
 
+## Phase 3B継続 / Phase 4A–4B（2026-12-02）
+
+Core.Testsへ`CalendarEventSearchServiceTests` 7件を追加。実SQLite repositoryとproduction Core search serviceで、Allの1900–2100外singleton、calendar visibility/explicit hidden selection、culture-insensitive substringとcustom end inclusive、repository calendar candidates、事前キャンセル、別calendarに同一remote recurrence IDがある例外分離、occurrence budget超過を検証する。Cloud Linux suiteは316 passed / 0 failed / 0 skipped。
+
+`GoogleCalendarSyncServiceTests`には、DB local revisionがsnapshot取得後に変わる競合時にHTTP updateせずtokenを据え置くケースと、remote非text時刻変更を予定全体上書きせず保留するケースを追加。DispatchProxyとfake API、synthetic SQLiteを使い実Google API/OAuthは使わない。両回帰はCloud suiteに含む。
+
+`scripts/search-benchmark.sh`は1k/10k/100k合成SQLite DBを作成し、production Core search serviceの全候補/SQLite calendar候補filter経路を比較する。1 warmup+4反復。最新結果・limitationsは`SEARCH_PERFORMANCE_AUDIT.md`。これはベンチであり、test assertionがない性能保証やWindows UI測定とは区別する。
+
+現行Release solution cross-buildは修正前にproxy型がWindows互換facadeのconstructorと一致しないコンパイルエラーを検出。testをApplication `GoogleCalendarSyncEngine` constructorに直接つなぐ修正後、Release solution cross-build **0 warning / 0 error**。Windows上でのtest executionは未実施。
+
 基準はmain `ec1ebc34f290ef42844c4c852f7da2057bd3255a`。既存記録の129 `.cs` はAssemblyInfo.csを含む。実際のxUnit test sourceは128ファイルで、AssemblyInfoはcollection parallelizationを無効化する設定のみ。`TEST_CLASSIFICATION.csv`は全129行を維持し、確認済み挙動/実assertionの根拠を対象別に更新中。今回、実読解バッチで11ファイルを監査完了、1ファイルを部分調査へ更新。テストファイル全件の詳細監査は未完了。
 
 ## Calendar week number: Phase 1A first Linux execution target

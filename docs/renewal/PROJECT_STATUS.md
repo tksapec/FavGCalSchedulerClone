@@ -1,3 +1,15 @@
+## Phase 3B継続・Phase 4A–4B検索基盤（2026-12-02）
+
+開発ブランチ`renewal/develop`、開始SHA`52fb484ea24de4c859ff77da13c72373362b3c19`。指示書SHA`9e00616e3e75f91f920f4632d0fb4e0d0148eef0`は参照のみで使用。最新の監査内容とベンチ結果は`SEARCH_PERFORMANCE_AUDIT.md`。
+
+同期では、3-way text mergeがnetwork request直前にDB上のlocal revisionとsnapshot identity/ETagを再読込し、開始時snapshotとの差異を検出したらHTTP updateを送らないようにした。schema/identity不明または非text concurrent change（時刻、繰り返し、通知/ToDo等）を含むケースは予定全体を上書きせず保留する。synthetic SQLite/fake APIによる二つのregression testを追加。同期センターの手動field解決UI、全操作race/restore matrix、実API検証は未完了で、I-004全体を解決済みにしない。
+
+検索はproduction pathをCoreの`CalendarEventSearchService`へ集約し、Appが同サービスを利用する。SQLiteでcalendar/date候補絞りと4 index、UI→Repository→recurrenceのcancel伝播を追加した。Allは保存範囲内の単発予定を含む一方、繰り返し展開は1900-01-01〜2100-01-01未満かつ50,000 occurrence上限。超過は結果に示す。synthetic SQLite 1k/10k/100kの同一production service計測は`SEARCH_PERFORMANCE_AUDIT.md`を参照。FTSは意味互換性未確認のため追加せず、全候補メモリ上Contains/sortとpaging未対応は残る。
+
+最新検証: Linux Cloud Core suite **316 passed / 0 failed / 0 skipped**。Release solution cross-build **0 warning / 0 error**。合成benchmarkは最新版を`SEARCH_PERFORMANCE_AUDIT.md`に記録。Windows上のUI/通知/DPAPIと実Google API/OAuthは未検証。GitHub Actionsは起動していない。
+
+Phase 3B/3Cおよび4A/4Bの状態は一部完了・継続中。検索のtest/data paging、Windows実行、複雑なrecurrence/タイムゾーン負荷、同期利用者向けconflict解決UI、広範囲failure matrixは次工程の課題。
+
 ## Phase 3B残課題修正・3C本番統合（2026-12-02）
 
 開発ブランチ `renewal/develop`、開始SHA `fd37f4e9eee10cec1d7d50879344dcfd851d287c`。指示書 `renewal/instructions` SHA `b55af84c218f21c77375aa42ce2e18313af7f5ff` を参照のみで使用。A: schema v3へ非破壊`reason_code`を追加し、未送信取消とrestore reconciliationを構造化。旧英語診断から取消reasonを移行し、restore後も取消済みintentを不明送信扱いにしない。作成回復後のremote pullが同じlocal rowを使ってsnapshotを保存するようidentityを補正。Recurrence splitでは新series master、移動例外、旧masterの順で実行計画を並べる。例外を普通のCreateとして送らない。

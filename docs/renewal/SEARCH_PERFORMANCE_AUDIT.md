@@ -59,6 +59,32 @@ probe初回ビルドでは一時プログラムの`sqlite3_libversion()`表示�
 
 現行検索意味、1900–2100境界、展開後メモリ検索、generation guardとcancel不足、virtualization/data pagingの差を確認した。providerのFTS5機能と小規模synthetic SQL probeを確認したが、アプリ性能は未測定。検索監査成果は完了、実測ベースライン・最適化実装・Windows UX性能検証は未完了。
 
+## Phase 4A–4B実装・合成ベンチ結果（2026-12-02）
+
+対象は開発開始SHA `52fb484ea24de4c859ff77da13c72373362b3c19`、指示書SHA `9e00616e3e75f91f920f4632d0fb4e0d0148eef0`。`CalendarEventSearchService`を`FavGCalSchedulerClone.Core`へ抽出し、WPF Appは同じ本番サービスを使用する。検索契約（`SearchText`連続部分文字列・CurrentCultureIgnoreCase、calendar/kind/directive、期間、日付/件名順）を維持する動作テストを追加した。
+
+検索候補はSQLiteからcalendarと時間範囲で先に絞る。SQLiteに4つの非破壊`IF NOT EXISTS` indexを追加。通常のDay/Month/Year/Customは時間重複候補を取得し、検索後に繰り返しを展開する。Allでは単発イベントを保存期間全体から読み込み、繰り返しだけ1900-01-01〜2099-12-31の範囲へ制限し、展開は合計50,000 occurrence budgetで止める。結果に展開範囲/上限到達を保持し、UIに説明する。範囲外の単発予定を含める動作は合成テストで確認。Allで繰り返し予定が完全な全期間検索になるわけではない。
+
+ViewModel、Dialog、Repository、recurrence iteratorにCancellationTokenを伝播し、検索置換/消去/終了時に旧要求をキャンセルする。generation guardも維持する。Ical.Net列挙はライブラリ呼出しの最中まで強制中断できる保証はなく、Windows UI実時間の応答は未確認。
+
+### 合成SQLiteベンチ
+
+`scripts/search-benchmark.sh`が一時DBへ合成eventをseedし、同じ本番`CalendarEventSearchService`を使って全件candidate経路とcalendar前絞り経路を比較する。1回warm-up後4回を計測し、median、p95（4サンプル中の最大）、managed allocation、query plan、追加index build時間/サイズを記録する。runtime .NET 10.0.15、Debian 13、SQLite 3.53.4。各規模で結果ID一致をassertした。
+
+|合成件数|選択calendar内検索結果|全候補 median / p95|calendar前絞り median / p95|割当量 全候補 / 前絞り|
+|---:|---:|---:|---:|---:|
+|1,000|1|11.724 / 46.660 ms|4.146 / 4.222 ms|1,700,976 / 868,904 bytes|
+|10,000|10|179.185 / 247.271 ms|55.330 / 78.811 ms|17,085,848 / 8,694,208 bytes|
+|100,000|100|705.629 / 726.368 ms|322.626 / 323.919 ms|169,050,572 / 86,024,944 bytes|
+
+100kで追加index build 83.944 ms、index増分8,032,256 bytes、全DB 50,126,848 bytes。All範囲の実際のcalendar query planは`ix_events_calendar_utc_all`を使用する。日付範囲検索用のrecurrence/exception indexは作成されるが、このAll-only性能比較では使われない。これは半数が選択calendarという単純合成分布の測定で、実データ・実ユーザーの性能保証ではない。4測定のみでp95推定は粗く、1k基準経路のp95には約47msの外れ値がある。実検索文字列は引き続き全取得候補のメモリ上で`Contains`し全件をsortする。
+
+FTS5/trigramは不採用。現在のCurrentCultureIgnoreCase連続部分文字列、日本語、1〜2文字検索との同値性と誤落としなしが確認できず、DB候補の追加最適化に用いると既存契約を壊す懸念がある。Paging/data virtualization、text index、1M・再帰密度別ベンチ、Windows UX応答計測は未完了。検索速度改善は候補取得とcalendar前絞りまでで、全件文字列処理と結果配列のメモリ使用を残す。
+
+## Phase 4A–4B判定
+
+Core検索サービス移設、キャンセル伝播、Allの単発データ範囲補正/recurrence上限、SQLite calendar候補絞りと合成benchmarkは実装・Cloud検証済み。Paging/FTS、Windows体感測定、検索契約の日本語正規化刷新は行っていないため、検索刷新・高速化を全面完了とは扱わない。
+
 
 ## Phase 3B final handoff check (2026-12-02)
 

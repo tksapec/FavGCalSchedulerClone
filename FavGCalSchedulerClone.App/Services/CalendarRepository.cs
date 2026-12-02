@@ -2174,6 +2174,10 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_utc_recurring_event ON events(recurring_event_id, original_start_utc_ticks);");
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_recurring_master_start ON events(start) WHERE recurrence_json IS NOT NULL AND is_recurrence_exception = 0;");
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_utc_recurring_master_start ON events(start_utc_ticks) WHERE recurrence_json IS NOT NULL AND is_recurrence_exception = 0;");
+        await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_calendar_utc_dates ON events(calendar_id, start_utc_ticks, end_utc_ticks);");
+        await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_calendar_utc_all ON events(calendar_id, start_utc_ticks, title);");
+        await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_calendar_utc_recurrence ON events(calendar_id, start_utc_ticks) WHERE recurrence_json IS NOT NULL AND is_recurrence_exception = 0;");
+        await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_calendar_utc_exception_original ON events(calendar_id, original_start_utc_ticks) WHERE is_recurrence_exception = 1;");
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_exception_original_start ON events(original_start) WHERE is_recurrence_exception = 1;");
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_utc_exception_original_start ON events(original_start_utc_ticks) WHERE is_recurrence_exception = 1;");
         await ExecuteAsync(connection, transaction, "CREATE INDEX IF NOT EXISTS ix_events_utc_dirty_updated ON events(updated_at_utc_ticks) WHERE is_dirty = 1;");
