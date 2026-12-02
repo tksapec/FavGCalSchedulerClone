@@ -1,4 +1,10 @@
-﻿# Phase 8E–8F current static audit (2026-12-02)
+﻿# Phase 8I current audit status (2026-12-02)
+
+最新 `AUDIT_COVERAGE_CURRENT.csv`: 現行候補359 paths、監査完了290、部分調査69、未調査0。基準282 pathsは193完了/89部分/0未調査。前回Phase 8Gの358/265/93から、本回の全読解対象を完了へ移し、新規復元journalを追加した。残る部分調査はファイルごとの関数/呼出側/異常系/テストassertionの不足があり、Windows専用だからという理由で静的完了を妨げてはいない。詳細は各台帳の`audit_note`。
+
+今回は本番ソース全体の監査を完遂していない。特にGoogleCalendarSyncEngine、CalendarRepository、BackupService、ReminderNotificationService、App.xaml.cs、MainViewModel partial群、残る大規模テストは部分調査のまま。状態を監査完了へ推測で変更していない。
+
+# Phase 8E–8F current static audit (2026-12-02)
 
 開始時のbaseline/delta claimsは歴史記録。今回の`AUDIT_COVERAGE_CURRENT.csv`は現行候補をpathで重複除外し356件を列挙する（同CSV自身は循環を避け除外）。現行内訳は214 static complete / 128 partial / 14 uninspected。未調査14件は`docs/renewal/`の旧管理文書群。current source/test pathsに未調査はないが、App/ViewModel/service/repository/dialog/testの部分調査が残る。
 

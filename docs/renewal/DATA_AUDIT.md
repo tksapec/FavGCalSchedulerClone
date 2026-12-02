@@ -1,3 +1,9 @@
+﻿## Phase 8I persistent restore recovery
+
+`DatabaseRestoreRecoveryJournal` writes a per-database `.restore-recovery.json` before live DB/sidecar movement, using a same-directory temporary file, `WriteThrough`, `Flush(true)`, and no-overwrite rename. It records the target database absolute path, operation timestamp, original DB/WAL/SHM existence, and all restore/recovery candidates. It rejects oversized, malformed, unsupported-version, mismatched-path, or invalid candidate-path markers. It is removed only after successful install or verified rollback.
+
+`CalendarRepository.InitializeAsync` and connection open guard before SQLite create/migration; `ApplicationStartupService` waits for MainViewModel initialization before starting reminder service or auto-sync. If an interrupted restore remains, startup intentionally stops and exposes candidate paths in the error. No automatic file selection/deletion, in-app recovery screen, process-kill/power-loss/ACL/disk-full validation, or Windows acceptance is implemented. Preserve marker and all listed candidates; manual generation selection is outside this verified behavior.
+
 # Phase 0C: DB・データ保護・バックアップ監査
 
 監査日: 2026-12-01

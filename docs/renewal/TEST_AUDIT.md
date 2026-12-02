@@ -1,4 +1,12 @@
-﻿## Phase 8C–8D final-audit continuation (2026-12-02)
+﻿## Phase 8I test update (2026-12-02)
+
+`ProductionReminderServiceTests`にDelivered ledger write failure後のrestart/OutcomeUnknown/automatic resend blockと、Delivered確定後fired/snoozed/history write failure各ケースを追加。failure seamは実際に発火したことを明示assertし、本番ReminderNotificationService・本番SQLite・fake notifierを使う。
+
+`BackupServiceCoreTests`は復元swap/rollback失敗時のpersistent marker、fresh repository instanceでのfail-closed initialization、malformed markerおよびmarker pathがdirectoryの場合にDBを作らない挙動を確認する。`SyncDialogUiRegressionTests`はソース文字列検査であり、WPF UIの動作テスト代替ではない。既存分類CSVはこの区分を保持する。
+
+Cloud Linux Release Core.Tests: 402/402 pass。Windows-target suiteはcross-build compileのみ。通知UI/音、WPF、DPAPI、Windows shutdown/ACLは未実行。
+
+## Phase 8C–8D final-audit continuation (2026-12-02)
 
 Core.Tests atomicity regressionはsynthetic SQLite内で確認後の並行event editを注入し、stale selection snapshot writeが拒否され最新値を保持することを確認。同期testはsynthetic DB/fake APIでuntrusted baselineの両値保持、Held createのstable-ID/marker/original payload条件、mismatch拒否、明示復旧後POST一回・remote updateなしを検証。全Core suite 376件成功。
 

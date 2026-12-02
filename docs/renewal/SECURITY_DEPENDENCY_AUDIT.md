@@ -1,3 +1,13 @@
+﻿## Phase 8I latest official NuGet VulnerabilityInfo comparison (2026-12-02)
+
+This dated result supersedes earlier inventory counts/feed timestamps in this historical document. Discovery followed NuGet.org service index `https://api.nuget.org/v3/index.json` to VulnerabilityInfo/6.7.0 resource `https://api.nuget.org/v3/vulnerabilities/index.json`, then fetched:
+
+- base: `https://api.nuget.org/v3-vulnerabilities/2026.11.30.23.39.07/vulnerability.base.json`, updated `2026-11-30T23:39:07.7194407Z`, SHA-256 `482cc7f4fe3f51c890927a45b85bb4de526e5273c73f7c8c904b95b3c3de7133`.
+- update: `https://api.nuget.org/v3-vulnerabilities/2026.11.30.23.39.07/2026.12.02.11.39.18/vulnerability.update.json`, updated `2026-12-02T11:39:18.2618928Z`, SHA-256 `44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a` (empty object at retrieval).
+- feed retrieved `2026-12-02T11:52:45.830429Z`; base contained 666 package IDs / 8,021 vulnerability ranges. Compared all seven current `project.assets.json` inventories (six solution projects plus standalone SearchBenchmarks): 121 package/target rows, 32 unique package ID/version. `NuGet.Versioning` official SDK range parser reported **0 vulnerable row matches**. Feed hashes and row results are recorded in `DEPENDENCY_INVENTORY.csv`.
+
+This is a point-in-time match against the retrieved official feed, not a guarantee of no vulnerabilities. The previous `dotnet ... --vulnerable` internal exception remains unresolved and was not repeated. The V3 match does not assess framework-dependent external Windows Desktop runtime or classify SCD-bundled runtime/native files against NuGet advisories. No package version was changed. `FavGCalSchedulerClone.sln` contains six projects; `FavGCalSchedulerClone.SearchBenchmarks` is the standalone seventh inventory project (Core.Tests is in the solution).
+
 # セキュリティ・依存関係・配布監査
 
 基準: main `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、開発ブランチ`renewal/develop`。2026-12-01 static review。実認証情報、実Calendar、実DBは使用していない。

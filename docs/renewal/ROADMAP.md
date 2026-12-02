@@ -1,4 +1,8 @@
-﻿# Phase 8E–8F current status (2026-12-02)
+﻿## Phase 8I～8J current gate (2026-12-02)
+
+Latest current inventory: 359 files / 290 complete / 69 partial / 0 uninspected; baseline 282 / 193 complete / 89 partial / 0 uninspected. Gate remains open. Completed in this slice: persistent restore fail-closed marker; notification post-send persistence fault cases; official NuGet V3 feed comparison; current Linux Core suite 401/401 and Release cross-build 0 warning/error. Remaining Cloud work is file-specific in `AUDIT_COVERAGE_CURRENT.csv` and issue-specific in `ISSUE_REGISTER.csv`; Windows-only acceptance is tracked separately.
+
+# Phase 8E–8F current status (2026-12-02)
 
 Phase 0I/full static audit remains open: baseline 282 = 191 complete / 91 partial / 0 untouched; current deduplicated source/test/script/config/doc inventory 356 = 214 complete / 128 partial / 14 uninspected legacy management docs. Do not confuse source static completion with Windows runtime acceptance.
 

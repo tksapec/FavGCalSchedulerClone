@@ -1,3 +1,9 @@
+﻿# Phase 8I current baseline refresh (2026-12-02)
+
+対象branch `renewal/develop`、開始 `257c221741cb5954ca0d909fe9856e0e306b92cd`。SDK: `.NET SDK 10.0.404`を`DOTNET_ROOT=/home/agent/.dotnet`で使用。`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`: **402 passed / 0 failed / 0 skipped**。Release solution cross-buildは**0 warnings / 0 errors**。本回は依存/TFM変更なし。Windows target testsはcompileのみで実行していない。
+
+現行inventoryは359 paths、290 complete / 69 partial / 0 untouched。基準282は193 complete / 89 partial / 0 untouched。NuGet direct official feed matchは7 project assets / 121 project-package-target rows / 32 unique package ID-versionで0 match（feed/date/limitationsは`SECURITY_DEPENDENCY_AUDIT.md`）。本回変更を含むFDD/SCD win-x64 publish scriptをisolated temp checkoutで再実行。FDD 29 manifest payload/30 checksum records、SCD 483 payload/484 checksum recordsを全件SHA256照合。過去baselineは履歴として維持し、この節を現在値として扱う。
+
 # ベースライン（Phase 0A、2026-12-01）
 
 ## Phase 0I/1A closure update（2026-12-01）

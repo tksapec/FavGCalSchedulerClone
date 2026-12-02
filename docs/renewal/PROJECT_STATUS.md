@@ -1,4 +1,16 @@
-﻿# Phase 8E–8F current gate (2026-12-02)
+﻿# Phase 8I～8J Cloud exit gate update (2026-12-02)
+
+開発ブランチ `renewal/develop`、開始SHA `257c221741cb5954ca0d909fe9856e0e306b92cd`。指示書SHA `f9efcc45b0e8988b6d6807ee86592909634eb519` と親指示書を `renewal/instructions` から取得し、参照のみで確認。指示書ブランチはmergeしていない。開始作業ツリーはclean。
+
+- 現行監査台帳: 359ファイル（監査完了290 / 部分調査69 / 未調査0）。基準282ファイル: 完了193 / 部分89 / 未調査0。静的監査完了はWindows動作受入を意味しない。今回新規 `DatabaseRestoreRecoveryJournal.cs` を追加。残69件は `AUDIT_COVERAGE_CURRENT.csv` の部分調査行を参照。
+- 復元保護: restore swap前にサイズ/version/path検査付き永続journalをWriteThrough/Flushし、成功時または全rollback検証後だけ解除する。markerの破損/不明状態、marker pathがdirectoryの場合、読み取り権限/IO異常、rollback失敗ではRepository初期化・DB作成・migrationを拒否する。startupはVM/Repository初期化後に通知と自動同期を始めるため、guard失敗で後続処理に到達しない。自動/画面内復旧はなく、marker削除や候補選択をアプリが行わない。合成SQLite故障試験でmarker保持、再Repository instanceの初期化阻止、旧DB/sidecar保全を確認。電源断/ACL/disk full/Windows試験は未実施。
+- 通知故障注入: 本番Application service + 本番SQLite + synthetic repository fault + fake notifierを実行。Delivered台帳保存失敗後の新サービス起動はInFlight→OutcomeUnknownとなり自動再通知0回。 marker pathがdirectoryである境界回帰テストも追加。Delivered保存後のfired/snoozed/history各write失敗後も再起動後0回再通知。注入された失敗をfixture flagでassertする。
+- NuGet公式VulnerabilityInfoを直接取得し、現行project.assets 7プロジェクト/121 package-target行/32 unique ID-versionをNuGet.Versioningのrange semanticsで照合。retrieved `2026-12-02T11:52:45Z`、base update `2026-11-30T23:39:07Z`、incremental update `2026-12-02T11:39:18Z`、match 0。NuGet vulnerability CLIの過去の内部例外は解消したとみなしていない。feed外/将来の脆弱性、FDDの外部Windows Desktop runtime、SCD/native dependencyの別評価は未確認。feed URL/hashと注意点は `SECURITY_DEPENDENCY_AUDIT.md`。
+- 検証: `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test` 402 passed / 0 failed / 0 skipped。`... build` Release Windows-target cross-build 0 warning / 0 error。Windows WPF/通知/DPAPI実行とGitHub Actionsは未実施。 FDDおよびSCDのwin-x64配布scriptを隔離した一時checkoutで再実行し（今回の最新ソースで再生成）、FDD 29 manifest payload / 30 checksum entries、SCD 483 payload / 484 checksum entriesの全SHA256SUMS検証に成功。成果物は一時ディレクトリのみ。
+
+Phase 8I～8Jの完了条件は未達。特に残69ファイルの静的読解、通知のstop/dispose/snooze/retry/restore matrix、restore interruption/process restart matrix、同期/検索/UIの具体残件が残る。Cloud実装とWindows実機受入を分けて追跡する。
+
+# Phase 8E–8F current gate (2026-12-02)
 
 開始SHA `e1906e454a1b3b6a148f69d5f8f94753a3ea7e70`、branch `renewal/develop`。指示SHA `1f915aa5cb3016f629accd8ff7fd883c2a8e628f`のCOMMON/8C–8D/8E–8F文書を指定revisionから参照し、instructions branchはmergeしていない。
 

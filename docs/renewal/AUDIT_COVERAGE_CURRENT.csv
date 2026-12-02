@@ -7,7 +7,7 @@ FavGCalSchedulerClone.App/AssemblyInfo.cs,監査完了,base,InternalsVisibleTo�
 FavGCalSchedulerClone.App/Commands/AsyncRelayCommand.cs,監査完了,base,CanExecute/reentrancy、async void例外捕捉、任意handler失敗、finally reset/event発火を全体確認。I-030
 FavGCalSchedulerClone.App/Commands/RelayCommand.cs,監査完了,base,ICommandのexecute/canExecute/event通知の全体確認。例外は呼出側へ伝播
 FavGCalSchedulerClone.App/Controls/MonthEventLayer.cs,監査完了,base,489行全体確認。DrawingContext描画/clip/ellipsis/hit-test、DP/collection/segment subscriptions、brush cache、tooltip timerとLoaded/Unloaded cleanup。現行DPI scale使用、AutomationPeerなしをI-025へ
-FavGCalSchedulerClone.App/Data/JapaneseHolidays.csv,部分調査,delta,"CP932 CSV全体を解析。1,067行の日付/名称が有効、日付重複なし、1955/01/01～2027/09/23。"
+FavGCalSchedulerClone.App/Data/JapaneseHolidays.csv,監査完了,delta,"CP932 CSV全1,067行のdate/nameを解析。date有効・重複なし、1955-01-01～2027-09-23。Windows側resource runtimeは別受入。"
 FavGCalSchedulerClone.App/FavGCalSchedulerClone.App.csproj,監査完了,delta,WPF側Compile Removeを追加しApplication assemblyへの型提供を一本化。既存App refs/packages/TFMは維持。Release cross-build成功。
 FavGCalSchedulerClone.App/GlobalUsings.cs,監査完了,base,IO global using一件。namespace/project全域への影響を確認
 FavGCalSchedulerClone.App/MainWindow.MonthEventLayer.cs,監査完了,delta,静的監査完了: month date/event double-click、pointer hit-test、drag threshold/identity/guard、context menu paths全体を確認。
@@ -52,13 +52,13 @@ FavGCalSchedulerClone.App/Resources/Theme.xaml,監査完了,delta,全resource読
 FavGCalSchedulerClone.App/Services/AppPaths.cs,監査完了,delta,全pathとEnsureを確認。InfrastructureへCompile Linkしexplicit DB pathではEnsureしないことを実動作test
 FavGCalSchedulerClone.App/Services/AppSettingsNormalizer.cs,監査完了,delta,71行全体読解。enum/range/legacy values/list de-dup/color normalization/default visible calendarを確認。
 FavGCalSchedulerClone.App/Services/ApplicationInteractionGuard.cs,監査完了,delta,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。
-FavGCalSchedulerClone.App/Services/ApplicationStartupService.cs,部分調査,delta,Initialize/Retry、auto-sync task tracker、timer stop、Reminder drain/disposeを全体読解。
+FavGCalSchedulerClone.App/Services/ApplicationStartupService.cs,監査完了,delta,全体読解。VM initializeが成功してからreminder Start、最後にsync timer開始。失敗/Dispose/cancel時は後続起動を止める。WPF dispatcher runtimeはWindows受入。
 FavGCalSchedulerClone.App/Services/AsyncOperationGate.cs,監査完了,delta,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。
-FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,delta,Phase 8G:rollback moveを独立attemptへ変更しBackupRestoreRecoveryExceptionでoriginal/recovery pathsを保持。prepared swap、WAL/SHM displacement failure、DB rollback failureのproduction Infrastructure/SQLite tests。Archive validation/restore full lifecycle static auditとdisk/ACL/power-loss matrixは未完.
+FavGCalSchedulerClone.App/Services/BackupService.cs,部分調査,delta,Phase 8I B1: durable journal precedes the DB/WAL/SHM swap; existing DB/sidecar presence and candidate files are captured. Install/verified rollback alone clears marker; ambiguous recovery or marker-clear failure preserves artifacts. `TryRestoreFileAsync` checks both live/rollback state. Full archive lifecycle and OS interruption matrix remain partial.
 FavGCalSchedulerClone.App/Services/BulkEventUpdatePreviewFormatter.cs,監査完了,delta,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。
-FavGCalSchedulerClone.App/Services/CalendarCsvService.cs,部分調査,delta,0C CSV import/export
+FavGCalSchedulerClone.App/Services/CalendarCsvService.cs,監査完了,delta,全体読解。export sorting/deleted filtering/BOM/formula neutralization/escaping/cancel、import required headers/quoted multiline parsing/field defaults/date validation/ToDo/tag reconstruction/row validationを確認。importはReadAllText全体のため入力size boundなし、構文parse failureは全体例外、行不足は空扱い。I-019/セキュリティ台帳に残す。
 FavGCalSchedulerClone.App/Services/CalendarEventToolTipFormatter.cs,監査完了,delta,"8E current revision: Full formatter, newline/value bounds, reminder/ToDo dependencies and callers read; visual tooltip rendering not run."
-FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,delta,Held stable-ID create recovery時の重複Google ID mapping検査をlocal/canonical primary alias双方へ拡張。Complete operation CASがHeld state、identity、operation ticks、local revisionを条件にすることを確認。
+FavGCalSchedulerClone.App/Services/CalendarRepository.cs,部分調査,delta,Held create duplicate mapping/CAS review retained. Phase 8I B1 adds marker guards before Initialize Ensure/Open/migration and before every new repository connection; direct settings/data operations fail closed too. Large repository full method/callgraph audit remains partial.
 FavGCalSchedulerClone.App/Services/CalendarRepositoryAtomicWriter.cs,部分調査,delta,一括保存transaction内でexpected selectionのrevision、同期identity/ETag、dirty/tombstone、recurrence、日時/本文/color/ToDo/reminder等を比較。不一致なら全書込をrollback。
 FavGCalSchedulerClone.App/Services/CalendarSegmentLayoutService.cs,監査完了,delta,静的監査完了: 週row候補日算定、segment span優先lane割当、表示数/overflow count、deleted除外を全sourceとdirect testsで確認。
 FavGCalSchedulerClone.App/Services/CalendarStatusFormatter.cs,監査完了,delta,helper/interfaceを全読解。直接利用箇所と既存focused testsを検索し、境界とplatform依存を確認。
@@ -112,7 +112,7 @@ FavGCalSchedulerClone.App/ViewModels/MainViewModel.Recurrence.cs,部分調査,de
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Reminder.cs,監査完了,delta,"97行全体読解。operational status composition, event navigation, synthetic 2-minute event/undo/calendar refresh flowを確認。"
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ReturnToTodaySetting.cs,監査完了,delta,"静的監査完了: settings read, lock/revision, save failure rollback pathを確認。統合UI runtime未実施。"
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.ScheduleEditorReliability.cs,監査完了,delta,"静的監査完了: selected calendar resolution, existing event preservation, new-event calendar selection pathsを確認。WPF edit interaction未実施。"
-FavGCalSchedulerClone.App/ViewModels/MainViewModel.Search.cs,部分調査,delta,year search generation guard and uncancelled search dispatch inspected for handoff
+FavGCalSchedulerClone.App/ViewModels/MainViewModel.Search.cs,監査完了,delta,全体読解とcallerを追跡。SearchQuery setter/clear/exit/sync cancellation、operation tracker、query/view/year generation guard、results state、MainWindow Enter/button/edit-result refresh callsitesを確認。QuickSearch concurrency test assertions are Windows-target compile only. Search service itself is separately audited; WPF runtime/cancel under slow recurrence is unverified.
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Settings.cs,部分調査,delta,2026-12-02 Phase 7C/8A: file全体と直接利用/testsを読み、可能なLinux testsを実行。
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Sync.cs,部分調査,delta,8E current revision: manual confirmation passes one-use preview approval; engine callsites reviewed. Full ViewModel lifecycle/caller audit and Windows UI runtime remain.
 FavGCalSchedulerClone.App/ViewModels/MainViewModel.Tags.cs,部分調査,delta,0D tag editing
@@ -137,7 +137,7 @@ FavGCalSchedulerClone.App/Views/Dialogs/MonthJumpDialog.cs,監査完了,delta,"�
 FavGCalSchedulerClone.App/Views/Dialogs/RecurrenceScopeDialog.cs,監査完了,delta,49行全体読解。3 scope choices/cancel/dialog result pathを確認。WPF操作/keyboard runtime未実施。
 FavGCalSchedulerClone.App/Views/Dialogs/ReminderHistoryDialog.cs,部分調査,delta,保留通知tab、状態表示、明示再通知callback、選択/Automation nameを確認。
 FavGCalSchedulerClone.App/Views/Dialogs/ScheduleEditorDialog.cs,部分調査,delta,responsive proportion columns/group rows/scrollingと主要入力AutomationPropertiesを確認。
-FavGCalSchedulerClone.App/Views/Dialogs/SearchDialog.cs,部分調査,delta,0E/0F search controls
+FavGCalSchedulerClone.App/Views/Dialogs/SearchDialog.cs,監査完了,delta,全体読解。preset/custom date transitions、date-edit override、Allの1900-2099表示値とCore検索のsingleton全期間/recurrence bounded窓の契約を確認。Allの範囲表示はrecurrence windowを示し、単発予定を除外しない説明が不足する可能性をI-010と併記。WPF runtime未実施。
 FavGCalSchedulerClone.App/Views/Dialogs/SettingsDialog.cs,監査完了,delta,"静的監査完了: settings tabs/callback wiring, OAuth configuration and persistence/validation source pathsを確認。Windows interaction/accessibility/OAuth実認証runtime未実施。"
 FavGCalSchedulerClone.App/Views/Dialogs/SettingsDialogNotificationHelper.cs,監査完了,delta,静的監査完了: popup/toast/sound notification labels and source mappingを全source確認。Windows notification delivery未実施。
 FavGCalSchedulerClone.App/Views/Dialogs/SettingsDisplayOptions.cs,監査完了,delta,静的監査完了: unknown persisted enum/value fallback and option mappingを確認。WPF selection runtime未実施。
@@ -150,18 +150,18 @@ FavGCalSchedulerClone.Application/Services/GoogleCalendarSyncEngine.cs,部分調
 FavGCalSchedulerClone.Application/Services/IReminderRepository.cs,監査完了,delta,新規port全体を読解。必要なevent/query/setting persistence操作のみを公開し、CalendarRepositoryが実装。Cloud production-service testで実SQLiteと接続。
 FavGCalSchedulerClone.Core.Tests/AssemblyInfo.cs,監査完了,delta,8E current revision: Test parallelization configuration and SQLite fixture isolation read; Release suite executed.
 FavGCalSchedulerClone.Core.Tests/AsyncOperationTrackerTests.cs,監査完了,delta,5 test casesでcancel/drain/reject-new-work/cooperative cancel/concurrent stop/fault propagationを実行。
-FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,delta,Phase 8G:swap/sidecar move failureとrollback DB failureのfixture/実assertionを読解、Cloud実行。旧DB設定、sidecar回復、保全recovery pathを検証。テストファイル全ケースの網羅監査は未完。
+FavGCalSchedulerClone.Core.Tests/BackupServiceCoreTests.cs,部分調査,delta,Phase 8G cases plus Phase 8I: rollback DB fault preserves recovery candidate/sidecars and fresh Repository rejects operations; corrupt marker blocks DB creation; failed first restore with no old DB keeps marker. Successful restore removes marker. Core test source compiled and ran in Linux suite; full test-file audit remains partial.
 FavGCalSchedulerClone.Core.Tests/CalendarEventSearchServiceTests.cs,部分調査,delta,Read page-query fixture/tests and added SQLite soft-delete snapshot invalidation/page reset behavior test.
 FavGCalSchedulerClone.Core.Tests/CalendarEventTests.cs,監査完了,delta,8E current revision: Behavior tests call production CalendarEvent recurrence/reminder normalization; malformed legacy JSON and ordered/deduplicated values asserted; 383-test Release suite passes.
 FavGCalSchedulerClone.Core.Tests/CsvCellSanitizerTests.cs,監査完了,delta,8E current revision: Behavior assertions cover ASCII/full-width formula prefixes and literal-apostrophe round-trip; 383-test Release suite passes.
 FavGCalSchedulerClone.Core.Tests/EventSearchPagingTests.cs,監査完了,delta,全体と境界assertion読解。0/1/400/401件のpage boundaries/resetをsynthetic testで検査しLinux実行。
-FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj,部分調査,delta,Test link additions for production logger source and tests reviewed; Core suite executes.
+FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj,監査完了,delta,全体読解。Core/Application/InfrastructureのCompile Link、package参照、テストソース登録、重複型回避を確認。Linux suite 401件実行。
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarBindingGuardTests.cs,部分調査,delta,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarClientAdapterTests.cs,部分調査,delta,Phase 3B/3C変更差分と関連動作テストを確認
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarExportCompareServiceTests.cs,監査完了,delta,"All synthetic ZIP behavior tests read and executed: expanded entry/aggregate limits, entry count, event and line caps, multi-ICS, folded line, TZID, cancellation."
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCoreTests.cs,監査完了,delta,8E current revision: Behavior tests verify DST gap rejection and preferred offset in ambiguous wall-clock time; 383-test Release suite passes.
 FavGCalSchedulerClone.Core.Tests/LatestSearchRequestCoordinatorTests.cs,監査完了,delta,"All test source/assertions read; cancellation, freshness, prior dispose, invalidate, dispose cases. Four behavioral tests run in Core.Tests."
-FavGCalSchedulerClone.Core.Tests/ProductionReminderServiceTests.cs,監査完了,delta,新規テスト全体を読解。temp SQLite、本番ReminderNotificationService、fake notifierを使う3故障/動作case。Cloud Linuxで実行し成功。WPF notifier/OS runtimeは対象外。
+FavGCalSchedulerClone.Core.Tests/ProductionReminderServiceTests.cs,監査完了,delta,"Complete current-source review: Production ReminderNotificationService + production SQLite + fake notifier; includes isolated InFlight/Delivered write faults, restart OutcomeUnknown, and fired/snoozed/history persistence faults. Assertions confirm injection fires and diagnostics capture it. Cloud Linux suite 401 pass; Windows notifier out of scope."
 FavGCalSchedulerClone.Core.Tests/ReminderDeliveryLedgerTests.cs,監査完了,delta,null entry、mismatch key、undefined enum、default timeを含むpure ledger validation testsを追加。Linux suiteで実行成功。
 FavGCalSchedulerClone.Core.Tests/ReminderSchedulePolicyTests.cs,監査完了,delta,"3 pure timing tests (timed/all-day, Tokyo 08:15, grace/end boundary) Linux実行。"
 FavGCalSchedulerClone.Core.Tests/RepositoryAtomicityCoreTests.cs,部分調査,delta,synthetic SQLiteで確認後のconcurrent event updateを注入し、stale bulk writeを拒否して最新値を維持する動作testを追加。 変わっていないToDo recurrence exception snapshotが誤拒否されず更新可能な正例も追加。
@@ -170,11 +170,12 @@ FavGCalSchedulerClone.Core.Tests/SingleInstanceActivationTests.cs,監査完了,d
 FavGCalSchedulerClone.Core.Tests/SyncPersistenceCoreTests.cs,部分調査,delta,3A/3B合成SQLite・binding/operation safety tests。対象test sourceと実assertionsを確認し、Core.Tests Linuxで実行
 FavGCalSchedulerClone.Core.Tests/ThreeWayTextMergeTests.cs,監査完了,delta,全体とassertion読解。独立field/same value/conflict/local unchanged behaviorを確認しLinux実行。
 FavGCalSchedulerClone.Core.Tests/TodoMarkerServiceTests.cs,監査完了,delta,"8E current revision: Behavior tests cover priority/progress bounds, multiline body round-trip, and CalendarEvent projection through production parser; 383-test Release suite passes."
-FavGCalSchedulerClone.Core/FavGCalSchedulerClone.Core.csproj,部分調査,delta,Linked application GoogleCalendarExportCompareService into platform-independent Core.Tests compilation for direct synthetic ZIP behavior tests.
+FavGCalSchedulerClone.Core/FavGCalSchedulerClone.Core.csproj,監査完了,delta,全体読解。net10.0、Ical.Net、明示Compile Link群、InternalsVisibleToと参照assembly identityを確認。Linux Core.Testsでコンパイル成功。
 FavGCalSchedulerClone.Core/Models/DefaultEventColorPalette.cs,監査完了,delta,8E current revision: Palette constants/lookup/fallback and direct usages read; rendering is Windows acceptance.
 FavGCalSchedulerClone.Core/Repositories/ICalendarSyncRepository.cs,監査完了,delta,全contract読解。event/settings/sync state/operation storeの集約とmetadata/CAS/duplicate lookup APIsを確認。
 FavGCalSchedulerClone.Core/Services/AsyncOperationTracker.cs,監査完了,delta,本番起動/停止と検索が使用するcancel/drain coordinatorを全体読解。Core suite中tracker race/fault drain tests実行。
 FavGCalSchedulerClone.Core/Services/CalendarEventSearchService.cs,監査完了,delta,"全文読解。All 1900–2100 bounded range/outside-horizon preservation, recurrence occurrence budget/cancellation, regular SQL paging versus recurrence materialization fallback, snapshot invalidation/hash scope and stable sortingを確認。DB page claimをrecurrence branchへ一般化しない。"
+FavGCalSchedulerClone.Core/Services/DatabaseRestoreRecoveryJournal.cs,監査完了,delta,新規全体レビュー。journalサイズ/version/path validation、WriteThrough+Flush+同directory move、malformed fail-closedを確認。
 FavGCalSchedulerClone.Core/Services/EventSearchPaging.cs,監査完了,delta,UI-side materialized result paging logic全体読解。page bounds/reset/positive page sizeを確認し、DB pagingではないことをdocument。
 FavGCalSchedulerClone.Core/Services/GoogleCalendarExportCompareService.cs,監査完了,delta,全文読解。ZIP compressed/entry/ICS/expanded/event/line/property caps、actual byte bounded stream、folded lines/date/TZID parsing、UID then exact fallback matchingを確認。Core.Tests synthetic ZIP limits/run済。
 FavGCalSchedulerClone.Core/Services/LatestSearchRequestCoordinator.cs,監査完了,delta,全体読解。generation latest-wins、prior cancellation、invalidate/dispose/release races、cancellation source lifetimeを確認。
@@ -184,8 +185,8 @@ FavGCalSchedulerClone.Core/Services/SingleInstanceActivation.cs,監査完了,del
 FavGCalSchedulerClone.Core/Services/ThreeWayTextMerge.cs,監査完了,delta,全体読解。exact string comparison、independent text-field merge、same-change accept、true conflict local preview。日時/series/ToDo/reminder/deleteは意図的に未対象。
 FavGCalSchedulerClone.Infrastructure/FavGCalSchedulerClone.Infrastructure.csproj,監査完了,delta,8E current revision: Target framework/project references/package declarations read; Release solution cross-build passes.
 FavGCalSchedulerClone.Infrastructure/GoogleCalendarClientAdapter.cs,監査完了,delta,"8E current revision: Full adapter pagination/request/conditional headers and error paths read; fake HTTP tests exist, real API unused."
-FavGCalSchedulerClone.SearchBenchmarks/FavGCalSchedulerClone.SearchBenchmarks.csproj,部分調査,delta,Standalone benchmark project references Core/Infrastructure; not added to app solution
-FavGCalSchedulerClone.SearchBenchmarks/Program.cs,部分調査,delta,Synthetic benchmark exercises production service at 1k/10k/100k; compares candidate paths and query/storage metrics
+FavGCalSchedulerClone.SearchBenchmarks/FavGCalSchedulerClone.SearchBenchmarks.csproj,監査完了,delta,全体読解。独立net10 benchmark executableとCore/Infrastructure参照のみ。アプリ層/WPF参照なし。
+FavGCalSchedulerClone.SearchBenchmarks/Program.cs,監査完了,delta,全体読解。合成1k/10k/100k SQLite dataset、候補/参照ID parity、first/full query、warmup/sample・cleanupを確認。次page/recurrence/cancel performanceは測定対象外。
 FavGCalSchedulerClone.Tests/AppSettingsTests.cs,監査完了,delta,"Phase 8A/8B static test audit (B): 全source read. JSON defaults/legacy alias precedence/normalization, ViewModel persistence rollback and OAuth path update behavior."
 FavGCalSchedulerClone.Tests/AppStartupTests.cs,監査完了,delta,Phase 8A/8B static test audit (B+D): 全test/fixtureを読解。startup initialization helperの成功/失敗動作testとApp.xaml.cs文字列検査。
 FavGCalSchedulerClone.Tests/ApplicationInteractionGuardTests.cs,監査完了,delta,"Full test source read; behavior/assertion category checked. Behavior: nested scopes, suppression, idempotent dispose."
@@ -194,7 +195,7 @@ FavGCalSchedulerClone.Tests/AsyncRelayCommandTests.cs,監査完了,delta,Full te
 FavGCalSchedulerClone.Tests/AtomicWriterCallerMutationRegressionTests.cs,監査完了,base,全体読解。SQLite abort triggerでmulti-event write rollback、caller-owned model unchanged、DB rows absentをassert。Cloud linked Core.Testsで実行。
 FavGCalSchedulerClone.Tests/AutomaticSyncRerunRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
 FavGCalSchedulerClone.Tests/BackupRestoreConcurrencyRegressionTests.cs,部分調査,base,0C restore concurrency assertions
-FavGCalSchedulerClone.Tests/BackupRestorePreflightMigrationTests.cs,部分調査,base,既存migration/restore-preflight testsをLinuxで実行
+FavGCalSchedulerClone.Tests/BackupRestorePreflightMigrationTests.cs,監査完了,base,全体読解。compatible legacy schema migration/replace成功とincompatible schema時の旧DB保持をsynthetic SQLite/ZIPでassert。`ThrowsAny<Exception>`は分類が粗いが既存テストは維持。Core.Tests source linkでLinux実行対象。
 FavGCalSchedulerClone.Tests/BackupServiceTests.cs,部分調査,base,0C backup/restore assertions
 FavGCalSchedulerClone.Tests/BranchIntegrationRegressionTests.cs,監査完了,delta,Phase 8A/8B static test audit (B+D): 全source read. Actual MainViewModel inline search/return view and pure editor time helpers; other sections inspect deactivation/search/editor/sync/restore command wiring text.
 FavGCalSchedulerClone.Tests/BuildWorkflowTests.cs,監査完了,base,workflow source assertionを読み、Linux+Windows jobとSDK10 assertionsへ更新
@@ -203,16 +204,16 @@ FavGCalSchedulerClone.Tests/BulkEventUpdateDialogSourceTests.cs,監査完了,del
 FavGCalSchedulerClone.Tests/BulkEventUpdatePreviewFormatterTests.cs,監査完了,delta,"Full test source read; behavior/assertion category checked. Behavior: generated preview target, calendar, color and reminder text."
 FavGCalSchedulerClone.Tests/BulkObservableCollectionTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Behavior: reset notifications for ReplaceAll and CalendarDay event replacement.
 FavGCalSchedulerClone.Tests/BulkOperationUiSafetyTests.cs,監査完了,delta,Phase 8A/8B static test audit (A): 全source読解。bulk status formattingとAsyncOperationGate concurrencyを動作検査。
-FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,部分調査,delta,Phase 3B/3C変更差分と関連動作テストを確認
+FavGCalSchedulerClone.Tests/CalendarCsvServiceTests.cs,監査完了,delta,全7 test読解。BOM/escaping、予定/ToDo/tag roundtrip、row validation、dirty import/explicit create intent atomicity、visible-year export assertions。temporary directoryを全testでusing cleanupし、SQLite poolsを終了時にclearする変更。Windows ViewModel/service suite runtime未実施（cross-build compileのみ）。
 FavGCalSchedulerClone.Tests/CalendarDayTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Mixed behavior/source test: hidden event count plus XAML structural assertions (D).
 FavGCalSchedulerClone.Tests/CalendarDuplicateOffsetRegressionTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Behavior: SQLite duplicate detection for equal instants with different offsets.
 FavGCalSchedulerClone.Tests/CalendarEventDisplayTests.cs,監査完了,delta,Phase 8A/8B static test audit (A): 全source read。CalendarEvent表示文言、ToDo overdue today/past/future/done、all-day inclusive end rangeをpure model assertionsで確認。
 FavGCalSchedulerClone.Tests/CalendarEventToolTipFormatterTests.cs,監査完了,delta,Phase 8A/8B static test audit (A): 全source/assertions読解。予定/ToDo/all-day/reminder/multiline formatter outputの直接動作test。
 FavGCalSchedulerClone.Tests/CalendarMoveUndoRegressionTests.cs,監査完了,delta,"Phase 8A/8B static test audit (B): 全source read. Fake Google client + SQLite/ViewModel test remote move and undo deletes destination/recreates source; cut, move, paste retains current calendar and clears remote ID on new copy."
 FavGCalSchedulerClone.Tests/CalendarNavigationLoggingTests.cs,監査完了,delta,Phase 8A/8B static test audit (B): 全source読解。SQLite temp DB付きMainViewModel Initialize後、ログschemaを検証。
-FavGCalSchedulerClone.Tests/CalendarNavigationPerformanceRegressionTests.cs,部分調査,base,0F calendar navigation assertions
-FavGCalSchedulerClone.Tests/CalendarRepositoryMaintenanceTests.cs,部分調査,base,本番repository assemblyのmaintenance drain/reject/open failure casesをLinux実行
-FavGCalSchedulerClone.Tests/CalendarRepositoryMetadataResilienceTests.cs,部分調査,base,SQLite corrupted reminder metadata resilience testをLinux実行
+FavGCalSchedulerClone.Tests/CalendarNavigationPerformanceRegressionTests.cs,監査完了,base,全6 test読解。month debounce/week refresh/distant snapshot/year cache/prefetch cancelをassert。temp DBをfixture scopeに集約し、search cancellation・display-month persistence flush・pool/file cleanupを終了時に実施。Windows runtime未実施。
+FavGCalSchedulerClone.Tests/CalendarRepositoryMaintenanceTests.cs,監査完了,base,全4 test読解。maintenance中のconnection drain/rejection、AsyncLocal owner scope、child task token expiration、failed open counter cleanupを確認。Core.Tests source linkでLinux実行対象。
+FavGCalSchedulerClone.Tests/CalendarRepositoryMetadataResilienceTests.cs,監査完了,base,全体読解。実SQLiteへ不正Google reminder JSONを入れ、他イベント情報を保ってmetadataのみnull化するassertを確認。Core.Tests source linkでLinux実行対象。
 FavGCalSchedulerClone.Tests/CalendarRepositoryTests.cs,部分調査,base,既存repository persistence/schema/query/CAS casesをLinuxで実行
 FavGCalSchedulerClone.Tests/CalendarSegmentLayoutServiceTests.cs,部分調査,base,0E/0F layout assertions
 FavGCalSchedulerClone.Tests/CalendarSelectionPersistenceTests.cs,監査完了,delta,Phase 8A/8B static test audit (B): 全source読解。永続化失敗で選択/設定/editor calendarをrollbackするMainViewModel動作test。
@@ -231,13 +232,13 @@ FavGCalSchedulerClone.Tests/EventListBulkOperationIntegrationSourceTests.cs,監�
 FavGCalSchedulerClone.Tests/EventListSearchConcurrencyRegressionTests.cs,監査完了,delta,"Read complete source/assertions; one selection-restore helper behavior test, remaining source text/order checks are D-class non-runtime assertions. Updated coordinator signatures."
 FavGCalSchedulerClone.Tests/FallbackReminderNotifierCancellationTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Behavior: canceled primary notifier propagates cancellation without fallback call.
 FavGCalSchedulerClone.Tests/FavGCalSchedulerClone.Tests.csproj,監査完了,base,net10 Windows TFM、既存xUnit/test SDK/package refsとApp project refを全体確認
-FavGCalSchedulerClone.Tests/FavGCalSchedulerImportAtomicityTests.cs,部分調査,base,0C import atomicity assertions
+FavGCalSchedulerClone.Tests/FavGCalSchedulerImportAtomicityTests.cs,監査完了,base,全2 testとbinary fixture writer読解。比較ZIP失敗前のDB不変、同一import duplicate remote IDsの単一stage/link結果とtemp DB/source folder cleanupを確認。期待例外がThrowsAny<Exception>のためfailure typeは限定されない。Windows test suite runtime未実施（cross-build compileのみ）。
 FavGCalSchedulerClone.Tests/FavGCalSchedulerImportServiceTests.cs,監査完了,delta,"Phase 8A/8B static test audit (B): 全674-line source read. Synthetic legacy .ini/favcal binary fixtures cover settings/color/ID/ToDo import, repair vs preservation, duplicate linking and ICS comparison; imports use synthetic SQLite repositories."
 FavGCalSchedulerClone.Tests/FileAppLoggerTests.cs,監査完了,delta,"Secret/CRLF, retention and log size rotation test assertions reviewed and executed via Core.Tests link."
 FavGCalSchedulerClone.Tests/FinalReliabilitySourceTests.cs,監査完了,delta,Phase 8A/8B static test audit (D): 全source読解。import/restore/maintenance/reminder lifetimeに関するsource ordering/substring assertions。
 FavGCalSchedulerClone.Tests/GoogleCalendarDefaultsTests.cs,監査完了,delta,Phase 8A/8B static test audit (B): 全source読解。scopesとGoogle API clientのsynthetic HttpMessageHandlerでcalendar pagination/default reminder/dedupを検証。
 FavGCalSchedulerClone.Tests/GoogleCalendarExportTimeZoneTests.cs,監査完了,delta,Phase 8A/8B static test audit (B): 全source読解。合成ZIP multiple ICS/TZID EDT/EST timezone behaviorをサービスへ検証。
-FavGCalSchedulerClone.Tests/GoogleCalendarIdentityRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
+FavGCalSchedulerClone.Tests/GoogleCalendarIdentityRegressionTests.cs,監査完了,base,全3 test読解。1件はsource string、2件はfake Google API + synthetic Repositoryでmissing-ID holdとgenuine new insertを検証。今回test temp DB/OAuth JSONをfixture directoryへ隔離しfinally cleanupを追加。Windows VM runtimeは未実施。
 FavGCalSchedulerClone.Tests/GoogleCalendarSyncServiceTests.cs,部分調査,delta,"8E current revision: regression source read; eight targeted approval/legacy-API cases cover new conflict, local revision, remote ETag, binding/policy/calendar change, approval reuse, and explicit-true rejection. Full Core suite 385 passed; full large-suite assertion audit remains."
 FavGCalSchedulerClone.Tests/GoogleEventMapperTests.cs,監査完了,delta,"Phase 8A/8B static test audit (A): 全414-line source read. Direct Google DTO↔CalendarEvent mapping assertions cover all-day/timed, recurrence exception identity, ETag, popup/email/default reminders and ToDo behavior."
 FavGCalSchedulerClone.Tests/GoogleReminderMetadataTests.cs,監査完了,delta,"Phase 8A/8B static test audit (A): 全source read。effective reminder source combinations, mutable list clone isolation and JSON null list normalization assertions."
@@ -256,7 +257,7 @@ FavGCalSchedulerClone.Tests/NoOpEditRegressionTests.cs,監査完了,delta,Phase 
 FavGCalSchedulerClone.Tests/OAuthSettingsReloadRegressionTests.cs,監査完了,delta,Phase 8A/8B static test audit (B): 全source読解。DB/ViewModel設定更新時stale calendar list reloadのbehavior test。
 FavGCalSchedulerClone.Tests/ProtectedFileDataStoreSourceTests.cs,監査完了,delta,Phase 8A/8B static test audit (D): 全source読解。temporary write-through/flush/replace and stale temp deletion source shape checks.
 FavGCalSchedulerClone.Tests/PublishReleaseScriptTests.cs,監査完了,base,publish source assertionsを読み、backup/rollback順とartifacts path assertionへ更新
-FavGCalSchedulerClone.Tests/QuickSearchConcurrencyRegressionTests.cs,部分調査,base,0F stale result behavior assertions
+FavGCalSchedulerClone.Tests/QuickSearchConcurrencyRegressionTests.cs,監査完了,base,全4 race test読解。SQLite exclusive lockを使い、clear/query/view/year変更中のstale結果復元を実Repository/ViewModelで検査。fixture解放/rollback/sidecar cleanupを確認。Windows-targeted runtimeは未実施。
 FavGCalSchedulerClone.Tests/ReadmeTests.cs,監査完了,delta,Phase 8A/8B static test audit (D): 全source読解。READMEに初回同期range/holiday/ISO wordingが含まれるかのみ確認。
 FavGCalSchedulerClone.Tests/RecurrenceExDateTimeZoneRegressionTests.cs,監査完了,base,全体読解。series TZID/DSTをまたぐfloating EXDATEのoccurrence suppressionを検査。Core.Tests source-link Linux実行。
 FavGCalSchedulerClone.Tests/RecurrenceExceptionRecoveryRegressionTests.cs,部分調査,base,0D exception recovery assertions
@@ -295,13 +296,13 @@ FavGCalSchedulerClone.Tests/SecondaryReliabilityRegressionTests.cs,監査完了,
 FavGCalSchedulerClone.Tests/SettingsAtomicSaveSourceTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Source-structure test (D): OAuth path update precedes whole-settings save and dialog returns normalized path.
 FavGCalSchedulerClone.Tests/SettingsDialogNotificationHelperTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Behavior: notification method labels and success message for custom popup result.
 FavGCalSchedulerClone.Tests/SettingsDisplayOptionsTests.cs,監査完了,delta,Full test source read; behavior/assertion category checked. Behavior: Japanese labels map to expected underlying display option values.
-FavGCalSchedulerClone.Tests/StartupShutdownRegressionTests.cs,部分調査,base,async exit/drain ordering とsync Wait/GetResult禁止source regressionを確認。
+FavGCalSchedulerClone.Tests/StartupShutdownRegressionTests.cs,監査完了,base,"全6 test読解。大半はsource string/order assertionで実装動作の代替ではない。startup/VM error, tray shutdown guard, user close copy, settings flush orderの構造契約を検査。WPF runtimeは別受入。"
 FavGCalSchedulerClone.Tests/SyncCalendarMoveRaceRegressionTests.cs,監査完了,base,全体読解。stale sync responseが移動後calendar/identity/etag/timestamp/dirtyを再接続しないCAS regression。Cloud linked Core.Testsで実行。
 FavGCalSchedulerClone.Tests/SyncConcurrentEditClassificationRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
 FavGCalSchedulerClone.Tests/SyncDiagnosticsResilienceTests.cs,監査完了,base,全体読解。history/failure null rowsのSQLite load behaviorをassert。Cloud linked Core.Testsで実行。
-FavGCalSchedulerClone.Tests/SyncDialogUiRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
+FavGCalSchedulerClone.Tests/SyncDialogUiRegressionTests.cs,監査完了,base,全体読解。4 testはSync/Settings dialog source strings/structureのassertであり、WPF操作behaviorの代替ではない。Windows runtimeは別受入。
 FavGCalSchedulerClone.Tests/SyncEditRaceRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
-FavGCalSchedulerClone.Tests/SyncOperationGateTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
+FavGCalSchedulerClone.Tests/SyncOperationGateTests.cs,監査完了,base,全10 test reader/assert/fixture読解。Google operationとsync-data gateの先行獲得、restore再初期化時のgate所有、maintenance拒否、fake APIで実トークンstore不使用を確認。Windows-targeted VM testsでruntime未実施。
 FavGCalSchedulerClone.Tests/SyncPullEditRaceRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
 FavGCalSchedulerClone.Tests/SyncTodoCleanupEditRaceRegressionTests.cs,部分調査,base,同期関連テストのアサーション確認（未実行）
 FavGCalSchedulerClone.Tests/TagSaveAtomicityRegressionTests.cs,監査完了,base,全体読解。SQLite trigger failure後tag values rollback assertion。Windows ViewModel test assemblyのためLinux runtime未実施。
@@ -317,8 +318,8 @@ FavGCalSchedulerClone.Tests/UiWorkflowRegressionTests.cs,監査完了,delta,Phas
 FavGCalSchedulerClone.Tests/UndoConsistencyRegressionTests.cs,部分調査,base,0C Undo behavior assertions
 FavGCalSchedulerClone.Tests/WindowPlacementServiceTests.cs,監査完了,delta,"Full test source read; behavior/assertion category checked. Behavior: pure normalization covers off-screen, secondary monitor, oversized and invalid dimensions."
 FavGCalSchedulerClone.sln,監査完了,base,App/Windows.Tests/Core/Core.Testsのproject refsとDebug/Release/arch configurationを全体確認
-README.md,部分調査,base,開発要件/restore-build-test-run手順とrelease script説明を確認・SDK10へ更新
-docs/TESTING.md,部分調査,base,関連範囲のみ
+README.md,監査完了,base,全体を現行実装と照合。Cloud/Linux test/build、client_secret認証、backup restore recovery marker、Windows固有制約を記述。
+docs/TESTING.md,監査完了,base,全体読解。現行popup/soundとGoogle email reminder設定を区分する説明へ修正。コマンド/Windows runtime境界を確認。
 docs/renewal/AUDIT_COVERAGE.csv,部分調査,delta,8E current revision: Baseline count/status edits for 15 static source completions; base manifest remains 282 historical paths.
 docs/renewal/AUDIT_COVERAGE_DELTA.csv,部分調査,delta,8E current revision: Historical rows preserved; latest current evidence appended without collapsing prior row history.
 docs/renewal/BASELINE.md,監査完了,delta,全文精読。値はPhase別のhistorical snapshotとして識別し、最新Cloud実行値との混同なし。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
@@ -326,7 +327,7 @@ docs/renewal/CLOUD_ENVIRONMENT.md,部分調査,delta,8E current revision: tempor
 docs/renewal/CODE_AUDIT.md,部分調査,delta,8E current revision: Current 8E static audit summary and prior 114→106 typo corrected; older audit sections remain to be checked against current implementation.
 docs/renewal/DATA_AUDIT.md,部分調査,delta,8E current revision: 8E synthetic DB/WAL/SHM restore swap-failure result and untested fault cases added; full document not re-reviewed.
 docs/renewal/DECISION_LOG.md,監査完了,delta,全設計判断を確認。既存認証方式維持、Cloud通知境界、rollback failure recoveryのD-026/D-027を追記。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
-docs/renewal/DEPENDENCY_INVENTORY.csv,監査完了,delta,全121 package rowsを読取・集計（7 projects/32 unique IDs）。NuGet CLI report失敗とfeed match inventoryの限定を確認。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
+docs/renewal/DEPENDENCY_INVENTORY.csv,監査完了,delta,"Current Phase 8I: seven restored project assets, 121 package/target rows, 32 unique ID/version; official NuGet V3 VulnerabilityInfo base/update direct comparison yielded zero feed range matches. Inventory remains point-in-time and does not cover FDD external runtime or SCD/native advisories."
 docs/renewal/EVENT_TODO_AUDIT.md,監査完了,delta,全文読解。日時・recurrence・ToDoの過去観察/テスト範囲/Windows未確認を現状実装と区別。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
 docs/renewal/FEATURE_INVENTORY.md,監査完了,delta,全文読解。暫定一覧を確認し、Phase 8G production reminder/restore testingを追記。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
 docs/renewal/IMPLEMENTATION_PLAN.md,監査完了,delta,全文読解。過去ロードマップのgate/rollback要件と現段階を照合。次工程を開始扱いに変更していない。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
@@ -337,7 +338,7 @@ docs/renewal/PLATFORM_INDEPENDENCE.md,監査完了,delta,全文読解。Core/App
 docs/renewal/PROJECT_STATUS.md,部分調査,delta,"8E current revision: Phase 8E current summary updated, prior phase history retained. Current section and selected historical correction read; full chronology consistency not reviewed."
 docs/renewal/RENEWAL_ARCHITECTURE.md,監査完了,delta,全文読解。歴史的設計記録と現行project boundariesを照合し、通知service Application境界を追記。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
 docs/renewal/REVISION_DIFF.md,監査完了,delta,全文読解。Phase 0 revision-diffの歴史性と現SHAを確認。現行コード根拠として再利用しない。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
-docs/renewal/ROADMAP.md,部分調査,delta,8E current revision: Current 8E status added and 0I counts updated; older phase history remains.
+docs/renewal/ROADMAP.md,監査完了,delta,全体読解。現行のPhase 8I gateを先頭に記載し、後続は履歴として保持。古いPhase 0I countsは当時値で現行節と区別。現行完了可否は最新節/台帳へのリンクで判断。
 docs/renewal/SEARCH_PERFORMANCE_AUDIT.md,部分調査,delta,"Added Phase 4A/4B production route, budget/cancel, index/query and benchmark evidence"
 docs/renewal/SECURITY_DEPENDENCY_AUDIT.md,部分調査,delta,8E current revision: 7-project inventory vs 6 solution project reconciliation and vulnerability CLI limitation added; full document not re-reviewed.
 docs/renewal/SYNC_AUDIT.md,監査完了,delta,全文読解（全218行）。Phase 0B/後続追記の歴史監査と現在のI-001〜I-008実装状態を区別。現行coverage/issue registerをsource of truthとする。 Historical/document audit only; current runtime status is recorded in current implementation/audit sections.
@@ -356,4 +357,4 @@ global.json,監査完了,delta,8E current revision: SDK selection/roll-forward c
 scripts/bootstrap-cloud.sh,監査完了,delta,8E current revision: Install source/version/target root/idempotency/privilege behavior read; script not executed this task.
 scripts/cloud-env.sh,監査完了,delta,8E current revision: SDK discovery/temp isolation/NuGet/cache/build/test paths read; equivalent Core tests and Windows cross-build executed.
 scripts/publish-release.ps1,監査完了,delta,"8E current revision: Whole script read and isolated PowerShell 7.7 FDD/SCD run; manifest/hash, tamper/missing/extra rejection, and stage rollback tested. Windows launch/update not tested."
-scripts/search-benchmark.sh,部分調査,delta,Reproducible temporary DB benchmark driver; run completed successfully
+scripts/search-benchmark.sh,監査完了,delta,全体読解。Benchmark projectをReleaseで起動するだけのshell driver、引数/環境変数の動的評価なし。
