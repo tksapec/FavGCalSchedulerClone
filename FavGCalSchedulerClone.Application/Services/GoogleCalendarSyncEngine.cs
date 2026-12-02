@@ -974,7 +974,8 @@ public class GoogleCalendarSyncEngine
         catch (OperationCanceledException) { throw; }
         catch (Exception exception)
         {
-            var operation = (await _repository.LoadSyncCreateOperationsAsync(localEventId)).SingleOrDefault();
+            var operations = await _repository.LoadSyncCreateOperationsAsync(localEventId);
+            var operation = operations.Count == 1 ? operations[0] : null;
             var localEvent = await _repository.FindEventByIdAsync(localEventId);
             return new CreateReconciliationPreview(
                 localEventId, operation?.OperationId ?? "", operation?.State.ToString() ?? "Missing",
@@ -982,7 +983,9 @@ public class GoogleCalendarSyncEngine
                 operation?.AccountBindingId ?? "", operation?.CalendarId ?? "",
                 operation?.RemoteEventId ?? operation?.OperationId ?? "", operation?.Marker ?? "", "",
                 localEvent?.Title ?? "(予定なし)", "(未確認)", localEvent?.Start.ToString("O") ?? "", "",
-                false, $"安全に再照合できません。データは変更していません。理由: {exception.Message}");
+                false, operations.Count > 1
+                    ? $"安全に再照合できません。対象の作成操作が複数あるため、データは変更していません。操作数: {operations.Count}"
+                    : $"安全に再照合できません。データは変更していません。理由: {exception.Message}");
         }
     }
 
@@ -1047,6 +1050,13 @@ public class GoogleCalendarSyncEngine
         if (!string.Equals(operation.CalendarId, expectedCalendar, StringComparison.Ordinal)
             || !string.Equals(operation.RemoteEventId, operation.OperationId, StringComparison.Ordinal))
             throw new InvalidOperationException("canonical calendarまたは安定IDが作成操作と一致しません。");
+
+        if (!string.IsNullOrWhiteSpace(localEvent.GoogleEventId)
+            && !string.Equals(localEvent.GoogleEventId, operation.OperationId, StringComparison.Ordinal))
+            throw new InvalidOperationException("ローカル予定に別のGoogle event IDが割り当てられています。");
+        var existingMapping = await _repository.FindEventByGoogleEventIdAsync(operation.CalendarId!, operation.OperationId);
+        if (existingMapping is not null && !string.Equals(existingMapping.Id, localEvent.Id, StringComparison.Ordinal))
+            throw new InvalidOperationException("安定IDが別のローカル予定に割り当てられているため、再照合を保留します。");
 
         var remote = await client.GetEventAsync(operation.CalendarId!, operation.OperationId, cancellationToken);
         ValidateCreateResponse(remote, operation);
@@ -2464,6 +2474,13 @@ public class GoogleCalendarSyncEngine
         {
             return new(delta, [], [], new HashSet<string>(), remoteLookupCandidates.Select(e => e.Id).ToHashSet(StringComparer.Ordinal));
         }
+        var reservedCreateIds = await LoadReservedCreateIdsAsync(calendarId);
+        delta = delta with
+        {
+            Events = delta.Events
+                .Where(item => string.IsNullOrWhiteSpace(item.Id) || !reservedCreateIds.Contains(item.Id))
+                .ToArray()
+        };
         var lookup = await LoadRemoteEventsMissingFromFullSyncListAsync(client, calendarId, remoteLookupCandidates, delta, failures, cancellationToken);
         var cleanupLookup = delta.Mode == RemoteSyncMode.Incremental
             ? await LoadRemoteEventsForTodoCleanupAsync(client, calendarId, todoCleanupCandidates, delta.Events, failures, cancellationToken)
@@ -2477,6 +2494,18 @@ public class GoogleCalendarSyncEngine
             BuildSyncPlan(executable, effective, conflictPolicy, delta.Mode),
             todoCleanupCandidates);
         return new(delta, effective, plan, notFoundIds, failedIds);
+    }
+
+    private async Task<HashSet<string>> LoadReservedCreateIdsAsync(string calendarId)
+    {
+        var operations = await _repository.LoadSyncCreateOperationsAsync();
+        return operations
+            .Where(operation => operation.State != SyncCreateOperationState.Confirmed
+                && !string.Equals(operation.ReasonCode, "CancelledBeforeRequest", StringComparison.Ordinal)
+                && (string.Equals(operation.CalendarId, calendarId, StringComparison.Ordinal)
+                    || operation.CalendarId is null && string.Equals(operation.LocalCalendarId, calendarId, StringComparison.Ordinal)))
+            .Select(operation => operation.RemoteEventId ?? operation.OperationId)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     private static Task<RemoteDirtyLookupResult> LoadRemoteEventsForTodoCleanupAsync(
@@ -2589,6 +2618,7 @@ public class GoogleCalendarSyncEngine
         var skipped = 0;
         var conflicts = 0;
         var canAdvanceSyncToken = true;
+        var reservedCreateIds = await LoadReservedCreateIdsAsync(calendarId);
         string? pageToken = null;
 
         try
@@ -2607,6 +2637,14 @@ public class GoogleCalendarSyncEngine
                     cancellationToken);
                 foreach (var googleEvent in page.Items)
                 {
+                    // Do not import an intent's stable ID as a second local row. The
+                    // durable operation owns reconciliation and binding for this identity.
+                    if (!string.IsNullOrWhiteSpace(googleEvent.Id) && reservedCreateIds.Contains(googleEvent.Id))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
                     var localEvent = await _repository.FindEventByGoogleEventIdAsync(calendarId, googleEvent.Id);
                     if (!ShouldApplyRemoteChange(localEvent, conflictPolicy))
                     {

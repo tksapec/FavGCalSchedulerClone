@@ -464,6 +464,7 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.False(linked.IsDirty);
         Assert.Equal(1, api.InsertAttempts);
         Assert.Single(api.EventsByCalendar["work"]);
+        Assert.DoesNotContain(await repository.LoadEventsAsync(local.Start.AddDays(-1), local.End.AddDays(1)), item => item.Id.StartsWith("g:work:", StringComparison.Ordinal));
         Assert.Contains($"get:work:{operation.OperationId}", api.Operations);
     }
 
@@ -585,6 +586,33 @@ public sealed class GoogleCalendarSyncServiceTests
         Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
             Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
         Assert.Equal(1, api.InsertAttempts);
+    }
+
+    [Fact]
+    public async Task ReconcileUnknownCreate_RefusesWhenStableIdIsAlreadyMappedToAnotherLocalEvent()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { ThrowAfterInsertCommit = true, ThrowOnGet = true };
+        var settings = CreateSettings("work");
+        var local = CreateEventForStableCreate("reconcile-duplicate-map", "reconcile me");
+        await repository.SaveNewEventWithCreateOperationAsync(local,
+            SyncCreateOperation.CreatePending(local, System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local))));
+        var service = new GoogleCalendarSyncService(repository, api);
+        await service.SyncAsync(settings);
+        var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown, operation.State);
+
+        var duplicate = CreateEventForStableCreate("duplicate-local-map", "another local event");
+        duplicate.GoogleEventId = operation.OperationId;
+        await repository.SaveEventAsync(duplicate);
+
+        var preview = await service.PreviewCreateReconciliationAsync(settings, local.Id);
+
+        Assert.False(preview.CanConfirm);
+        Assert.Contains("別のローカル予定", preview.Message, StringComparison.Ordinal);
+        Assert.Equal(SyncCreateOperationState.OutcomeUnknown,
+            Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id)).State);
+        Assert.Null((await repository.FindEventByIdAsync(local.Id))!.GoogleEventId);
     }
 
     [Fact]

@@ -1128,6 +1128,20 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             try
             {
                 var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+                await using (var duplicateMapping = connection.CreateCommand())
+                {
+                    duplicateMapping.Transaction = transaction;
+                    duplicateMapping.CommandText = "SELECT 1 FROM events WHERE calendar_id = $calendar_id AND google_event_id = $remote_event_id AND id <> $local_event_id LIMIT 1";
+                    duplicateMapping.Parameters.AddWithValue("$calendar_id", operation.LocalCalendarId!);
+                    duplicateMapping.Parameters.AddWithValue("$remote_event_id", operation.RemoteEventId!);
+                    duplicateMapping.Parameters.AddWithValue("$local_event_id", operation.LocalEventId);
+                    if (await duplicateMapping.ExecuteScalarAsync() is not null)
+                    {
+                        await transaction.RollbackAsync();
+                        return false;
+                    }
+                }
+
                 await using (var updateEvent = connection.CreateCommand())
                 {
                     updateEvent.Transaction = transaction;
