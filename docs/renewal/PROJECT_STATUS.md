@@ -8,7 +8,7 @@ Backup restoreはsynthetic SQLiteでprepared DB swap失敗を注入し、旧DB/W
 
 検証: `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test` **385 passed / 0 failed / 0 skipped**。`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`: 0 warning/0 error。Windows-targeted test suiteはcompileのみ。Windows UI/notification/DPAPI/実APIは未実行。Actions、実Google/OAuth/ユーザーDBなし。
 
-監査は基準282 pathsで **191完了/91部分/0未調査**。現行候補は重複排除356 pathsで、coverage current inventoryを別管理し **214完了/128部分/14未調査**（14は未調査の旧管理文書。コード/test sourceに未調査はないが部分調査が残る）。現行engine/BackupService等も全体静的監査完了ではない。Windows実行受入とは区別する。
+監査は基準282 pathsで **191完了/91部分/0未調査**。最新mainに追加された候補を含むcurrent inventoryは358 pathsで **265完了/93部分/0未調査**。今回、旧管理文書14件を全読解し、現行source/testを含む追加51件も監査完了へ移行した。現行engine/BackupService等の残余部分調査は継続中。Windows実行受入とは区別する。
 
 # Phase 8C–8D final-audit continuation (2026-12-02)
 
@@ -145,7 +145,7 @@ Phase 0Iの監査台帳は基準tree 282ファイル中30監査完了、90部分
 |0C〜0F|静的調査成果あり。実機/負荷/異常系検証は未完了|
 |0G|静的監査成果あり。Windows/強制終了/故障注入未実施|
 |0H|静的監査・公式advisory feed照合。vulnerability CLI報告未取得|
-|0I|継続中。baseline 282中191完了/91部分/0未調査。current 356中214完了/128部分/14未調査|
+|0I|継続中。baseline 282中191完了/91部分/0未調査。current 358中265完了/93部分/0未調査|
 |0J|暫定案。実コード監査の進捗に合わせて更新|
 |1B|完了: .NET 10 TFM/SDK/CI/publish調整。PowerShell本体未実行|
 |1C|完了: CalendarEventとpure helper依存closure抽出|
@@ -237,3 +237,13 @@ Release solution cross-buildは0 warning/0 error、Linux Core.Testsは**258 pass
 全監査基準282 filesは29完了/110部分調査/143未調査。今回15の未調査UI/ViewModel/Dialog sourceを実読し、同期/検索/UI変更の関連sourceとeditor test assertionも台帳反映。結果17件が未調査から部分調査へ移行。根拠・残観点はAUDIT_COVERAGE.csv/DELTAに記録。作業ファイル別根拠はAUDIT_COVERAGE_DELTA.csv。
 
 未完了: DB data paging、検索UI/WPF実動作、Google API実通信、別account/restore/orphan/moved/remote raceの全同期復旧行列、editorのWindows操作受入、残143未調査を含む全体コード監査。次はこれらをCloudで可能な合成試験から継続し、Windows受入項目は未検証として引き継ぐ。
+
+## Phase 8G–8H Cloud closure update (2026-12-02)
+
+Start SHA `a4d49768eb91ec9ecebb53208604a498c38f9f5c`; branch `renewal/develop`; instruction SHA `4dff7133ae8b1c2addc827167643c8c6c28c684c` (read-only reference). `ReminderNotificationService`本番実装をApplicationへ移しIReminderRepositoryへ依存させ、既存SQLite repositoryを接続。Cloud Core.Testsに本番service+SQLite+fake notifierを使った重複抑止、JSON null fail-closed、InFlight保存失敗の動作試験を追加。`BackupRestoreRecoveryException`はrollback failuresと保全対象pathを表現し、各DB/WAL/SHMロールバックを独立試行、ViewModelはrollback失敗時にrestart-required/maintenance状態を維持。
+
+検証: Release Windows cross-build 0 warning/0 error。Linux production Core.Tests 395 passed/0 failed/0 skipped。Windows-only test runtime/UIは未実施。NuGet vulnerable listはofficial `https://api.nuget.org/v3/index.json`を示した後`Sequence contains no matching element`で終了コード1、脆弱性の有無は不明。client_secret方式、パッケージ版、schema、GitHub Actionsは変更/起動なし。
+
+最終Cloud配布確認: `/tmp`隔離環境に公式PowerShell 7.7.0をchecksum検証後展開し、現作業treeから作成した一時copyでFDD/SCD win-x64 `publish-release.ps1`を実行。FDDはmanifest 29 files/`SHA256SUMS` 30 records、SCDは483 files/484 recordsで全hash照合成功。publish出力は`/tmp`に留め、署名・公開・Windows起動はしていない。
+
+監査: 過去Phase管理文書14件を歴史資料として精読し、current inventoryを358件（265完了/93部分/0未調査）へ更新。Current source/testに残る部分監査があるため全ファイル監査完了とはしない。Google実アカウント/client_secret/token/user DB、Windows実機、power-loss/ACL/disk-fullは未検証。

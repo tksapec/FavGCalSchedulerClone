@@ -32,3 +32,5 @@
 - D-023: Phase 3A2の安全保留は「intentのない旧dirty row」に限定する。通常schedule/ToDoのユーザー明示新規保存はatomic PendingBinding intentを作り、sync engineはstable ID+private markerで送る。未対応import/pasteはintentを推測で付けず従来保留にする。
 - D-024: 3B Createは送信前にstable remote ID、payload/revision、account binding、remote calendarをCAS確定し、送信済み/結果不明からReadyへ戻さない。結果不明時は同ID GET+marker照合のみ。Create成功時のlocal link/ETag/snapshot/ConfirmedはSQLite一transaction。移動中のlocal calendar不一致は誤紐付けず保留する。Google APIの絶対exactly-onceは主張しない。
 - D-025: schema v1→v2ではCreate operationにlocal calendar identityを追加し、remote target calendarとは別に保存する。primary alias等のlocal値を勝手に書換えず、遅延Create完了が移動後の行へ誤結合することを防ぐ。
+- D-026: Phase 8Gで通知service本体をApplicationへCompile Linkし、`IReminderRepository`を通して本番SQLite実装へ接続する。Windows WPF popup/audioは既存App adapterに残し、Cloud testsは本番service+SQLite+fake notifierを実行する。serviceの公開namespace/source pathと認証方式は維持し、通知配送とDB commitのexactly-once性は主張しない。
+- D-027: Restoreのrollback operationは互いに独立して試行する。rollbackそのものが失敗した場合は元例外・rollback errors・残存 recovery pathsを返し、アプリはRepository maintenanceを保持してrestart-requiredにする。利用者が回復ファイルを保全できる診断を優先し、自動削除しない。OS kill/power-loss atomicityは別受入れ対象。

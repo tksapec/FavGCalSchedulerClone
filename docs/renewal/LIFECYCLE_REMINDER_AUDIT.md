@@ -88,3 +88,11 @@ OutcomeUnknownのpreview失敗時、複数operationを`SingleOrDefault`で再例
 Restore reminder mergeでは、JSON null/malformed value・不正日時・OccurrenceKey/stateの不一致をrestore前に拒否し、現在DBをswapしない。fired/snoozeをlegacy keyだけで移行せず、復元された同一予定ID・calendar・revisionを持つattempt経由に限定する。同一identityならattempt UpdatedAtを比較し、後からの明示RetryScheduledと未来snoozeを古いDelivered attemptで上書きしない。synthetic testsは新しいsnooze保持と異revision拒否。移動段階ごとのWAL/SHM/DB fault injection、power loss、Windows ACLとfull malformed state matrixは未実施。
 
 二次起動IPCは固定message/CurrentUserOnly/timeout/cancel protocolを追加し、既存window activation callbackが停止状態を拒否する。Cloud protocol testでaccepted/rejected/stopped serverを確認したが、WPF/Windows foreground policy・別session・rapid launch・session endingは未実施。
+
+## Phase 8G Cloud service integration (2026-12-02)
+
+`ReminderNotificationService`の本番ソースを`FavGCalSchedulerClone.Application`へCompile Linkし、WPFを参照せずにLinux上で実行できるようにした。`IReminderRepository`をApplication portとして追加し、本番`CalendarRepository`が実装する。通知I/F、通知履歴・診断model、Google reminder表示formatterも同じApplication assemblyから提供し、既存のnamespace/呼出し側は維持する。WPF popup、sound、tray等はApp側notifier adapterのまま。
+
+`ProductionReminderServiceTests`は本番SQLite Repositoryと本番ReminderNotificationServiceを組み合わせる。正常配送後の`Delivered`永続化と2回目scanの重複抑止、`reminder:attempts`のJSON null fail-closed、InFlight保存失敗時にnotifierが呼ばれないことをLinuxで確認。最新Core.Testsは395件成功。通知とDBの原子性やWindows popup/音声/DPI/実Windowsスリープ復帰は保証・検証していない。
+
+台帳読み込みはJSON null、null row、不一致OccurrenceKey、空event/source/calendar identity、無効enum、default日時、非正試行数を拒否する。壊れた台帳は自動配送されず、既存JSONを消さず、診断にエラーを提示する。なおservice全体の再起動、history write failure、Delivered後の発火状態write failure、snooze/retry、restore/legacy malformed全matrixおよびStop/Dispose raceは未完了。

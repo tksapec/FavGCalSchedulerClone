@@ -46,3 +46,7 @@ DomainとApplicationの境界がDTO/mapper過多になる場合はCoreへまと�
 ## Phase 1D recurrence slice
 
 `RecurrenceExpansionService`、`RecurrenceRuleHelper`、`RecurrenceSetExpander`を既存source pathからCore assemblyへCompile Linkした。CoreのNuGet依存として現行と同じIcal.Net 5.2.3を宣言し、同期/DB/UI層を参照しない。Core.Testsは既存のexpansion、rule set、rule regression、malformed recurrence testsをCompile Linkで実行し、1Cの39件から計68件へ増加、68件全てLinuxで成功した。これは既存テスト集合の動作確認であり、RFC全域や性能/負荷、Google APIとの統合保証ではない。
+
+## Phase 8G notification execution boundary
+
+通知の本番schedule/service implementationはApplicationへCompile Linkし、`IReminderRepository`と既存本番SQLite `CalendarRepository`、`IReminderNotifier`を使う。これによりCore.Testsが本番ReminderNotificationServiceをLinuxで実行可能になった。WPF popup/audio/Windows通知配送はApp adapterのままであり、Cloud動作試験はfake notifierまでを検証する。既存のApp.Services/App.Models namespaceとソースパスを維持している。復元中のDB保守操作と通知serviceのpause/drain契約は引き続きWindows/ViewModel統合対象。

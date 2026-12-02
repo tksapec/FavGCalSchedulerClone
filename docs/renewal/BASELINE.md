@@ -77,3 +77,20 @@ Release Solution cross-build: 0 warning/0 error。Linux Core.Tests: 258 passed/0
 ## Phase 3A current verification
 
 開始HEAD `d7447ebd463d47e6d1d006aa47c399f8a3614482`。Cloud `scripts/cloud-env.sh test`: 265 passed/0 failed/0 skipped。Release solution cross-build 0 warning/0 error。追加7 SQLite testsを含み、既存suite 258件維持。NuGet dependency/version変更なし。Windows runtime/UI test、GitHub Actions、Google OAuth/APIは実行なし。
+
+
+## Phase 8G Cloud verification (2026-12-02)
+
+Target start SHA `a4d49768eb91ec9ecebb53208604a498c38f9f5c`; SDK selected through `global.json` is .NET 10.0.404. Application/Infrastructure/Core.Tests run in Linux; WPF App/Windows.Tests compile with `EnableWindowsTargeting` but cannot execute here.
+
+|Command|Exit|Result|
+|---|---:|---|
+|`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`|0|Release Windows-targeted solution cross-build succeeded; warnings 0, errors 0. |
+|`DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh test`|0|Production Core.Tests: 395 passed, 0 failed, 0 skipped. Includes production ReminderNotificationService + SQLite/fake notifier, backup prepared-swap/WAL/SHM displacement/rollback failure injection. |
+|`DOTNET_ROOT=/home/agent/.dotnet/dotnet list FavGCalSchedulerClone.sln package --vulnerable --include-transitive --no-restore`|1|Official NuGet.org source was selected; CLI failed with `Sequence contains no matching element`. No vulnerability conclusion. Existing package-feed range inventory is not a complete substitute for the failed report. |
+
+No package, TFM, database schema, Google auth/client_secret mechanism, OAuth scope, GitHub Actions, or real user/Google data changes/tests. Windows runtime notification delivery, WPF/UI/DPAPI, startup/tray/IPC, disk-full/ACL/power-loss are unverified.
+
+### Final release-script revalidation for Phase 8G (2026-12-02)
+
+PowerShell 7.7.0 official Linux x64 archive was downloaded to `/tmp`, matched the previously recorded SHA-256 `c89d9c682d2c403dfe726f3df948e359675235a5bd6fab535776de69729ca0cb`, and extracted without system installation. On an isolated source copy of the Phase 8G working tree, `scripts/publish-release.ps1` completed for win-x64 FDD and SCD. FDD manifest lists 29 payload files and SHA256SUMS contains 30 records including the manifest; every manifest file hash was recomputed. SCD manifest lists 483 payload files and SHA256SUMS contains 484 records including the manifest; all hashes were recomputed. Output stayed under `/tmp`; no Windows launch/signing/release publication. A temporary `dotnet` wrapper adds `-m:1` to restore/publish to avoid the previously documented MSBuild child-node issue.

@@ -57,6 +57,14 @@ UIは既存WPFの月/週/日、ToDo一覧、shortcut、bulk edit、sync/backup�
 
 この追記で未調査ファイルを監査完了に変更しない。ファイル単位状態は `AUDIT_COVERAGE.csv`、候補管理は `ISSUE_REGISTER.csv`。
 
+## Phase 8G–8H current review (2026-12-02)
+
+本Phaseで古いPhase記録/設計資料14件を全文確認し、歴史的な記録であることと現在の実装・台帳数値を区別するようCurrent coverageへ反映した。Current inventoryは358ファイル（265監査完了/93部分調査/0未調査）。基準tree 282件は191完了/91部分/0未調査。全体静的監査は未完了である。
+
+高リスク領域で、本番ReminderNotificationService全体のWPF非依存Application実行経路、台帳fail-closed境界、本番SQLiteの配信故障試験、BackupServiceのrollback DB/WAL/SHM失敗経路を部分再監査・拡張した。結果と未実施matrixは`LIFECYCLE_REMINDER_AUDIT.md`, `DATA_AUDIT.md`, `ISSUE_REGISTER.csv`に記録。Google OAuth/client_secret.json/既存scope/DPAPI保存の方式は変更していない。
+
+最新Current inventory 358 filesはtracked filesを基準に再計数済み（265完了/93部分/0未調査）。静的監査完了数はWindows実行/通知UI/配布/セキュリティ実機検証完了を意味しない。NuGet vulnerable listはofficial NuGet.org sourceで`Sequence contains no matching element`となりreportを取得できず、既存feed range inventoryは完全なCLI advisory reportの代替ではない。
+
 
 ## Phase 7C・8A追加レビュー（2026-12-02）
 

@@ -14,10 +14,18 @@ Cloud gate: exact-preview sync approval and synthetic restore fault test impleme
 - Phase 0F：検索・パフォーマンス（監査成果完了。production app計測は未完了）
 - Phase 0G：通知・常駐・起動終了処理（静的監査成果あり、Windows実機/障害注入は未実施）
 - Phase 0H：セキュリティ・依存関係（静的監査・advisory feed照合あり。CLI脆弱性一覧とWindows保護実測は未確認）
-- Phase 0I：テスト品質・残存ファイル（継続。baseline 282中191完了/91部分、current inventory 356中214完了/128部分/14未調査）
+- Phase 0I：テスト品質・残存ファイル（継続。baseline 282中191完了/91部分、current inventory 358中265完了/93部分/0未調査）
 - Phase 0J：全監査結果の統合・刷新方針の暫定案あり。0I未完了のため実装開始判定は保留
 
-Phase 0Iの実コード監査を続け、2026-12-01現在は基準tree282ファイル中30完了/90部分/162未調査。Phase 0Iと全体監査は未完了。統合設計は暫定案であり、全ファイル静的監査後に確定する。Windows実機、負荷/障害注入、脆弱性CLIの確認も別ゲート。Phase 1A以降は指示された限定sliceごとにLinux動作基盤を段階拡張している。Phase 2A〜2Cは完了したが、全体刷新・Phase 0完了を意味しない。
+Phase 0Iの実コード監査を継続中。Phase 8G/8H開始時に依頼された旧管理文書14件は全文確認済みで、current inventory 358ファイル中265完了/93部分/0未調査へ更新した。Phase 0Iと全体監査は未完了。統合設計は暫定案であり、残る部分調査の静的読解後に確定する。Windows実機、負荷/障害注入、脆弱性CLIの確認も別ゲート。Phase 1A以降は指示された限定sliceごとにLinux動作基盤を段階拡張している。Phase 2A〜2Cは完了したが、全体刷新・Phase 0完了を意味しない。
+
+## Phase 8G–8H closure status (2026-12-02)
+
+- Phase 8G reminder runtime: production `ReminderNotificationService` + production SQLite repository now run in Linux `Core.Tests`; success/no-duplicate, corrupt-null ledger fail-closed, and pre-delivery ledger-write failure are tested.
+- Phase 8G backup recovery: synthetic SQLite tests cover prepared swap failure, DB rollback move failure with recovery DB retained and WAL/SHM recovery attempted, and WAL/SHM displacement failures preserving the old DB generation.
+- Final Cloud test run: 395 passed, 0 failed, 0 skipped. Release Windows-targeted cross-build: 0 warnings/errors.
+- Audit ledger: 358 current files, 265 complete, 93 partial, 0 untouched; static inspection is not Windows execution acceptance. Remaining partial files include Windows-only tests and substantial App/UI/service source.
+- Phase 8G/8H not closed: Windows notification/UI/DPAPI and recovery acceptance, complete reminder failure/restart/snooze/history matrix, additional restore rollback-failure permutations, full static audit, and NuGet vulnerability CLI report remain outstanding.
 
 
 ## Phase 1A先行slice

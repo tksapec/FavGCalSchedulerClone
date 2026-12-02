@@ -9,3 +9,7 @@ Phase 0G時点の追加確認: 通知はWPFアプリ内popupが実装され、�
 - READMEは繰り返し予定の作成と詳細編集を正式サポート対象外としている。既存データの防御的処理は存在する。
 
 機能一覧は網羅性・実際の動作・設定条件を未検証。全画面とコードに照合して更新する。
+
+## Phase 8G current implementation update (2026-12-02)
+
+通知スケジューラの本番serviceとrepository/notifier契約はWPFから独立したApplication assemblyで実行できる。アプリのWindows popup/audio adapterは引き続きWindows-only。Cloudでfake notifierと本番SQLiteを用いる通知配送・ledger故障注入が可能になった。バックアップ復元はprepared DB swapだけでなくsidecar退避/rollback failureをsynthetic I/O adapterで注入でき、回復失敗時はrestart-required保護状態を示す。その他の機能一覧の完全網羅・Windows実機動作は未確認。

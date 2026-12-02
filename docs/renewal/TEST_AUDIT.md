@@ -6,6 +6,14 @@ ReminderNotificationServiceTestsにfallback failureを再試行しない呼出�
 
 # テスト品質監査（Phase 0I closure 1A）
 
+## Phase 8G production reminder and restore fault coverage (2026-12-02)
+
+`ProductionReminderServiceTests`は本番Application `ReminderNotificationService`、本番Infrastructure `CalendarRepository`/SQLite、fake notifierを組み合わせるLinux動作テスト。Delivered永続化と次回scanでの重複抑止、JSON `null`台帳を保持したまま通知しない挙動、InFlight保存失敗前に外部配送しない挙動を確認する。文字列・構造の検査ではない。
+
+`BackupServiceCoreTests`はsynthetic SQLiteでprepared DB swap失敗時の旧DB/WAL/SHM復元、DB rollback move自体の失敗時にDB回収ファイルを残しsidecar復旧を試すこと、WAL/SHMを退避する段階の失敗で旧DB generation/settingsを保持することを検証する。OS power loss/ACL/disk-full、全組合せのmove/copy failureは未検証。
+
+最新Linux Release Core.Testsは395 passed/0 failed/0 skipped。Windows-targeted suiteはクロスビルド時にcompileのみで、Windows runtime実行は未実施。
+
 ## Phase 3B継続 / Phase 4A–4B（2026-12-02）
 
 Core.Testsへ`CalendarEventSearchServiceTests` 7件を追加。実SQLite repositoryとproduction Core search serviceで、Allの1900–2100外singleton、calendar visibility/explicit hidden selection、culture-insensitive substringとcustom end inclusive、repository calendar candidates、事前キャンセル、別calendarに同一remote recurrence IDがある例外分離、occurrence budget超過を検証する。Cloud Linux suiteは316 passed / 0 failed / 0 skipped。
