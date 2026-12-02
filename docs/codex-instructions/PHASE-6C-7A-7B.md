@@ -1,0 +1,33 @@
+# Phase 6C・7A～7B：終了・通知の残存対策、バックアップ・セキュリティ・配布の刷新
+COMMON.md、PHASE-5C-6A-6B.mdを参照し本書優先。Cloudで可能な実装・静的監査・合成動作試験・性能測定・クロスビルド・配布構成確認をすべて終えた後にローカルCodexへ引継ぐ。Windows固有の実行・UI/DPAPI/実Google APIは別の受入ゲート。原則GPT-6 Luna・軽、必要時のみ中、上位モデルはユーザー明示許可なしに使用しない。設定を独立確認できない場合は断定しない。途中確認不要。
+
+## 1. 基準と優先順位
+renewal/develop開始SHA 282f4390c617b7721003932351a4f11998a4ea70、main基準 ec1ebc34f290ef42844c4c852f7da2057bd3255a。remote、作業ツリー、AGENTS.md確認。指示branchは参照専用。前回Core 339件成功、Release Windows cross-build警告/エラー0、監査282ファイル中31完了/115部分/136未調査。
+既存のasync drain、startup retry、通知attempt ledger、同期identity guardを再利用。A=復元・外部入力保護、B=ログ/認証/供給網・配布、C=残存lifecycle/通知/同期、D=監査。A/Bを最優先。C/Dを独立sliceで実施し、特定の未達で他工程を止めない。資料再生成・基盤だけで時間を使い切らず、本番接続と合成試験を優先。
+
+## 2. A: Phase 7A バックアップ・復元・入力の安全性
+開始SHAのBackupService.RestoreBackupAsync(76～160)はZIP entryをCopyToAsyncし、ValidateArchive(163～194)はmanifest formatとDB Length>0を確認するが上限・重複entry・実展開バイト制限が見当たらない。PrepareRestoredSyncStateAsync(268付近)はcreate/snapshot/token/bindingを調整するが、新reminder:attemptsとfired/snoozeの復元後整合は未接続。既存DATA_AUDIT.md、BackupServiceCoreTests等を再利用。
+- I-017: 既存backup形式を維持したまま、manifestサイズ、archive/entry個数、重複するmanifest/database entry、DB展開サイズ、実際のstream読み出し量、利用可能ディスク容量、必要な一時/rollback DB容量を検査。圧縮率だけで正当な高圧縮DBを排除しない。具体的な上限値を理由付きで設定し、大規模だが妥当なデータの利用者向けエラー/対応を明示。header値だけを信頼せずbounded copy、取消/進捗、途中失敗時のtemp cleanup。未知schema/DB破損/不正manifest/重複entryは現在DBを移動する前に拒否。外部入力のarchiveを任意パスに展開しない。大量ディスク消費を起こさず小さな上限を注入して試験する。
+- backup作成の途中失敗で既存保存物を失わない。同一volumeのtemp→検証→交換、SQLite online backup/WAL、取消・置換・rollbackの責務を確認。現restoreはDB/WAL/SHMを別々に移動するため、各段階のI/O failure/cancel/プロセス停止後の復旧手順を定義。最新DB・rollback・prepared DBを勝手に削除しない。故障注入の合成fixtureで復元前DB、WAL、設定、予定、同期intent、通知台帳を検証。強制停止の完全原子性を保証しない。
+- 通知attempt ledgerの復元: 古いbackupにない、またはbackup時点では未送達の通知が実際には後で配送済みの可能性を考慮。現DBと復元DBのfired/attempt/snoozeを同一identity/revision/occurrenceで保守的に照合する契約を設計し、restore直後の自動重複配送を防ぐ。異なる予定・DB・account・revisionの台帳を無条件統合しない。確実に配送済み/未送達/結果不明を区別し、必要なら対象通知の明示保留と復旧UI、復元前の影響表示。既存の自動通知を永久に無効化するだけで完了としない。台帳欠落、旧backup、restore後の同一予定、clock変更、snooze、破損JSON/JSON null/不正state、合成SQLiteで試験。Google Create復元guard・snapshot無効化を弱めない。
+- I-026: OSユーザー/ACL、同一ユーザーの別プロセス、バックアップ持出し、端末移行、パスワード忘失を区別した脅威モデルを簡潔に確定。平文DB/ZIPの注意と保存先・共有の確認をUIへ追加。既存平文backupは読み続けられること。DB全体の強制暗号化やDPAPI鍵だけに依存した移行不能形式を採用しない。任意の暗号化バックアップは保守済み標準方式・ライブラリ、認証付き暗号、適切なKDF、暗号化前tempの保護、鍵/パスワード非保存、認証失敗時の現DB不変、形式version/サイズ制限が成立する範囲で設計・実装。独自暗号方式を作らない。安全な方式の選定/検証が未達なら無理に実装せず、平文警告・既存backup耐久性を完成させる。
+- CSV/FavGCal import/holiday data等の入力境界は現行read-all/数値・日付/文字コード/行数/文字サイズ/取消/部分取込契約を確認し、過大入力や不正形式の保護を実装可能な範囲で追加。正常な旧データを不当に拒否しない。CSV式対策は既存sanitizerを再利用し、先行空白/control/quote/改行/全角/roundtripを試験。未実機の表計算ソフト動作を保証しない。
+A独立commit。最低限ZIP bounded restoreと通知復元方針の本番接続/合成試験を優先。暗号化は安全契約成立時のみ。
+
+## 3. B: Phase 7B ログ、認証、依存関係、配布
+- I-008: FileAppLogger.LogErrorはcontext/exception.Message/StackTraceをそのまま日次logへ保存、30日保持、size上限なし。Google API/Reminder/CSV/backup/diagnostic exportの全ログ入口を実読解。通常ログはerror category/operation/HTTP status/集計/匿名相関ID等の必要最小限、token/authorization header/client secret/予定本文/件名/場所/メール/calendar ID/ユーザーパス/marker/remote ID/例外のrequest/response等の漏えいを防ぐ。型付きallowlistと安全な例外要約を優先し、regexだけで全秘匿を保証しない。診断画面内の利用者自身の予定情報と外部共有用logを分け、CSV/診断exportは機微情報の含有を明示し既定で最小化。CR/LF等のlog injection、rotation/日数+容量上限、失敗時アプリ非停止を合成secret fixtureで検証。既存logを勝手に消さない。通知台帳/診断の保持も見直し、未確定を消して重複・消失を生じさせない。
+- I-007: GoogleCalendarApiの固定personal-user key、ProtectedFileDataStoreのDPAPI CurrentUser・SHA256 key filename・atomic write、binding guardの現在仕様を確認。OAuth client差異/credential切替とDB binding、token namespace、復元/clear/re-auth、同時Store/Get/Delete/Clear、旧token移行を明確化。真のGoogle subjectが取得できる権限・仕様を公式情報で確認し、追加scope/認証要求を無断変更しない。primary IDを不変subjectと称さない。既存single-account DBでbinding不一致を安全停止、別ユーザーへデータを送らない。複数アカウント対応の全面導入を無理に行わず、DPAPI依存をadapterとして分離できる範囲で純.NETのkey/atomic-file/validation契約を合成試験。既存tokenを無断削除・平文化しない。Windows DPAPI/ACL実動作は受入項目。
+- 依存/供給網: 既存SECURITY_DEPENDENCY_AUDIT.md/DEPENDENCY_INVENTORY.csvを差分更新。全projectの復元済みdirect/transitive package/runtime assets、SDK、license、脆弱性feedを現在の取得日時付きで照合する。公式NuGet advisory/restore auditを優先。既知CLI内部例外を無駄に反復しない。feed取得失敗/未照合を安全とみなさない。根拠のある脆弱性・サポート問題を優先し必要最小限更新。無関係一括更新なし。lock file/locked restoreの導入可否を既存運用と照合し、採用時は全target/RID再現性を試験。Actions workflowの依存tag固定化は公式repositoryで実commit SHA/versionを確認して変更可能。ただしActionsを実行しない。秘密ファイル・生成物のgitignore、追跡済みファイルのsecret走査は合成例外を区別し、発見したsecret値を出力しない。
+- I-027 配布: publish-release.ps1のstaging/previous/rollback/mutexを再利用し、abandoned mutex、交換途中停止、既存publish保持、cleanup failureを点検。CloudにPowerShellがあれば隔離ディレクトリで実行/障害注入、なければ実行できるpure file-swap helperやdotnet publishのFDD/SCD win-x64を検証。旧出力を無断削除しない。配布manifest（version/対象RID/SDK/runtime要件/依存license/ファイルhash）とSHA-256一覧、再現可能な生成・検証script、必要なREADMEを整備。ユーザーデータ/DB/ログ/secretを含めない。Windowsインストール/起動/更新/署名は未実施を明示。署名や公開releaseを勝手に行わない。自己署名証明書を信頼済みと扱わない。成果物は検証用一時ディレクトリ、巨大バイナリをGitにcommitしない。
+B独立commit。ログの本番対策、依存の現状確認、配布構成の実検証を最低限優先。
+
+## 4. C: Phase 6C残課題と同期の限定修正
+- I-022: 多重起動時の既存window表示を実装する。session/user scopeのlocal named pipe等、CurrentUserOnly等の適切なアクセス制御、固定activate message、入力上限/timeout、接続元・起動途中/終了中・mutex abandoned・失敗時fallback。二次起動はDB初期化しない。任意コマンド/外部接続なし。dispatcher上でShowMainWindow、foreground activation制約を尊重。純.NET IPC protocol/transportをCloudで合成試験、Windows adapter cross-build。
+- I-023: 前回App.ExitFromTrayのdrain/15秒選択、Reminder timer tracking、startup trackerを維持。drain一般例外後に処理継続中でもdisposeへ進まないか、timeout tokenで全taskが本当に中断/待機されたか、OnExit/OS session ending/startup retry/activation中停止/DB maintenance race、強制終了の未確定通知・同期を確認。停止受付・完了・失敗を区別。同期/通知/検索/refresh/DB保守/設定の所有者を列挙し決定的barrier testを追加。本番reminder serviceのWPF非依存部分をCore/Application/Infrastructureへ必要最小限で抽出し、実SQLite+fake notifierのdurability/restore/stop/retryをLinuxで実行可能にする。既存WPF test compileだけを実動作確認としない。
+- 3B/3C: 現在のOutcomeUnknown再照合と重複ID保護を維持。復元/孤児/移動/Heldの状態別解決を、identityと利用者承認を保てるケースから実装。未確定操作を普通pullで別rowにしない。既存同期token/marker/CAS/ETag、split失敗復旧、全項目上書きfallbackを回帰確認。危険なケースは保留と具体的な理由・復旧導線を残す。今回は検索DB pagingの全面実装は次工程とし、関連回帰のみ。重大な新規不具合を発見した場合は安全な最小修正を優先。
+C独立commit。未達でも完成sliceは保存。
+
+## 5. D: 全コード監査とCloud完遂
+監査31完了/115部分/136未調査。今回はセキュリティ/backup/認証/log/通知/配布/関連testを中心に未調査20～30ファイル程度と部分調査の完了昇格を目標。実読解、入出力/異常/境界/競合/セキュリティ、試験根拠と未確認観点を記録。形式的件数埋め禁止。基準282パス、追加・変更版はDELTA。重大問題は最小修正と回帰。新規コードも対象。PROJECT_STATUS最新冒頭を現HEADに整合し履歴は残す。I-007/008/017/022/023/024/026/027/028/029等とDATA_AUDIT/SECURITY_DEPENDENCY_AUDIT/LIFECYCLE_REMINDER_AUDIT/TEST_AUDITを差分更新。
+各slice関連test、最終Linux全suite（339件基準）、Release solution cross-build、git diff --check、migration/rollback/backup/restore/実SQLite、publish FDD/SCD、依存方向・secret検査。実Google API/OAuth/ユーザーDB/Actions禁止。main変更/PR merge/release禁止。独立commit [skip ci]、可能ならci.skip付きPush、remote SHA確認。
+最終報告：A/B/C/D完了可否、復元保護・通知台帳、ログ保護/認証/依存/配布の実装と根拠、残存リスク、実施試験/失敗/skip/警告/エラー、監査実績、Cloud残件とWindows専用受入、commit/Push。Cloud実装未完をWindows固有未検証と混同しない。次工程はPhase7残件、検索DB paging/同期回復/UI残件とPhase8全コード監査・総合品質確認。ローカルへはまだ引き継がない。
