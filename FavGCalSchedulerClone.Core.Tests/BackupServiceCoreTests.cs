@@ -528,8 +528,10 @@ public sealed class BackupServiceCoreTests
         }
     }
 
-    [Fact]
-    public async Task RestoreBackup_ReadyCreateRequiresRemoteReconciliationAndInvalidatesSyncBaseline()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoreBackup_ReadyOrInFlightCreateRequiresRemoteReconciliationAndInvalidatesSyncBaseline(bool inFlight)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"backup-reconcile-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -560,6 +562,12 @@ public sealed class BackupServiceCoreTests
                 State = SyncCreateOperationState.Ready, PayloadJson = "{\"Id\":\"" + stored.OperationId + "\"}"
             };
             Assert.True(await source.TryPrepareSyncCreateOperationAsync(ready, stored.UpdatedAtUtcTicks, stored.LocalRevisionUtcTicks));
+            if (inFlight)
+            {
+                var prepared = Assert.Single(await source.LoadSyncCreateOperationsAsync(local.Id));
+                Assert.True(await source.TryUpdateSyncCreateOperationAsync(
+                    prepared with { State = SyncCreateOperationState.InFlight }, prepared.UpdatedAtUtcTicks));
+            }
             await source.SaveSyncEventSnapshotAsync(new SyncEventSnapshot(local.Id, "binding-A", "work", stored.OperationId,
                 "stale-etag", 2, "{\"Summary\":\"old snapshot\"}", DateTimeOffset.UtcNow.UtcTicks));
             var unbound = new CalendarEvent
