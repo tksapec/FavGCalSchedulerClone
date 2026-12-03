@@ -1,0 +1,17 @@
+# Phase 9E：Cloud引継ぎ直前の限定確認
+COMMON.md、PHASE-9C-9D-SYNC-DISTRIBUTION-GATE.mdを参照。本書優先。開始SHA b2890cde43c08e46f7e4b0e3dc65b7f5d91d4f72、renewal/develop。main ec1ebc34f290ef42844c4c852f7da2057bd3255a。AGENTS.md/remote/作業ツリー確認、instructions参照のみ。原則GPT-6 Luna・軽、必要時のみ中、上位モデルは明示許可なしに使用しない。実モデル不明なら断定しない。途中確認不要。
+前回Core469 pass、Windows cross-build 0/0、379/379静的監査、FDD/SCD PowerShell実行、NuGet18依存UNKNOWN0/文書22、SCD runtime pack文書5、HTTP分類/安定ID再送観測/同期追加fault/部分表示警告を完了。全コード再監査、新規機能、検索再高速化、任意暗号化・複数account等の拡張は禁止。本工程は以下3点だけを閉鎖し、Cloud必須作業を完了してローカル受入へ引き継ぐための限定作業。
+
+## A. 配布文書の残る不足（必須）
+publish-release.ps1の$runtimeLicenses収集がif ($SelfContained)内にありMicrosoft.NETCore.App.Host.win-x64もSCDのみ収集する。FDDもFavGCalSchedulerClone.App.exeを生成する（Microsoft Learn .NET application publishing overview / UseAppHost参照）。FDDのapphost実体・実pack版をassets/project downloadDependencies/SDK host pack等で確認。実際に同梱するapphost由来license/noticeはFDDでも同梱、外部依存の.NETCore/WindowsDesktop framework本体はFDDに追加しない。FDDにruntime本体を混ぜない、UseAppHost=falseでEXEを消さない。SCDの3pack文書を維持。実pack版を推測しない。
+docs/third-party-licenses/MIT.txtはSPDXの<year> <copyright holders>テンプレート。SPDX本文だけでは個別packageのcopyright/NOTICEを確認したことにならない。既存22文書を対象に、SPDX fallbackを使う実packageの同版公式nupkg/nuspec/copyright/upstream LICENSE/NOTICEを確認し、必要な実帰属表示を原文で同梱または個別未確認と明記。テンプレートに推測で著作権者を記入しない。法的適合の保証はしない。アプリ自身のLICENSEは未宣言のまま、権利者の明示判断なしにLICENSE追加/公開/配布しない。隔離テスト成果物は可。
+既存PowerShell一時環境とfixtureを再利用し、FDD/SCDのapphost分岐・notice欠損時の旧出力保護、実本番script両方式、manifestの実文書path/hashと全SHA256照合を実施。前回の全依存ライセンス取得/旧UNKNOWN原因調査は繰り返さない。A独立commit。
+
+## B. 同期復旧試験の最終境界（必須）
+現GoogleCalendarSyncServiceTests.SyncAsync_RecurrenceSplitSourceUpdateFailureCanRetryWithoutDuplicateCreatesはold master更新失敗→同一Repositoryでnew GoogleCalendarSyncServiceによる再試行であり、新Repositoryをopenした再起動相当ではない。現testは維持し、同じ合成SQLite pathのfresh Repository+engineで再開する形に追加/拡張。future master作成後・moved exception更新失敗時にも旧masterを短縮せず、再開時に同じstable IDで照合し、重複POST/例外消失/誤token更新がないか確認。既存fixture/故障注入を再利用し、新規プロセス停止試験の大規模基盤は追加しない。新Repositoryでの再開はOS/app再起動そのものと区別。失敗時にunsafeなsplit進行が実際に再現すれば最小修正・回帰。安全な保留は許容し手順を明記。
+Phase9C実績のSDK 503最大3 total attempts/同一payload+stable ID+marker、429/403/500非再送、timeout/cancelは合成HTTP条件での結果。live OAuth/実Google全条件の保証としない。追加アプリretry/別ID POST/無条件update禁止。前回HTTP分類実装や他の成功済みcreate/restore試験は再実装しない。既存client_secret/OAuth broker/scopes/DPAPI CurrentUser/token path/single-account維持。B独立commit。
+
+## C. 管理台帳の最終整合・引継ぎ
+PROJECT_STATUS最新節はCloud gate完了とする一方ISSUE_REGISTERのI-002/004/005/016/027/036等に区分2や旧実績が残る。A/B結果と前回実際のtest/実装を照合して現行残件を具体的に更新。古い記録を消さず最新状態と分離。I-027の「pwsh未実施/runtime noticeなし」は旧結果。Phase9D実績を反映。I-002/004/005/016は未検証と安全保留の制約を区別、I-023/029等の区分2も実際のCloud必須未達があるか具体path/testに基づき確認。必須未達が残る場合に完了扱いしない。任意性能改善/キャッシュ/設計分割/暗号化/複数account/アプリlicense宣言/実Google等はユーザー判断・別承認と分離。新たな総論的開発工程を作らない。WINDOWS_ACCEPTANCE.mdを現実の受入範囲に合わせて必要箇所だけ修正（実Windows/実Google別承認、現行利用DB/tokenを上書きしない隔離実行、部分表示警告、FDD/SCD notice、実SDK合成とWindows試験の区別）。
+変更範囲の静的監査と台帳↔git ls-files自己参照除外100%維持、関連test+最終Core全suite469基準、Release Windows cross-build、Windows tests compile、Aの本番PowerShell/fixture、git diff --check、差分レビュー。テスト環境は合成のみ。main変更、実Google/OAuth/実ユーザーDB、GitHub Actions、PR merge、release/署名/公開なし。各commit [skip ci]、可能ならci.skip、remote SHA一致/clean確認。独立レビューが利用可能なら活用、不可なら自己レビュー範囲明記。
+報告はA/B実試験の証拠、Cの残件区分、test/build/publish/監査/commit、Windows専用受入と権利者判断。Cloud必須未達がなければ「Cloud完了・ローカル受入可能」と報告し停止。ローカル作業を実行しない。実Windowsのみ/権利者の公開判断だけを理由にCloud工程を延長しない。
