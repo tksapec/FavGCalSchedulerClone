@@ -35,6 +35,30 @@ try {
         if ($actual[$name].license -notlike 'UNKNOWN*' -or [string]::IsNullOrWhiteSpace($actual[$name].resolutionReason)) { throw "unknown reason missing for $name" }
     }
 
+    $spdxRoot = Join-Path $tempRoot 'spdx'
+    $outputRoot = Join-Path $tempRoot 'out'
+    New-Item -ItemType Directory -Path $spdxRoot -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $spdxRoot 'MIT.txt') -Value 'synthetic SPDX MIT' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $spdxRoot 'Apache-2.0.txt') -Value 'synthetic SPDX Apache' -Encoding utf8
+    $expressionMetadata = $actual['Widgets.A/1.2.3']
+    $expressionMetadata | Add-Member -NotePropertyName packageDirectory -NotePropertyValue $expressionPath -Force
+    $expressionDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Widgets.A' -Version '1.2.3' -LicenseMetadata $expressionMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    if ($expressionDocuments.Count -ne 2 -or @($expressionDocuments | Where-Object { -not (Test-Path -LiteralPath (Join-Path $outputRoot $_.path) -PathType Leaf) }).Count -ne 0) { throw 'SPDX license texts were not copied into the package-specific directory' }
+    $firstPackage = Write-Nuspec $rootA 'duplicate.one/1.0' '<package><metadata><id>Duplicate.One</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
+    $secondPackage = Write-Nuspec $rootB 'duplicate.two/1.0' '<package><metadata><id>Duplicate.Two</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
+    Set-Content -LiteralPath (Join-Path $firstPackage 'LICENSE') -Value 'license one' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $secondPackage 'LICENSE') -Value 'license two' -Encoding utf8
+    $firstMetadata = Resolve-NuGetLicenseMetadata $assets 'Duplicate.One/1.0' ([pscustomobject]@{ type = 'package'; path = 'duplicate.one/1.0' })
+    $secondMetadata = Resolve-NuGetLicenseMetadata $assets 'Duplicate.Two/1.0' ([pscustomobject]@{ type = 'package'; path = 'duplicate.two/1.0' })
+    $firstDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Duplicate.One' -Version '1.0' -LicenseMetadata $firstMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    $secondDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Duplicate.Two' -Version '1.0' -LicenseMetadata $secondMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    if ($firstDocuments[0].path -eq $secondDocuments[0].path -or (Get-Content (Join-Path $outputRoot $firstDocuments[0].path) -Raw) -notmatch 'license one' -or (Get-Content (Join-Path $outputRoot $secondDocuments[0].path) -Raw) -notmatch 'license two') { throw 'same-name license files collided across packages' }
+    $unsafeMetadata = [pscustomobject]@{ licenseType = 'file'; licenseFileExists = $true; licenseSourcePath = (Join-Path $tempRoot 'outside.txt'); packageDirectory = $firstPackage; resolutionReason = 'fixture' }
+    Set-Content -LiteralPath $unsafeMetadata.licenseSourcePath -Value 'outside package' -Encoding utf8
+    $unsafeRejected = $false
+    try { [void](Copy-ReleasePackageLicenseDocuments -PackageId 'Unsafe' -Version '1.0' -LicenseMetadata $unsafeMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot) } catch { $unsafeRejected = $true }
+    if (-not $unsafeRejected) { throw 'license source outside the package directory was accepted' }
+
     'Release license metadata fixtures passed.'
 }
 finally {

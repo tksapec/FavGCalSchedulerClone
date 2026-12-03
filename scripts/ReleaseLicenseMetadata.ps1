@@ -81,18 +81,18 @@ function Resolve-NuGetLicenseMetadata {
                             return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = 'UNKNOWN - declared license file path was rejected'; licenseType = 'file'; licenseFileExists = $false; resolutionReason = 'UnsafeLicenseFilePath' }
                         }
                         $exists = Test-Path -LiteralPath $licensePath -PathType Leaf
-                        return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = if ($exists) { "SEE LICENSE FILE: $licenseValue" } else { 'UNKNOWN - declared license file is missing' }; licenseType = 'file'; licenseFileExists = $exists; resolutionReason = if ($exists) { 'Resolved' } else { 'DeclaredLicenseFileMissing' } }
+                        return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = if ($exists) { "SEE LICENSE FILE: $licenseValue" } else { 'UNKNOWN - declared license file is missing' }; licenseType = 'file'; licenseFileExists = $exists; licenseSourcePath = if ($exists) { $licensePath } else { $null }; packageDirectory = $packageDirectory; resolutionReason = if ($exists) { 'Resolved' } else { 'DeclaredLicenseFileMissing' } }
                     }
 
                     if ($licenseType -in @('expression', 'url')) {
-                        return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $licenseValue; licenseType = $licenseType; licenseFileExists = $false; resolutionReason = 'Resolved' }
+                        return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $licenseValue; licenseType = $licenseType; licenseFileExists = $false; licenseSourcePath = $null; packageDirectory = $packageDirectory; resolutionReason = 'Resolved' }
                     }
                     break
                 }
 
                 $licenseUrlNode = $document.SelectSingleNode("//*[local-name()='metadata']/*[local-name()='licenseUrl']")
                 if ($licenseUrlNode -and -not [string]::IsNullOrWhiteSpace($licenseUrlNode.InnerText)) {
-                    return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $licenseUrlNode.InnerText.Trim(); licenseType = 'legacy-url'; licenseFileExists = $false; resolutionReason = 'ResolvedFromLegacyLicenseUrl' }
+                    return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = $licenseUrlNode.InnerText.Trim(); licenseType = 'legacy-url'; licenseFileExists = $false; licenseSourcePath = $null; packageDirectory = $packageDirectory; resolutionReason = 'ResolvedFromLegacyLicenseUrl' }
                 }
                 break
             }
@@ -104,4 +104,85 @@ function Resolve-NuGetLicenseMetadata {
 
     $reason = if ($invalidNuspec) { 'NuspecInvalidOrUnreadable' } else { 'NuspecOrLicenseMetadataMissing' }
     return [pscustomobject]@{ id = $parts[0]; version = $parts[1]; license = "UNKNOWN - review package license ($reason)"; licenseType = 'unknown'; licenseFileExists = $false; resolutionReason = $reason }
+}
+
+function Copy-ReleasePackageLicenseDocuments {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $PackageId,
+        [Parameter(Mandatory)] [string] $Version,
+        [Parameter(Mandatory)] [object] $LicenseMetadata,
+        [Parameter(Mandatory)] [string] $DestinationRoot,
+        [Parameter(Mandatory)] [string] $SpdxDirectory,
+        [ValidateSet('nuget', 'runtime')] [string] $DocumentCategory = 'nuget'
+    )
+
+    if ($PackageId -notmatch '^[A-Za-z0-9_.-]+$' -or $Version -notmatch '^[A-Za-z0-9_.+-]+$') {
+        throw "Unsafe package ID or version for license document path: $PackageId/$Version"
+    }
+    if ($LicenseMetadata.licenseType -eq 'unknown' -or [string]::IsNullOrWhiteSpace($LicenseMetadata.packageDirectory)) {
+        throw "NuGet license metadata is incomplete for $PackageId/$Version ($($LicenseMetadata.resolutionReason))."
+    }
+
+    $packageDirectory = [IO.Path]::GetFullPath([string]$LicenseMetadata.packageDirectory)
+    $packagePrefix = $packageDirectory.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    $pathComparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $sources = [System.Collections.Generic.List[IO.FileInfo]]::new()
+    if ($LicenseMetadata.licenseType -eq 'file') {
+        if (-not $LicenseMetadata.licenseFileExists -or -not (Test-Path -LiteralPath $LicenseMetadata.licenseSourcePath -PathType Leaf)) {
+            throw "Declared license file is missing for $PackageId/$Version."
+        }
+        $licenseSource = Get-Item -LiteralPath $LicenseMetadata.licenseSourcePath
+        if (-not ([IO.Path]::GetFullPath($licenseSource.FullName).StartsWith($packagePrefix, $pathComparison))) {
+            throw "Declared license source is outside the NuGet package directory for $PackageId/$Version."
+        }
+        $sources.Add($licenseSource)
+    }
+
+    $legalNamePattern = '^(license|copying|notice|third[-_. ]party[-_. ]notices?)([-_. ].*)?$'
+    foreach ($file in Get-ChildItem -LiteralPath $packageDirectory -File) {
+        if ($file.Name -match $legalNamePattern -and [IO.Path]::GetFullPath($file.FullName).StartsWith($packagePrefix, $pathComparison) -and -not (@($sources | ForEach-Object { $_.FullName }) -contains $file.FullName)) {
+            $sources.Add($file)
+        }
+    }
+
+    $hasLicenseText = @($sources | Where-Object { $_.Name -match '^(license|copying)' }).Count -gt 0
+    if (-not $hasLicenseText -and $LicenseMetadata.licenseType -eq 'expression') {
+        $ids = [regex]::Matches([string]$LicenseMetadata.license, '[A-Za-z0-9][A-Za-z0-9.+-]*') |
+            ForEach-Object { $_.Value } |
+            Where-Object { $_ -notin @('AND', 'OR', 'WITH') } |
+            Select-Object -Unique
+        foreach ($licenseId in $ids) {
+            $spdxPath = Join-Path $SpdxDirectory ($licenseId + '.txt')
+            if (-not (Test-Path -LiteralPath $spdxPath -PathType Leaf)) {
+                throw "SPDX license text is unavailable for expression '$($LicenseMetadata.license)' ($PackageId/$Version)."
+            }
+            $sources.Add((Get-Item -LiteralPath $spdxPath))
+        }
+    }
+    elseif (-not $hasLicenseText) {
+        throw "A full license text could not be collected for $PackageId/$Version ($($LicenseMetadata.licenseType))."
+    }
+
+    if ($sources.Count -eq 0) {
+        throw "No redistributable license/notice document was found for $PackageId/$Version."
+    }
+
+    $destinationDirectory = Join-Path $DestinationRoot (Join-Path ("licenses/" + $DocumentCategory) (Join-Path $PackageId $Version))
+    New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
+    $result = @(
+        foreach ($source in $sources | Sort-Object FullName -Unique) {
+            $documentName = if ($source.FullName.StartsWith([IO.Path]::GetFullPath($SpdxDirectory) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)) {
+                'SPDX-' + $source.Name
+            } else { $source.Name }
+            $target = Join-Path $destinationDirectory $documentName
+            Copy-Item -LiteralPath $source.FullName -Destination $target -Force
+            [pscustomobject]@{
+                path = [IO.Path]::GetRelativePath($DestinationRoot, $target).Replace([string][IO.Path]::DirectorySeparatorChar, '/')
+                sha256 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+                source = if ($source.FullName.StartsWith([IO.Path]::GetFullPath($SpdxDirectory) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)) { 'SPDX license list' } else { 'NuGet package' }
+            }
+        }
+    )
+    return ,$result
 }

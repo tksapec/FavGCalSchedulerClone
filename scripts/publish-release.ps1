@@ -53,7 +53,7 @@ try
         }
     }
 
-    dotnet restore $projectPath -r win-x64 --artifacts-path $intermediateDirectory @windowsTargetingArgument
+    dotnet restore $projectPath -r win-x64 --artifacts-path $intermediateDirectory -m:1 @windowsTargetingArgument
     if ($LASTEXITCODE -ne 0)
     {
         throw "Restore failed with exit code $LASTEXITCODE."
@@ -64,6 +64,7 @@ try
         -r win-x64 `
         --self-contained:$selfContainedValue `
         --no-restore `
+        -m:1 `
         -o $stagingPublishDirectory `
         --artifacts-path $intermediateDirectory `
         @windowsTargetingArgument
@@ -107,11 +108,70 @@ try
             $licenseMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName $library.Name -Library $library.Value
             if ($licenseMetadata.licenseType -eq 'unknown')
             {
-                Write-Warning "Could not resolve NuGet license metadata for $($library.Name): $($licenseMetadata.resolutionReason). Review before redistribution."
+                throw "Could not resolve NuGet license metadata for $($library.Name): $($licenseMetadata.resolutionReason). The previous publish output is preserved."
             }
-            $licenseMetadata
+            $documents = Copy-ReleasePackageLicenseDocuments -PackageId $licenseMetadata.id -Version $licenseMetadata.version -LicenseMetadata $licenseMetadata -DestinationRoot $stagingPublishDirectory -SpdxDirectory (Join-Path $repositoryRoot 'docs\third-party-licenses')
+            [pscustomobject]@{
+                id = $licenseMetadata.id
+                version = $licenseMetadata.version
+                license = $licenseMetadata.license
+                licenseType = $licenseMetadata.licenseType
+                licenseFileExists = $licenseMetadata.licenseFileExists
+                resolutionReason = $licenseMetadata.resolutionReason
+                documents = $documents
+            }
         }
     )
+
+    $runtimeConfigPath = Join-Path $stagingPublishDirectory 'FavGCalSchedulerClone.App.runtimeconfig.json'
+    if (-not (Test-Path -LiteralPath $runtimeConfigPath -PathType Leaf)) { throw 'Published runtime configuration was not found.' }
+    $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw | ConvertFrom-Json
+    $runtimeFrameworkInfo = @($runtimeConfig.runtimeOptions.frameworks | Where-Object { $_ -and $_.name })
+    if ($runtimeFrameworkInfo.Count -eq 0) { $runtimeFrameworkInfo = @($runtimeConfig.runtimeOptions.includedFrameworks | Where-Object { $_ -and $_.name }) }
+    if ($runtimeFrameworkInfo.Count -eq 0 -and $runtimeConfig.runtimeOptions.framework -and $runtimeConfig.runtimeOptions.framework.name) { $runtimeFrameworkInfo = @($runtimeConfig.runtimeOptions.framework) }
+    $runtimeFrameworks = @($runtimeFrameworkInfo | ForEach-Object { $_.name })
+    $runtimeRequirements = @($runtimeFrameworkInfo | ForEach-Object {
+        [pscustomobject]@{ framework = $_.name; deployment = if ($SelfContained) { 'bundled' } else { 'external' }; version = $_.version }
+    })
+    $runtimeLicenses = @()
+    if ($SelfContained)
+    {
+        $runtimePackIds = @()
+        if ($runtimeFrameworks -contains 'Microsoft.NETCore.App') { $runtimePackIds += 'Microsoft.NETCore.App.Runtime.win-x64' }
+        if ($runtimeFrameworks -contains 'Microsoft.WindowsDesktop.App') { $runtimePackIds += 'Microsoft.WindowsDesktop.App.Runtime.win-x64' }
+        # The generated win-x64 executable uses the official apphost pack as well as framework packs.
+        $runtimePackIds += 'Microsoft.NETCore.App.Host.win-x64'
+        $downloadDependencies = @($assets.project.frameworks.PSObject.Properties | ForEach-Object { $_.Value.downloadDependencies } | Where-Object { $_ })
+        foreach ($packageId in $runtimePackIds | Select-Object -Unique)
+        {
+            $download = $downloadDependencies | Where-Object { $_.name -eq $packageId } | Select-Object -First 1
+            if (-not $download) { throw "Required self-contained runtime package was not restored: $packageId" }
+            $versionMatch = [regex]::Match([string]$download.version, '^\[(?<minimum>[^,\]]+),\s*(?<maximum>[^\]]+)\]$')
+            if (-not $versionMatch.Success -or $versionMatch.Groups['minimum'].Value -ne $versionMatch.Groups['maximum'].Value) { throw "Runtime package version was not an exact assets lock: $packageId ($($download.version))" }
+            $version = $versionMatch.Groups['minimum'].Value
+            $packagePath = $packageId.ToLowerInvariant() + '/' + $version.ToLowerInvariant()
+            $runtimeLibrary = [pscustomobject]@{ type = 'package'; path = $packagePath }
+            $runtimeMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName "$packageId/$version" -Library $runtimeLibrary
+            if ($runtimeMetadata.licenseType -eq 'unknown') { throw "Could not resolve runtime license metadata for $packageId/$version ($($runtimeMetadata.resolutionReason))." }
+            $documents = Copy-ReleasePackageLicenseDocuments -PackageId $packageId -Version $version -LicenseMetadata $runtimeMetadata -DestinationRoot $stagingPublishDirectory -SpdxDirectory (Join-Path $repositoryRoot 'docs\third-party-licenses') -DocumentCategory runtime
+            $runtimeLicenses += [pscustomobject]@{ id = $packageId; version = $version; license = $runtimeMetadata.license; documents = $documents }
+        }
+    }
+
+    $applicationLicenseCandidates = @('LICENSE', 'LICENSE.txt', 'LICENSE.md') | ForEach-Object { Join-Path $repositoryRoot $_ }
+    $applicationLicense = $applicationLicenseCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ($applicationLicense)
+    {
+        $target = Join-Path $stagingPublishDirectory ('licenses/application/' + [IO.Path]::GetFileName($applicationLicense))
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        Copy-Item -LiteralPath $applicationLicense -Destination $target -Force
+        $applicationLicenseInfo = [pscustomobject]@{ status = 'declared'; path = [IO.Path]::GetRelativePath($stagingPublishDirectory, $target).Replace([string][IO.Path]::DirectorySeparatorChar, '/'); sha256 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() }
+    }
+    else
+    {
+        Write-Warning 'No application LICENSE file is declared in the repository; third-party documents are packaged, but the application distribution terms still require confirmation by the rights holder.'
+        $applicationLicenseInfo = [pscustomobject]@{ status = 'not-declared'; path = $null; sha256 = $null }
+    }
     $payloadFiles = @(Get-ChildItem -LiteralPath $stagingPublishDirectory -File -Recurse | Sort-Object FullName | ForEach-Object {
         [pscustomobject]@{
             path = [System.IO.Path]::GetRelativePath($stagingPublishDirectory, $_.FullName).Replace('\', '/')
@@ -128,7 +188,10 @@ try
         deployment = if ($SelfContained) { 'self-contained' } else { 'framework-dependent; requires .NET 10 Windows Desktop Runtime x64' }
         sdkVersion = $sdkVersion
         createdUtc = [DateTime]::UtcNow.ToString('O')
+        applicationLicense = $applicationLicenseInfo
         packageLicenses = $dependencyLicenses
+        runtimeRequirements = $runtimeRequirements
+        runtimeLicenses = $runtimeLicenses
         files = $payloadFiles
     }
     $manifestPath = Join-Path $stagingPublishDirectory 'release-manifest.json'
