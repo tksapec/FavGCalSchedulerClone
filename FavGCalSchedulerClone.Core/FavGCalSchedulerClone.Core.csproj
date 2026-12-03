@@ -15,6 +15,7 @@
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarTag.cs" Link="Models\CalendarTag.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\AppSettings.cs" Link="Models\AppSettings.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarViewMode.cs" Link="Models\CalendarViewMode.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Models\CalendarDisplayExpansionStatus.cs" Link="Models\CalendarDisplayExpansionStatus.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\GoogleReminderMetadata.cs" Link="Models\GoogleReminderMetadata.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Models\TodoMetadata.cs" Link="Models\TodoMetadata.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\CsvCellSanitizer.cs" Link="Services\CsvCellSanitizer.cs" />

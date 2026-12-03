@@ -286,6 +286,7 @@ public sealed partial class MainViewModel
             request.PendingSelectedDate,
             clearPendingSelectedDate: true);
         StoreCalendarCache(snapshot);
+        UpdateCalendarDisplayExpansionStatus(snapshot.WasRecurrenceExpansionTruncated);
         _logger?.LogInfo(
             $"Calendar navigation {request.Month:yyyy-MM}: cacheHit={cacheHit}, cacheLookup={cacheLookupMilliseconds}ms, snapshot={snapshotMilliseconds}ms, applyUi={applyStopwatch.ElapsedMilliseconds}ms, applied={appliedSnapshot}, total={totalStopwatch.ElapsedMilliseconds}ms");
         if (request.RefreshTodos)
@@ -293,13 +294,15 @@ public sealed partial class MainViewModel
             BeforeRefreshTodos?.Invoke();
             await RefreshTodosAsync();
         }
+        if (!IsLatestCalendarRefresh(request))
+        {
+            return;
+        }
         var prefetchRequirement = GetCalendarPrefetchRequirement(request.Month);
         if (IsLatestCalendarRefresh(request) && prefetchRequirement != CalendarPrefetchRequirement.None)
         {
             StartCalendarPrefetch(request);
         }
-        if (snapshot.WasRecurrenceExpansionTruncated)
-            Status = "予定数が上限を超えたため、繰り返し予定をシリーズ単位で表示しています。一部の発生予定は表示されていません。";
     }
 
     private async Task<CalendarRefreshSnapshot> LoadCalendarSnapshotAsync(DateTime month, CancellationToken cancellationToken)

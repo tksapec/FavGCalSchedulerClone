@@ -381,6 +381,15 @@
             <StatusBarItem>
                 <TextBlock Text="{Binding CalendarStatusText}" Foreground="#475569" />
             </StatusBarItem>
+            <StatusBarItem>
+                <TextBlock Text="{Binding CalendarDisplayWarningText}"
+                           Foreground="#9A3412"
+                           FontWeight="SemiBold"
+                           MaxWidth="240"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding CalendarDisplayWarningText}"
+                           AutomationProperties.HelpText="{Binding CalendarDisplayWarningText}" />
+            </StatusBarItem>
             <Separator />
             <StatusBarItem>
                 <TextBlock Text="{Binding Status}" Foreground="#334155" />

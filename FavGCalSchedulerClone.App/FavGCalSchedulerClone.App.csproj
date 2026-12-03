@@ -27,6 +27,7 @@
     <Compile Remove="Models\CalendarTag.cs" />
     <Compile Remove="Models\AppSettings.cs" />
     <Compile Remove="Models\CalendarViewMode.cs" />
+    <Compile Remove="Models\CalendarDisplayExpansionStatus.cs" />
     <Compile Remove="Models\DefaultCalendarTags.cs" />
     <Compile Remove="Services\CsvCellSanitizer.cs" />
     <Compile Remove="Services\DateRangeHelper.cs" />

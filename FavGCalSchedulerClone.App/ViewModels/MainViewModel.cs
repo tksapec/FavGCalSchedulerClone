@@ -50,6 +50,7 @@ public sealed partial class MainViewModel : ObservableObject
     private string _startTime = "09:00";
     private string _endTime = "10:00";
     private bool _isAllDay = true;
+    private readonly CalendarDisplayExpansionStatus _calendarDisplayExpansionStatus = new();
     private int? _reminderMinutesBeforeStart;
     private IReadOnlyList<int> _appReminderMinutesBeforeStart = [];
     private IReadOnlyList<int> _googleEmailReminderMinutesBeforeStart = [];
@@ -459,6 +460,16 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get => _status;
         set => SetProperty(ref _status, value);
+    }
+
+    public string CalendarDisplayWarningText => _calendarDisplayExpansionStatus.WarningText;
+
+    internal void UpdateCalendarDisplayExpansionStatus(bool isPartial)
+    {
+        if (_calendarDisplayExpansionStatus.Update(isPartial))
+        {
+            OnPropertyChanged(nameof(CalendarDisplayWarningText));
+        }
     }
 
     public bool IsSynchronizing
