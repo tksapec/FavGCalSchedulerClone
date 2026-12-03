@@ -1907,8 +1907,9 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         var pullFailure = Assert.Single(diagnostics.Failures, item => item.Direction == "Pull");
         Assert.Equal("work", pullFailure.CalendarId);
         Assert.False(pullFailure.SyncTokenPresent);
-        Assert.Equal("Pull", pullFailure.FailureCategory);
-        Assert.Equal("list failed", pullFailure.ExceptionMessage);
+        Assert.Equal("UnknownRemoteFailure", pullFailure.FailureCategory);
+        Assert.Contains("同期に失敗しました", pullFailure.FailureReason);
+        Assert.Null(pullFailure.ExceptionMessage);
         Assert.Null(await repository.GetSyncTokenAsync("work"));
     }
 
@@ -3869,7 +3870,8 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         Assert.Equal("untouched discard", failure.Title);
         var dirty = Assert.Single(diagnostics.DirtyItems);
         Assert.Equal(untouched.Id, dirty.LocalId);
-        Assert.NotNull(dirty.ErrorMessage);
+        Assert.NotNull(dirty.FailureReason);
+        Assert.Null(dirty.ErrorMessage);
     }
 
     [Fact]
