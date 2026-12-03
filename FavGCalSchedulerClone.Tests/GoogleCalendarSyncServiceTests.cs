@@ -1445,7 +1445,9 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
     [Fact]
     public async Task SyncAsync_RecurrenceSplitSourceUpdateFailureCanRetryWithoutDuplicateCreates()
     {
-        var repository = await CreateRepositoryAsync();
+        var databasePath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
+        var repository = new CalendarRepository(databasePath);
+        await repository.InitializeAsync();
         var api = new FakeGoogleCalendarApi();
         var settings = CreateSettings("work");
         var splitStart = new DateTimeOffset(2026, 10, 3, 9, 0, 0, TimeSpan.Zero);
@@ -1499,17 +1501,36 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         Assert.Single(api.Operations, item => item == $"insert:work:{futureOperationId}");
         Assert.Single(api.Operations, item => item == "update:work:future-instance-fault");
         Assert.DoesNotContain(api.Operations, item => item == $"update:work:{source.GoogleEventId}");
+        Assert.Equal(
+            new[] { ("work", "future-instance-fault", "instance-before"), ("work", source.GoogleEventId!, "source-before") },
+            api.ConditionalUpdateAttempts);
         Assert.True((await repository.FindEventByIdAsync(source.Id))!.IsDirty);
         Assert.False((await repository.FindEventByIdAsync(movedException.Id))!.IsDirty);
+        Assert.Null(await repository.GetSyncTokenAsync("work"));
 
         api.FailedConditionalUpdateEventIds.Clear();
-        var second = await new GoogleCalendarSyncService(repository, api).SyncAsync(settings);
+        var reopenedRepository = new CalendarRepository(databasePath);
+        await reopenedRepository.InitializeAsync();
+        Assert.True((await reopenedRepository.FindEventByIdAsync(source.Id))!.IsDirty);
+        Assert.False((await reopenedRepository.FindEventByIdAsync(movedException.Id))!.IsDirty);
+        Assert.Null(await reopenedRepository.GetSyncTokenAsync("work"));
+        var second = await new GoogleCalendarSyncService(reopenedRepository, api).SyncAsync(settings);
 
         Assert.Equal(0, second.Failed);
-        Assert.Single(api.Operations, item => item.StartsWith("insert:work:", StringComparison.Ordinal));
+        Assert.Single(api.Operations, item => item == $"insert:work:{futureOperationId}");
         Assert.Single(api.Operations, item => item == "update:work:future-instance-fault");
         Assert.Single(api.Operations, item => item == $"update:work:{source.GoogleEventId}");
+        Assert.Equal(
+            new[]
+            {
+                ("work", "future-instance-fault", "instance-before"),
+                ("work", source.GoogleEventId!, "source-before"),
+                ("work", source.GoogleEventId!, "source-before")
+            },
+            api.ConditionalUpdateAttempts);
         Assert.Equal("RRULE:FREQ=DAILY;COUNT=2", Assert.Single(api.EventsByCalendar["work"][source.GoogleEventId!].Recurrence!));
+        Assert.False((await reopenedRepository.FindEventByIdAsync(source.Id))!.IsDirty);
+        Assert.NotNull(await reopenedRepository.GetSyncTokenAsync("work"));
     }
 
     [Theory]
@@ -4452,6 +4473,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         public bool ThrowOnGetNotFound { get; set; }
         public bool PreserveMissingRemoteEtags { get; set; }
         public List<string> ConditionalDeleteEtags { get; } = [];
+        public List<(string CalendarId, string EventId, string ETag)> ConditionalUpdateAttempts { get; } = [];
         public bool ThrowOnGet { get; set; }
         public int GetFailuresRemaining { get; set; }
         public bool ThrowOnList { get; set; }
@@ -4538,6 +4560,11 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
 
         public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken, string? ifMatchETag)
         {
+            if (!string.IsNullOrWhiteSpace(ifMatchETag))
+            {
+                ConditionalUpdateAttempts.Add((calendarId, eventId, ifMatchETag));
+            }
+
             if (ThrowOnUpdateNotFound)
             {
                 Calendar(calendarId).Remove(eventId);
