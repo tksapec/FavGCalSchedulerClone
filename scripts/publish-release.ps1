@@ -117,6 +117,8 @@ try
                 license = $licenseMetadata.license
                 licenseType = $licenseMetadata.licenseType
                 licenseFileExists = $licenseMetadata.licenseFileExists
+                copyright = $licenseMetadata.copyright
+                copyrightSource = if ([string]::IsNullOrWhiteSpace([string]$licenseMetadata.copyright)) { 'not-declared-in-package-nuspec' } else { 'package-nuspec' }
                 resolutionReason = $licenseMetadata.resolutionReason
                 documents = $documents
             }
@@ -134,27 +136,27 @@ try
         [pscustomobject]@{ framework = $_.name; deployment = if ($SelfContained) { 'bundled' } else { 'external' }; version = $_.version }
     })
     $runtimeLicenses = @()
-    if ($SelfContained)
+    $runtimePackIds = @(Get-ReleaseRuntimePackIds -FrameworkNames $runtimeFrameworks -SelfContained:$SelfContained)
+    $downloadDependencies = @($assets.project.frameworks.PSObject.Properties | ForEach-Object { $_.Value.downloadDependencies } | Where-Object { $_ })
+    foreach ($packageId in $runtimePackIds)
     {
-        $runtimePackIds = @()
-        if ($runtimeFrameworks -contains 'Microsoft.NETCore.App') { $runtimePackIds += 'Microsoft.NETCore.App.Runtime.win-x64' }
-        if ($runtimeFrameworks -contains 'Microsoft.WindowsDesktop.App') { $runtimePackIds += 'Microsoft.WindowsDesktop.App.Runtime.win-x64' }
-        # The generated win-x64 executable uses the official apphost pack as well as framework packs.
-        $runtimePackIds += 'Microsoft.NETCore.App.Host.win-x64'
-        $downloadDependencies = @($assets.project.frameworks.PSObject.Properties | ForEach-Object { $_.Value.downloadDependencies } | Where-Object { $_ })
-        foreach ($packageId in $runtimePackIds | Select-Object -Unique)
-        {
-            $download = $downloadDependencies | Where-Object { $_.name -eq $packageId } | Select-Object -First 1
-            if (-not $download) { throw "Required self-contained runtime package was not restored: $packageId" }
-            $versionMatch = [regex]::Match([string]$download.version, '^\[(?<minimum>[^,\]]+),\s*(?<maximum>[^\]]+)\]$')
-            if (-not $versionMatch.Success -or $versionMatch.Groups['minimum'].Value -ne $versionMatch.Groups['maximum'].Value) { throw "Runtime package version was not an exact assets lock: $packageId ($($download.version))" }
-            $version = $versionMatch.Groups['minimum'].Value
-            $packagePath = $packageId.ToLowerInvariant() + '/' + $version.ToLowerInvariant()
-            $runtimeLibrary = [pscustomobject]@{ type = 'package'; path = $packagePath }
-            $runtimeMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName "$packageId/$version" -Library $runtimeLibrary
-            if ($runtimeMetadata.licenseType -eq 'unknown') { throw "Could not resolve runtime license metadata for $packageId/$version ($($runtimeMetadata.resolutionReason))." }
-            $documents = Copy-ReleasePackageLicenseDocuments -PackageId $packageId -Version $version -LicenseMetadata $runtimeMetadata -DestinationRoot $stagingPublishDirectory -SpdxDirectory (Join-Path $repositoryRoot 'docs\third-party-licenses') -DocumentCategory runtime
-            $runtimeLicenses += [pscustomobject]@{ id = $packageId; version = $version; license = $runtimeMetadata.license; documents = $documents }
+        $download = $downloadDependencies | Where-Object { $_.name -eq $packageId } | Select-Object -First 1
+        if (-not $download) { throw "Required runtime package was not restored for the selected deployment: $packageId" }
+        $versionMatch = [regex]::Match([string]$download.version, '^\[(?<minimum>[^,\]]+),\s*(?<maximum>[^\]]+)\]$')
+        if (-not $versionMatch.Success -or $versionMatch.Groups['minimum'].Value -ne $versionMatch.Groups['maximum'].Value) { throw "Runtime package version was not an exact assets lock: $packageId ($($download.version))" }
+        $version = $versionMatch.Groups['minimum'].Value
+        $packagePath = $packageId.ToLowerInvariant() + '/' + $version.ToLowerInvariant()
+        $runtimeLibrary = [pscustomobject]@{ type = 'package'; path = $packagePath }
+        $runtimeMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName "$packageId/$version" -Library $runtimeLibrary
+        if ($runtimeMetadata.licenseType -eq 'unknown') { throw "Could not resolve runtime license metadata for $packageId/$version ($($runtimeMetadata.resolutionReason))." }
+        $documents = Copy-ReleasePackageLicenseDocuments -PackageId $packageId -Version $version -LicenseMetadata $runtimeMetadata -DestinationRoot $stagingPublishDirectory -SpdxDirectory (Join-Path $repositoryRoot 'docs\third-party-licenses') -DocumentCategory runtime
+        $runtimeLicenses += [pscustomobject]@{
+            id = $packageId
+            version = $version
+            component = if ($packageId -like '*.Host.*') { 'apphost' } else { 'framework-runtime' }
+            deployment = 'bundled'
+            license = $runtimeMetadata.license
+            documents = $documents
         }
     }
 

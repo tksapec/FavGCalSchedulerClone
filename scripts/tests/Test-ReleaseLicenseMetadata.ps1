@@ -37,13 +37,37 @@ try {
 
     $spdxRoot = Join-Path $tempRoot 'spdx'
     $outputRoot = Join-Path $tempRoot 'out'
+    $upstreamRoot = Join-Path $spdxRoot 'upstream'
     New-Item -ItemType Directory -Path $spdxRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $upstreamRoot -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $spdxRoot 'MIT.txt') -Value 'synthetic SPDX MIT' -Encoding utf8
     Set-Content -LiteralPath (Join-Path $spdxRoot 'Apache-2.0.txt') -Value 'synthetic SPDX Apache' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $upstreamRoot 'NodaTime-3.2.2-LICENSE.txt') -Value 'verified upstream license fixture' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $upstreamRoot 'NodaTime-3.2.2-NOTICE.txt') -Value 'verified upstream notice fixture' -Encoding utf8
     $expressionMetadata = $actual['Widgets.A/1.2.3']
     $expressionMetadata | Add-Member -NotePropertyName packageDirectory -NotePropertyValue $expressionPath -Force
     $expressionDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Widgets.A' -Version '1.2.3' -LicenseMetadata $expressionMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
-    if ($expressionDocuments.Count -ne 2 -or @($expressionDocuments | Where-Object { -not (Test-Path -LiteralPath (Join-Path $outputRoot $_.path) -PathType Leaf) }).Count -ne 0) { throw 'SPDX license texts were not copied into the package-specific directory' }
+    if ($expressionDocuments.Count -ne 3 -or @($expressionDocuments | Where-Object { -not (Test-Path -LiteralPath (Join-Path $outputRoot $_.path) -PathType Leaf) }).Count -ne 0) { throw 'SPDX license texts and the original package nuspec were not copied into the package-specific directory' }
+
+    $frameworkNames = @('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App')
+    $fddRuntimePacks = @(Get-ReleaseRuntimePackIds -FrameworkNames $frameworkNames -SelfContained:$false)
+    $scdRuntimePacks = @(Get-ReleaseRuntimePackIds -FrameworkNames $frameworkNames -SelfContained:$true | Sort-Object)
+    if ($fddRuntimePacks.Count -ne 1 -or $fddRuntimePacks[0] -ne 'Microsoft.NETCore.App.Host.win-x64') { throw "FDD must bundle only its apphost pack, not framework runtimes: $($fddRuntimePacks -join ', ')" }
+    $expectedScdRuntimePacks = @('Microsoft.NETCore.App.Host.win-x64', 'Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDesktop.App.Runtime.win-x64') | Sort-Object
+    if (($scdRuntimePacks -join '|') -ne ($expectedScdRuntimePacks -join '|')) { throw "SCD must include its apphost and configured framework packs: $($scdRuntimePacks -join ', ')" }
+
+    $nodaPath = Write-Nuspec $rootA 'nodatime/3.2.2' '<package><metadata><id>NodaTime</id><version>3.2.2</version><authors>Jon Skeet</authors><license type="expression">Apache-2.0</license></metadata></package>'
+    $nodaAssets = ('{"packageFolders":{"' + $rootA.Replace('\', '\\') + '/":{}},"libraries":{"NodaTime/3.2.2":{"type":"package","path":"nodatime/3.2.2"}}}') | ConvertFrom-Json
+    $nodaMetadata = Resolve-NuGetLicenseMetadata $nodaAssets 'NodaTime/3.2.2' $nodaAssets.libraries.'NodaTime/3.2.2'
+    $nodaDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'NodaTime' -Version '3.2.2' -LicenseMetadata $nodaMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    if ($nodaMetadata.copyright -or @($nodaDocuments | Where-Object { $_.source -ne 'Verified upstream repository' -and $_.source -ne 'NuGet package' }).Count -gt 0) { throw 'NodaTime attribution must preserve upstream files without inferring a copyright holder or substituting SPDX text' }
+    if (@($nodaDocuments | Where-Object { $_.source -eq 'Verified upstream repository' }).Count -ne 2) { throw 'NodaTime upstream license and notice were not included' }
+    Remove-Item -LiteralPath (Join-Path $upstreamRoot 'NodaTime-3.2.2-NOTICE.txt')
+    $missingUpstreamNoticeRejected = $false
+    try { [void](Copy-ReleasePackageLicenseDocuments -PackageId 'NodaTime' -Version '3.2.2' -LicenseMetadata $nodaMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot) } catch { $missingUpstreamNoticeRejected = $true }
+    if (-not $missingUpstreamNoticeRejected) { throw 'Missing verified upstream notice was accepted' }
+    Set-Content -LiteralPath (Join-Path $upstreamRoot 'NodaTime-3.2.2-NOTICE.txt') -Value 'verified upstream notice fixture' -Encoding utf8
+
     $firstPackage = Write-Nuspec $rootA 'duplicate.one/1.0' '<package><metadata><id>Duplicate.One</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
     $secondPackage = Write-Nuspec $rootB 'duplicate.two/1.0' '<package><metadata><id>Duplicate.Two</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
     Set-Content -LiteralPath (Join-Path $firstPackage 'LICENSE') -Value 'license one' -Encoding utf8
