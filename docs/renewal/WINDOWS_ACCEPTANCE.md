@@ -4,8 +4,9 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 
 ## 実施前提
 
-- 最新の `renewal/develop` を取得し、`scripts/cloud-env.sh build` が成功したコミットを使う。
+- 最新の `renewal/develop` を取得し、`scripts/cloud-env.sh build` が成功したコミットを使う。実施結果にはそのSHAを記録する。
 - 専用のWindowsテスト端末または破棄可能なVM、合成SQLite DB、架空カレンダー/API fixtureを用意する。DPAPI、通知音、トレイ、IPCは実Windowsで別々に確認する。
+- 破棄可能なWindows user profile/VMを使い、既存ユーザーのAppData、実database、token directoryをアプリへ接続しない。既存database/tokenをtest directoryへコピーして流用しない。app data rootをfixture前に確認し、合成DBと合成OAuth/client fixture以外がないことを確認する。
 - `client_secret.json` とOAuth tokenは実資格情報を受入れ成果物やログへコピーしない。認証方式の試験は合成fixtureまたは別途承認されたテストアカウントに限定する。
 - 失敗時はアプリ版、Windows版、DPI設定、操作手順、時刻/zone、エラーコード、合成DBの複製を記録する。予定本文、token、OAuth JSON、DBを共有しない。
 
@@ -17,6 +18,7 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 | DPI/複数モニター | 100/150/200%を設定し、異なるDPIのmonitor間を移動 | 文字、月グリッド、popup/dialogが画面外へ消えず再配置される | 表示問題を記録し、ダイアログ保存を行わず終了 |
 | 月表示のキーボード/UIA | 月表示で予定にTab/矢印、Enter/Spaceを操作し、UIA treeとNarrator/NVDAで読む | 日付・予定名・選択状態が一貫し、同じ予定peerが重複segment間で同一要素として扱われる | UIA tree、キー順、支援技術名/版を記録。予定編集はキャンセル |
 | QuickSearchページ | 合成データ201件以上を検索し、前/次/最終ページと検索更新を操作 | 件数、ページ範囲、button enabled状態が更新され、古い結果へ移動しない | query本文を記録せず件数と状態遷移を記録 |
+| 繰り返し予定の部分表示 | 10,000-work上限を超える合成系列で月表示を開き、その後予定編集、同期状態更新、月移動を行い、完全な系列へ切り替える | 省略中の注意がoperation statusに隠されず、予定編集・通知・検索の結果へ部分表示上限が誤適用されない。完全snapshotで注意が消える | fixtureの件数/系列条件と表示状態のみ記録。Google同期は実行しない |
 | IME/high contrast | 日本語IMEで検索・件名を入力し、Windows high contrastを切替 | composition中に検索が誤確定せず、focus/selection/errorが視認可能 | 入力内容を記録せず再現キーとUI状態を記録 |
 
 ## 時刻・夏時間
@@ -35,10 +37,10 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 | 二重起動/IPC | 1つ目を最小化またはトレイへ移動し、別プロセスから2つ目を起動 | DB初期化や同期を二重実行せず既存windowを表示/復元する | process IDと結果のみ記録、DBをコピーして保管 |
 | 終了/通知 drain | 通知送信中・同期tick中に通常終了。次にキャンセル/timeout経路を試す | 待機/強制終了選択が提示され、通常終了ではowned task完了後に閉じる | 強制終了時は合成DBを隔離して再利用しない |
 | アプリ内popup/音 | 合成予定通知を許可/拒否/スヌーズし、音設定を各1回試す | 状態がUI/履歴へ反映し、スヌーズ保存失敗なら配信を確定表示しない | popup本文はfixtureのみ。通知状態DBを複製し、tokenは含めない |
-| 同期保留/競合 | fake APIでETag変更、401/403/429/5xx/timeout、結果不明POST、孤児/複数intentを発生 | 確認済みpreview対象だけ承認し、新規競合・曖昧POST・重複mappingは保留 | 実APIへ切替えず、診断CSVから本文/token/生例外が除去されることを確認 |
+| 同期保留/競合 | synthetic HTTP/API contractを使い、Windows画面から保留・競合previewを表示して選択操作する | Cloudで確認済みのSDK error分類/再送試験とUI操作を区別する。確認済みpreview対象だけ承認し、新規競合・曖昧POST・重複mappingは保留 | 実APIへ切替えず、診断CSVから本文/token/生例外が除去されることを確認 |
 | backup restore | 合成backupを復元し、各swap/rollback fault markerと再起動を試験 | 失敗時markerを保持し、別プロセス起動が新規DB作成や同期を行わない | marker/旧DB世代を削除せず、手動復旧判断前に再起動を止める |
 | CSV/ICS | 空、境界、重複、巨大行/添付、改行、無効日時の合成ファイルをpreview/import/export | previewで件数・不正行を示し、明示承認なしに一部取込しない | 実ユーザーファイルを使わず、失敗artifactをアクセス制限した作業dirに留める |
-| FDD/SCD | 未署名のテスト成果物を隔離Windows VMで初回/再起動/更新/backup restore | 起動依存・DLL・runtime/native license noticeがmanifestと一致 | 成果物を公開せず、SHAと不足ファイル名だけ記録 |
+| FDD/SCD | 隔離Windows VMで未署名のテスト成果物を初回起動する | FDDはapphost文書を含み.NET/Windows Desktop runtimeを外部要件として表示する。framework runtime pack文書は含めない。SCDは.NET Core runtime/Windows Desktop runtime/apphostの実際のpack版とlicense/notice文書をmanifestどおり含む。NuGet package copyrightはmanifestと各原文nuspecを確認する。アプリ自身のLICENSEは未宣言であり、権利者判断なしに公開・配布しない | 成果物は公開せず、合成profile/DBで実行する。既存AppData/database/tokenを開かない。SHAと不足文書名だけ記録 |
 
 ## 受入れ結果の記録
 

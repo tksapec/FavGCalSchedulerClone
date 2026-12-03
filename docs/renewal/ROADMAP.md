@@ -1,6 +1,6 @@
-﻿## Phase 8I～8J current gate (2026-12-02)
+# Phase 9E handoff gate (2026-12-03)
 
-Latest current inventory: 359 files / 290 complete / 69 partial / 0 uninspected; baseline 282 / 193 complete / 89 partial / 0 uninspected. Gate remains open. Completed in this slice: persistent restore fail-closed marker; notification post-send persistence fault cases; official NuGet V3 feed comparison; current Linux Core suite 401/401 and Release cross-build 0 warning/error. Remaining Cloud work is file-specific in `AUDIT_COVERAGE_CURRENT.csv` and issue-specific in `ISSUE_REGISTER.csv`; Windows-only acceptance is tracked separately.
+Cloud handoff check complete: current inventory 381 / 381 statically audited (0 partial, 0 uninspected; ledger self-row excluded). Phase 9E A/B/C are committed as independent slices; Linux Core suite 469/469 and Release Windows cross-build 0 warnings/errors. FDD/SCD PowerShell publish, package attribution/apphost documents, fail-closed notice preservation and full manifest/checksum hashes were verified in isolated temporary output. Remaining items are Windows-only acceptance and rights-holder/app policy decisions, tracked in `WINDOWS_ACCEPTANCE.md` and `ISSUE_REGISTER.csv`; no Phase 9 Cloud-mandatory class-2 item remains. This is not a public distribution approval.
 
 # Phase 8E–8F current status (2026-12-02)
 

@@ -1,10 +1,11 @@
-# Phase 9C–9D Cloud gate closure (2026-12-03)
+# Phase 9E handoff check (2026-12-03)
 
-指定作業開始SHA `5b9adf06f8ff32ef8660134e4ddfaf3487b115ad`、ブランチ `renewal/develop`。指示書SHA `5bd47842b8bb44d007b832060ca189656899f92a` は `renewal/instructions` から参照のみで取得し、マージしていない。開始時のHEAD `5b9adf0`から、A同期HTTP契約 `e74678c`、B同期/復元故障試験 `2bb855d`、C配布notice `f160bc6`を独立コミットした。Aの変更に合わせた既存test期待値修正 `2c19fd3` とD部分表示警告改善は別変更。
+基準は指定SHA `b2890cde43c08e46f7e4b0e3dc65b7f5d91d4f72`、開発branch `renewal/develop`。指示書SHA `af8b83326484f136b3766cbe98fdff2e0b151e5f` と親指示を `renewal/instructions` から取得し、参照のみでmergeしていない。対象はFDD attribution/apphost、split失敗後のfresh Repository recovery、管理台帳の整合に限定。client_secret方式、SDK/TFM/NuGet versions、DB schemaは変更していない。
 
-- **静的監査**: `AUDIT_COVERAGE_CURRENT.csv`と `git ls-files --cached --others --exclude-standard` を照合（台帳自身を除外）。379対象、379監査完了、部分調査0、未調査0、重複0、欠落/余剰0。今回変更した依存範囲を再確認し、全コードの再監査は行っていない。静的監査完了とWindows実機受入完了は別。
-- **Cloud総合検証**: Linux Core.Tests **469 passed / 0 failed / 0 skipped**。Release Windows-target solution cross-build **0 warning / 0 error**。PowerShell 7.7 license fixture成功。Windows-targeted test assemblyはcross-buildできるが、WindowsDesktop runtimeがCloud LinuxにないためWPF/Windows test実行は不可。Google実API/OAuth/user DB、GitHub Actions、署名・公開は未使用。
-- **Cloud gate**: A/B/Cの必須作業をコード・合成動作試験・独立コミットまで完了。FDD/SCD本番publish scriptも隔離workspaceで現行ソースから成功。ローカルCodexへWindows実機受入を引き継げる。アプリ自身のLICENSEが未宣言のため、権利者が配布条件を確認するまで一般公開・配布は行わない。
+- **A 配布帰属表示/apphost**: FDD/SCDの本番PowerShell scriptをPowerShell 7.7.0・隔離workspaceで実行。official NuGet flat-containerから取得した11個のSPDX fallback nupkg SHA-512は復元cache metadataと全一致。manifestは18/18 dependencies・UNKNOWN 0、34 package attribution/license documentsを記録し、fallback 11件は原文nuspecを同梱。17件はnuspec copyrightを示す。NodaTime 3.2.2はcopyright field未宣言のため所有者を推測せず、nuspecと同版upstream commit `e56daa2599a4d1917065c015bda923e7a352a236` のLICENSE/NOTICEをSHA-256照合して同梱。FDDは実際のhost pack `Microsoft.NETCore.App.Host.win-x64` 10.0.15の2文書を含み、.NET/Windows Desktop frameworksは外部要件、runtime pack文書を含まない。SCDはCore/Windows Desktop/host packを各10.0.15で同梱。FDD 65 manifest payload/66 checksum record、SCD 522/523、manifest・全SHA256照合の不一致0。FDDのNodaTime NOTICE欠損注入はpublish失敗し、以前のmanifest hashとsentinel outputを維持。アプリ自身のLICENSEは未宣言のまま。
+- **B 分割失敗からの復旧**: split途中、future masterのstable-ID POSTとmoved exceptionのETag付きupdate後にsource master更新を失敗させる既存testを拡張。fresh CalendarRepositoryと新engineを同じ合成SQLite pathで開き直し、COUNT=4の旧master/dirty状態とsync tokenを保持。再試行はPOST・例外updateを繰り返さず、同operation IDを保持し、sourceに対するconditional updateだけを成功させCOUNT=2へ進むことを確認。OS/application process crashそのものとは区別。対象Core test 1/1成功。
+- **管理台帳**: 対象381 files、監査完了381、partial/未調査0、duplicates/missing/stale 0（coverage CSV自己参照を除外）。変更したrelease metadata/script/test、split recovery test、license sources、issue/status/acceptance docsのみ差分監査。ISSUE_REGISTER 36件を再確認しCloud未完了区分2は0件。残件は明記済みのWindows受入、実ユーザーデータを使わないため不明な実DB状態、optional設計判断、アプリlicense権利者判断に区別。
+- **品質/引継ぎ**: Linux Core.Tests **469 passed / 0 failed / 0 skipped**。Release Windows-target solution cross-build **0 warnings / 0 errors**。PowerShell license fixture pass、FDD/SCD script/hash check pass、`git diff --check` pass。Windows Desktop runtimeがCloudになくWindows/WPF/UIA実行は未実施。実Google/OAuth/user DB、GitHub Actions、署名、公開を実施せず。Cloud必須作業は完了し、local CodexへWindows実機受入を引き継げる。一般配布前のアプリ利用条件は権利者の判断が必要で、Cloud作業の完了とは分離している。
 
 # Phase 9A–9B Cloud finalization (2026-12-02)
 
