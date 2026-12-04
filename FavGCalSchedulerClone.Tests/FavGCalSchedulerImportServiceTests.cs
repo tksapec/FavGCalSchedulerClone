@@ -46,6 +46,56 @@ public sealed class FavGCalSchedulerImportServiceTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_CountsCorruptCandidateRecordAndImportKeepsValidNeighbor()
+    {
+        var sourceFolder = CreateLegacyFolder();
+        var secondPath = Path.Combine(sourceFolder, "FavSchedule2.favcal");
+        var broken = CreateFavCalBytes(0x01, "corrupt candidate");
+        var recordStart = FindRecordStart(broken);
+        var titleLength = BitConverter.ToInt32(broken, recordStart + 34);
+        BitConverter.GetBytes(32769).CopyTo(broken, recordStart + 38 + titleLength * 2 + 2);
+        await File.WriteAllBytesAsync(secondPath, broken);
+        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "item1=.\\FavSchedule2.favcal" + Environment.NewLine);
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var service = new FavGCalSchedulerImportService(repository);
+
+        var analysis = await service.AnalyzeAsync(sourceFolder);
+        var result = await service.ImportAsync(new FavGCalImportOptions(sourceFolder,
+            new Dictionary<string, string> { ["user@example.com"] = "primary" }));
+
+        Assert.Equal(1, analysis.TotalEventCount);
+        Assert.Equal(1, analysis.ParseErrorCount);
+        Assert.Contains(analysis.Warnings, warning => warning.Contains("1 件のレコードを形式不正として除外", StringComparison.Ordinal));
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Equal(1, result.ParseErrorCount);
+        Assert.DoesNotContain(result.Warnings, warning => warning.Contains("Legacy todo", StringComparison.Ordinal));
+        var imported = await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+        Assert.Equal("Legacy todo #todoA56%", Assert.Single(imported).Title);
+    }
+
+    [Fact]
+    public async Task ImportAsync_RejectsFilesChangedAfterConfirmedAnalysisBeforeSaving()
+    {
+        var sourceFolder = CreateLegacyFolder();
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var service = new FavGCalSchedulerImportService(repository);
+        var analysis = await service.AnalyzeAsync(sourceFolder);
+        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "FavSchedule1.favcal"), "changed");
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(new FavGCalImportOptions(
+            sourceFolder,
+            new Dictionary<string, string> { ["user@example.com"] = "primary" })
+        {
+            ConfirmedAnalysis = analysis
+        }));
+
+        Assert.Contains("解析確認後", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+    }
+
+    [Fact]
     public async Task ImportAsync_PreservesLegacyFieldsAndGoogleEventId()
     {
         var sourceFolder = CreateLegacyFolder();
@@ -651,6 +701,16 @@ public sealed class FavGCalSchedulerImportServiceTests
         }
 
         return stream.ToArray();
+    }
+
+    private static int FindRecordStart(byte[] bytes)
+    {
+        for (var index = 0; index <= bytes.Length - 4; index++)
+        {
+            if (bytes[index] == 0x08 && bytes[index + 1] == 0x00 && bytes[index + 3] == 0x00)
+                return index;
+        }
+        throw new InvalidDataException("FavSchedule fixture record marker was not found.");
     }
 
     private static void WriteHeaderString(BinaryWriter writer, string value)

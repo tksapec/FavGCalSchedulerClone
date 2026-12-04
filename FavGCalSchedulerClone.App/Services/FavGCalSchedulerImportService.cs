@@ -1,18 +1,17 @@
-using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FavGCalSchedulerClone.App.Models;
+using FavGCalSchedulerClone.Application.Services;
 
 namespace FavGCalSchedulerClone.App.Services;
 
 public sealed class FavGCalSchedulerImportService
 {
-    private const byte NormalEventRecordKind = 0x01;
-    private const byte TodoEventRecordKind = 0x06;
     private readonly CalendarRepository _repository;
     private readonly GoogleCalendarExportCompareService _compareService = new();
+    private readonly FavScheduleParser _parser = new();
 
     public FavGCalSchedulerImportService(CalendarRepository repository)
     {
@@ -32,11 +31,22 @@ public sealed class FavGCalSchedulerImportService
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var parsed = await ParseFavCalAsync(calendar, cancellationToken);
-                calendar.EventCount = parsed.Count(item => !item.MissingTodoMetadata);
-                calendar.UnrestoredTodoCount = parsed.Count(item => item.MissingTodoMetadata);
+                calendar.ContentSha256 = await CalculateContentSha256Async(calendar.SourcePath, cancellationToken);
+                var parsed = await _parser.ParseAsync(calendar.SourcePath, calendar.CalendarKey, cancellationToken);
+                if (!string.Equals(calendar.ContentSha256, parsed.ContentSha256, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("The file changed while it was being analyzed. Analyze it again before importing.");
+                }
+                calendar.ParseResult = parsed;
+                calendar.EventCount = parsed.Events.Count(item => !item.MissingTodoMetadata);
+                calendar.UnrestoredTodoCount = parsed.Events.Count(item => item.MissingTodoMetadata);
                 totalEvents += calendar.EventCount;
                 unrestoredTodos += calendar.UnrestoredTodoCount;
+                if (parsed.RejectedRecordCount > 0)
+                {
+                    parseErrors += parsed.RejectedRecordCount;
+                    warnings.Add($"{Path.GetFileName(calendar.SourcePath)}: {parsed.RejectedRecordCount} 件のレコードを形式不正として除外しました。内容はログへ出力していません。");
+                }
                 if (calendar.UnrestoredTodoCount > 0)
                 {
                     warnings.Add($"{Path.GetFileName(calendar.SourcePath)}: ToDo {calendar.UnrestoredTodoCount} 件は末尾の優先度/進捗値が不足または範囲外のため取り込み対象外です。");
@@ -49,12 +59,12 @@ public sealed class FavGCalSchedulerImportService
             }
         }
 
-        return new FavGCalImportAnalysis(sourceFolder, calendars, totalEvents, unrestoredTodos, parseErrors, warnings);
+        return new FavGCalImportAnalysis(sourceFolder, calendars, totalEvents, unrestoredTodos, parseErrors, LimitWarnings(warnings));
     }
 
     public async Task<FavGCalImportResult> ImportAsync(FavGCalImportOptions options, CancellationToken cancellationToken = default)
     {
-        var analysis = await AnalyzeAsync(options.SourceFolder, cancellationToken);
+        var analysis = options.ConfirmedAnalysis ?? await AnalyzeAsync(options.SourceFolder, cancellationToken);
         var imported = 0;
         var linked = 0;
         var skipped = 0;
@@ -93,17 +103,8 @@ public sealed class FavGCalSchedulerImportService
         foreach (var sourceCalendar in analysis.Calendars)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<FavGCalParsedEvent> parsedEvents;
-            try
-            {
-                parsedEvents = await ParseFavCalAsync(sourceCalendar, cancellationToken);
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
-            {
-                parseErrors++;
-                warnings.Add($"{sourceCalendar.SourcePath}: {ex.Message}");
-                continue;
-            }
+            var parsedEvents = sourceCalendar.ParseResult?.Events.Select(item => new FavGCalParsedEvent(
+                sourceCalendar, item.Event, item.RawColorIndex, item.MissingTodoMetadata, item.IsNativeTodo)).ToArray() ?? [];
 
             var targetCalendarId = ResolveTargetCalendarId(sourceCalendar, options);
             foreach (var parsedEvent in parsedEvents)
@@ -233,6 +234,7 @@ public sealed class FavGCalSchedulerImportService
                 .Select(item => SyncCreateOperation.CreatePending(item, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
                 .ToArray()
             : [];
+        await EnsureConfirmedInputsUnchangedAsync(options, analysis, cancellationToken);
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository,
             stagedWrites.Values,
@@ -297,6 +299,58 @@ public sealed class FavGCalSchedulerImportService
         return values;
     }
 
+    private static async Task EnsureConfirmedInputsUnchangedAsync(
+        FavGCalImportOptions options,
+        FavGCalImportAnalysis analysis,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(Path.GetFullPath(options.SourceFolder), Path.GetFullPath(analysis.SourceFolder),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("解析確認後に取込元フォルダが変更されています。再解析してください。");
+        }
+
+        var currentPaths = DiscoverCalendars(options.SourceFolder)
+            .Select(item => Path.GetFullPath(item.SourcePath))
+            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var confirmedPaths = analysis.Calendars.Select(item => Path.GetFullPath(item.SourcePath))
+            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (!currentPaths.SetEquals(confirmedPaths))
+        {
+            throw new InvalidDataException("解析確認後に取込対象ファイルが変更されています。再解析してください。");
+        }
+
+        foreach (var calendar in analysis.Calendars)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(calendar.ContentSha256) || !File.Exists(calendar.SourcePath))
+            {
+                throw new InvalidDataException("解析内容を確認できない取込元ファイルがあります。再解析してください。");
+            }
+
+            var actualHash = await CalculateContentSha256Async(calendar.SourcePath, cancellationToken);
+            if (!string.Equals(actualHash, calendar.ContentSha256, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("解析確認後に取込元ファイルの内容が変更されています。再解析してください。");
+            }
+        }
+    }
+
+    private static async Task<string> CalculateContentSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, cancellationToken));
+    }
+
+    private static IReadOnlyList<string> LimitWarnings(IReadOnlyList<string> warnings)
+    {
+        const int maxVisibleWarnings = 20;
+        if (warnings.Count <= maxVisibleWarnings) return warnings;
+        return warnings.Take(maxVisibleWarnings)
+            .Append($"ほか {warnings.Count - maxVisibleWarnings} 件の確認事項があります。詳細は対象ファイルごとに再解析してください。")
+            .ToArray();
+    }
+
     private static FavGCalSourceCalendar CreateSourceCalendar(string sourcePath)
     {
         var header = ReadHeader(sourcePath);
@@ -313,220 +367,12 @@ public sealed class FavGCalSchedulerImportService
     private static IReadOnlyList<string> ReadHeader(string sourcePath)
     {
         var bytes = File.ReadAllBytes(sourcePath);
-        var firstEvent = FindEventPositions(bytes).FirstOrDefault();
-        var headerLength = firstEvent.Position > 0 ? firstEvent.Position : Math.Min(bytes.Length, 2048);
-        return ExtractReadableStrings(bytes.Take(headerLength).ToArray()).ToArray();
-    }
-
-    private static async Task<IReadOnlyList<FavGCalParsedEvent>> ParseFavCalAsync(FavGCalSourceCalendar sourceCalendar, CancellationToken cancellationToken)
-    {
-        var bytes = await File.ReadAllBytesAsync(sourceCalendar.SourcePath, cancellationToken);
-        if (bytes.Length < 64 || !Encoding.Unicode.GetString(bytes, 0, Math.Min(22, bytes.Length)).StartsWith("FavSchedule", StringComparison.Ordinal))
-        {
-            throw new InvalidDataException("The file is not a FavGCalScheduler FavSchedule file.");
-        }
-
-        var records = FindEventPositions(bytes).ToArray();
-        var events = new List<FavGCalParsedEvent>();
-        for (var index = 0; index < records.Length; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var record = records[index];
-            var recordEnd = index + 1 < records.Length ? records[index + 1].Position : bytes.Length;
-            if (TryParseEvent(bytes, record, recordEnd, sourceCalendar, out var parsed))
-            {
-                events.Add(parsed);
-            }
-        }
-
-        return events;
-    }
-
-    private static IEnumerable<FavGCalRecordPosition> FindEventPositions(byte[] bytes)
-    {
-        for (var index = 0; index <= bytes.Length - 46; index += 2)
-        {
-            if (bytes[index] != 0x08 || bytes[index + 1] != 0x00 || bytes[index + 3] != 0x00
-                || bytes[index + 2] is not (NormalEventRecordKind or TodoEventRecordKind))
-            {
-                continue;
-            }
-
-            var startSeconds = BitConverter.ToInt64(bytes, index + 12);
-            var endSeconds = BitConverter.ToInt64(bytes, index + 20);
-            if (!IsPlausibleUnixSeconds(startSeconds) || !IsPlausibleUnixSeconds(endSeconds) || endSeconds <= startSeconds)
-            {
-                continue;
-            }
-
-            var titleLength = BitConverter.ToInt32(bytes, index + 34);
-            if (titleLength is <= 0 or > 4096 || index + 38 + titleLength * 2 > bytes.Length)
-            {
-                continue;
-            }
-
-            yield return new FavGCalRecordPosition(index, bytes[index + 2]);
-        }
-    }
-
-    private static bool TryParseEvent(byte[] bytes, FavGCalRecordPosition record, int recordEnd, FavGCalSourceCalendar sourceCalendar, out FavGCalParsedEvent parsed)
-    {
-        parsed = default!;
-        try
-        {
-            var position = record.Position;
-            var rawColorIndex = BitConverter.ToUInt16(bytes, position + 32) >> 8;
-            var start = DateTimeOffset.FromUnixTimeSeconds(BitConverter.ToInt64(bytes, position + 12)).ToLocalTime();
-            var end = DateTimeOffset.FromUnixTimeSeconds(BitConverter.ToInt64(bytes, position + 20)).ToLocalTime();
-            var offset = position + 34;
-
-            var title = ReadFavString(bytes, ref offset);
-            var location = ReadFavString(bytes, ref offset);
-            var description = ReadFavString(bytes, ref offset);
-            var googleEventId = ReadGoogleEventId(bytes, ref offset);
-
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                return false;
-            }
-
-            var isAllDay = start.TimeOfDay == TimeSpan.Zero
-                           && end.TimeOfDay == TimeSpan.Zero
-                           && end > start;
-
-            var calendarEvent = new CalendarEvent
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                GoogleEventId = googleEventId,
-                CalendarId = sourceCalendar.CalendarKey,
-                Title = title.Trim(),
-                Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
-                Location = string.IsNullOrWhiteSpace(location) ? null : location.Trim(),
-                Start = start,
-                End = end,
-                IsAllDay = isAllDay,
-                ColorId = MapLegacyColorToGoogleColorId(rawColorIndex),
-                IsDeleted = false,
-                IsDirty = true
-            };
-
-            if (record.Kind == TodoEventRecordKind
-                && !TagService.IsTodoLike(calendarEvent)
-                && TryReadLegacyTodoMetadata(bytes, offset, recordEnd, out var priority, out var progress))
-            {
-                calendarEvent.Description = TagService.UpdateTodoMarker(calendarEvent.Description, priority, progress);
-            }
-
-            calendarEvent.IsTodoLike = TagService.IsTodoLike(calendarEvent);
-
-            parsed = new FavGCalParsedEvent(
-                sourceCalendar,
-                calendarEvent,
-                RawColorIndex: rawColorIndex,
-                MissingTodoMetadata: record.Kind == TodoEventRecordKind && !calendarEvent.IsTodoLike,
-                IsNativeTodo: record.Kind == TodoEventRecordKind);
-            return true;
-        }
-        catch (Exception ex) when (ex is ArgumentOutOfRangeException or ArgumentException or InvalidDataException)
-        {
-            return false;
-        }
-    }
-
-    private static bool TryReadLegacyTodoMetadata(
-        byte[] bytes,
-        int parsedPayloadEnd,
-        int recordEnd,
-        out string priority,
-        out int progress)
-    {
-        priority = "";
-        progress = 0;
-
-        const int metadataLength = sizeof(int) + sizeof(short);
-        var metadataOffset = recordEnd - metadataLength;
-        if (metadataOffset < parsedPayloadEnd || metadataOffset < 0 || recordEnd > bytes.Length)
-        {
-            return false;
-        }
-
-        progress = BitConverter.ToInt32(bytes, metadataOffset);
-        var priorityOrdinal = BitConverter.ToInt16(bytes, metadataOffset + sizeof(int));
-        if (progress is < 0 or > 100 || priorityOrdinal is < 0 or > 5)
-        {
-            return false;
-        }
-
-        priority = ((char)('A' + priorityOrdinal)).ToString();
-        return true;
-    }
-
-    private static string ReadFavString(byte[] bytes, ref int offset)
-    {
-        if (offset + 4 > bytes.Length)
-        {
-            return "";
-        }
-
-        var length = BitConverter.ToInt32(bytes, offset);
-        offset += 4;
-        if (length is < 0 or > 32768 || offset + length * 2 > bytes.Length)
-        {
-            throw new InvalidDataException("Invalid string length in favcal record.");
-        }
-
-        var value = Encoding.Unicode.GetString(bytes, offset, length * 2);
-        offset += length * 2;
-        if (offset + 1 < bytes.Length && bytes[offset] == 0 && bytes[offset + 1] == 0)
-        {
-            offset += 2;
-        }
-
-        return value.TrimEnd('\0');
-    }
-
-    private static string? ReadGoogleEventId(byte[] bytes, ref int offset)
-    {
-        if (offset + 8 > bytes.Length)
-        {
-            return null;
-        }
-
-        offset += 4;
-        var length = BitConverter.ToInt32(bytes, offset);
-        offset += 4;
-        if (length is <= 0 or > 512 || offset + length * 2 > bytes.Length)
-        {
-            return null;
-        }
-
-        var value = Encoding.Unicode.GetString(bytes, offset, length * 2).TrimEnd('\0').Trim();
-        return Regex.IsMatch(value, "^[A-Za-z0-9_-]{8,}$") ? value : null;
+        return FavScheduleParser.ReadHeaderStrings(bytes);
     }
 
     internal static string? MapLegacyColorToGoogleColorId(int rawColorIndex)
     {
-        return rawColorIndex is >= 1 and <= 11
-            ? rawColorIndex.ToString(CultureInfo.InvariantCulture)
-            : null;
-    }
-
-    private static IEnumerable<string> ExtractReadableStrings(byte[] bytes)
-    {
-        var text = Encoding.Unicode.GetString(bytes);
-        foreach (Match match in Regex.Matches(text, @"[\p{L}\p{N}\p{P}\p{S} @:/%._\-]{3,}"))
-        {
-            var value = match.Value.Trim('\0', ' ', '\r', '\n', '\t');
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                yield return value;
-            }
-        }
-    }
-
-    private static bool IsPlausibleUnixSeconds(long seconds)
-    {
-        return seconds is >= 631152000 and <= 4102444800;
+        return FavScheduleParser.MapLegacyColorToGoogleColorId(rawColorIndex);
     }
 
     private static string ResolveTargetCalendarId(FavGCalSourceCalendar sourceCalendar, FavGCalImportOptions options)
@@ -641,6 +487,8 @@ public sealed record FavGCalSourceCalendar(string SourcePath, string CalendarKey
 {
     public int EventCount { get; set; }
     public int UnrestoredTodoCount { get; set; }
+    internal FavScheduleParseResult? ParseResult { get; set; }
+    internal string? ContentSha256 { get; set; }
 }
 
 public sealed record FavGCalParsedEvent(
@@ -649,8 +497,6 @@ public sealed record FavGCalParsedEvent(
     int RawColorIndex = 0,
     bool MissingTodoMetadata = false,
     bool IsNativeTodo = false);
-internal readonly record struct FavGCalRecordPosition(int Position, byte Kind);
-
 public sealed record FavGCalImportOptions(
     string SourceFolder,
     IReadOnlyDictionary<string, string> CalendarMappings,
@@ -662,7 +508,10 @@ public sealed record FavGCalImportOptions(
     string? ComparisonZipPath = null,
     bool RepairExistingColors = false,
     bool RepairExistingTodoDescriptions = false,
-    bool CreateUnmatchedEventsAsNew = false);
+    bool CreateUnmatchedEventsAsNew = false)
+{
+    public FavGCalImportAnalysis? ConfirmedAnalysis { get; init; }
+}
 
 public sealed record FavGCalImportResult(
     int ImportedCount,

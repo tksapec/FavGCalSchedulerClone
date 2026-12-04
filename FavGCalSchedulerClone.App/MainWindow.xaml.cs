@@ -1588,15 +1588,21 @@ public partial class MainWindow : Window
                 ComparisonZipPath: string.IsNullOrWhiteSpace(dialogResult.ComparisonZipPath) ? null : dialogResult.ComparisonZipPath,
                 RepairExistingColors: dialogResult.RepairExistingColors,
                 RepairExistingTodoDescriptions: dialogResult.RepairExistingTodoDescriptions,
-                CreateUnmatchedEventsAsNew: createGoogleEvents));
+                CreateUnmatchedEventsAsNew: createGoogleEvents)
+            {
+                ConfirmedAnalysis = analysis
+            });
 
             var comparisonText = result.ComparisonSummary is null
                 ? ""
                 : $"\n\n照合結果\n一致: {result.ComparisonSummary.MatchedCount} 件\n本アプリのみ: {result.ComparisonSummary.LocalOnlyCount} 件\nGoogleエクスポートのみ: {result.ComparisonSummary.ExportOnlyCount} 件";
+            var warningText = result.Warnings.Count == 0
+                ? ""
+                : "\n\n確認事項:\n" + string.Join("\n", result.Warnings.Take(20));
 
             MessageBox.Show(
                 this,
-                $"取り込みが完了しました。\n\n追加: {result.ImportedCount} 件\n既存紐付け: {result.LinkedExistingGoogleCount} 件\n重複スキップ: {result.SkippedDuplicateCount} 件\nラベル色補正: {result.CorrectedColorCount} 件\nToDo内容修復: {result.CorrectedTodoDescriptionCount} 件\n復元不能ToDo: {result.UnrestoredTodoCount} 件\n解析エラー: {result.ParseErrorCount} 件{comparisonText}",
+                $"取り込みが完了しました。\n\n追加: {result.ImportedCount} 件\n既存紐付け: {result.LinkedExistingGoogleCount} 件\n重複スキップ: {result.SkippedDuplicateCount} 件\nラベル色補正: {result.CorrectedColorCount} 件\nToDo内容修復: {result.CorrectedTodoDescriptionCount} 件\n復元不能ToDo: {result.UnrestoredTodoCount} 件\n解析エラー: {result.ParseErrorCount} 件{warningText}{comparisonText}",
                 "FavGCalSchedulerデータ移行",
                 MessageBoxButton.OK,
                 result.ParseErrorCount == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
