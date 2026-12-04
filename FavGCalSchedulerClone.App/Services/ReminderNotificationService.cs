@@ -309,8 +309,8 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
 
             var windowStart = current.AddDays(-1);
             var windowEnd = current.AddDays(30);
-            var storedEvents = await _repository.LoadEventsAsync(windowStart, windowEnd, includeDeleted: true);
-            var expandedEvents = RecurrenceExpansionService.ExpandForRange(storedEvents, windowStart, windowEnd);
+            var storedEvents = await _repository.LoadEventsAsync(windowStart, windowEnd, includeDeleted: true, cancellationToken: cancellationToken);
+            var expandedEvents = RecurrenceExpansionService.ExpandForRange(storedEvents, windowStart, windowEnd, cancellationToken);
             var candidateDiagnostics = new List<ReminderCandidateDiagnostic>();
             var dueNotifications = new List<ReminderNotification>();
             var reminderConfiguredCount = 0;
@@ -320,6 +320,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
 
             foreach (var calendarEvent in expandedEvents)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (calendarEvent.IsTodoLike)
                 {
                     reminderConfiguredCount++;
@@ -539,6 +540,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
 
             foreach (var notification in dueNotifications)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var sourceEvent = expandedEvents.First(item => string.Equals(item.Id, notification.EventId, StringComparison.Ordinal));
                 var attempt = CreateDeliveryAttempt(sourceEvent, notification, current) with
                 {

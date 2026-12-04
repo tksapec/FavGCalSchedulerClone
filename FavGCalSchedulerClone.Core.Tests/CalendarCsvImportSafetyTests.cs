@@ -185,6 +185,27 @@ public sealed class CalendarCsvImportSafetyTests
     }
 
     [Fact]
+    public async Task AtomicCsvImport_RejectsMissingExtraCaseMismatchedAndUnmatchedIntentIds()
+    {
+        await using var fixture = await RepositoryFixture.CreateAsync();
+        var first = Event("planned-A", "first");
+        var second = Event("planned-B", "second");
+        await Assert.ThrowsAsync<ArgumentException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            fixture.Repository, [first, second], expectedNewIds: [first.Id]));
+        await Assert.ThrowsAsync<ArgumentException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            fixture.Repository, [first], expectedNewIds: [first.Id, second.Id]));
+        await Assert.ThrowsAsync<ArgumentException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            fixture.Repository, [first], expectedNewIds: ["planned-a"]));
+        await Assert.ThrowsAsync<ArgumentException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            fixture.Repository, [first, first], expectedNewIds: [first.Id]));
+        await Assert.ThrowsAsync<ArgumentException>(() => CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            fixture.Repository, [first], createOperations: [SyncCreateOperation.CreatePending(second, "{}")]));
+        Assert.Null(await fixture.Repository.FindEventByIdAsync(first.Id));
+        Assert.Null(await fixture.Repository.FindEventByIdAsync(second.Id));
+        Assert.Empty(await fixture.Repository.LoadSyncCreateOperationsAsync(second.Id));
+    }
+
+    [Fact]
     public async Task AtomicCsvImport_WhenCreateIntentWriteFailsRollsBackImportedEvent()
     {
         await using var fixture = await RepositoryFixture.CreateAsync();

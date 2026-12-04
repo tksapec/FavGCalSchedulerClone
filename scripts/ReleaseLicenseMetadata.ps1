@@ -163,12 +163,12 @@ function Copy-ReleasePackageLicenseDocuments {
 
     $legalNamePattern = '^(license|copying|notice|third[-_. ]party[-_. ]notices?)([-_. ].*)?$'
     foreach ($file in Get-ChildItem -LiteralPath $packageDirectory -File) {
-        if ($file.Name -match $legalNamePattern -and [IO.Path]::GetFullPath($file.FullName).StartsWith($packagePrefix, $pathComparison) -and -not (@($sources | ForEach-Object { $_.FullName }) -contains $file.FullName)) {
+        if ($file.Name -match $legalNamePattern -and [IO.Path]::GetFullPath($file.FullName).StartsWith($packagePrefix, $pathComparison) -and @($sources | Where-Object { [string]::Equals($_.FullName, $file.FullName, $pathComparison) }).Count -eq 0) {
             $sources.Add($file)
         }
     }
 
-    $hasLicenseText = @($sources | Where-Object { $_.Name -match '^(license|copying)' }).Count -gt 0
+    $hasLicenseText = $LicenseMetadata.licenseType -eq 'file' -or @($sources | Where-Object { $_.Name -match '^(license|copying)' }).Count -gt 0
     $upstreamRoot = Join-Path $SpdxDirectory 'upstream'
     if ($PackageId -eq 'NodaTime' -and $Version -eq '3.2.2') {
         foreach ($name in 'NodaTime-3.2.2-LICENSE.txt', 'NodaTime-3.2.2-NOTICE.txt') {
@@ -221,11 +221,20 @@ function Copy-ReleasePackageLicenseDocuments {
     New-Item -ItemType Directory -Path $destinationDirectory -Force | Out-Null
     $spdxPrefix = [IO.Path]::GetFullPath($SpdxDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     $upstreamPrefix = [IO.Path]::GetFullPath($upstreamRoot).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    # Windows distribution paths are case-insensitive even when built on Linux.
+    $usedDocumentNames = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $result = @(
-        foreach ($source in $sources | Sort-Object FullName -Unique) {
+        foreach ($source in $sources | Sort-Object FullName -Unique -CaseSensitive) {
             $documentName = if ($source.FullName.StartsWith($spdxPrefix, [StringComparison]::Ordinal) -and -not $source.FullName.StartsWith($upstreamPrefix, $pathComparison)) {
                 'SPDX-' + $source.Name
             } else { $source.Name }
+            $baseName = [IO.Path]::GetFileNameWithoutExtension($documentName)
+            $extension = [IO.Path]::GetExtension($documentName)
+            $suffix = 2
+            while (-not $usedDocumentNames.Add($documentName)) {
+                $documentName = "$baseName-$suffix$extension"
+                $suffix++
+            }
             $target = Join-Path $destinationDirectory $documentName
             Copy-Item -LiteralPath $source.FullName -Destination $target -Force
             [pscustomobject]@{

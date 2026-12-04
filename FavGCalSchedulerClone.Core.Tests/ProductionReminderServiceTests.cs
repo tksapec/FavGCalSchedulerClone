@@ -32,6 +32,32 @@ public sealed class ProductionReminderServiceTests
     }
 
     [Fact]
+    public async Task ProductionService_CancellationDuringLoadDoesNotDeliverAndNextCheckCanRecover()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            using var cancellation = new CancellationTokenSource();
+            var cancellingRepository = new CancelAfterEventsLoaded(repository, cancellation);
+            var notifier = new RecordingNotifier();
+            await using var service = new ReminderNotificationService(cancellingRepository, notifier);
+
+            await service.CheckDueRemindersAsync(now, cancellation.Token);
+
+            Assert.Equal(cancellation.Token, cancellingRepository.ObservedToken);
+            Assert.True(cancellation.IsCancellationRequested);
+            Assert.Equal(0, notifier.Count);
+
+            await service.CheckDueRemindersAsync(now.AddSeconds(1));
+            Assert.Equal(1, notifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
     public async Task ProductionService_NullLedgerFailsClosedBeforeNotifying()
     {
         var (directory, repository) = await CreateRepositoryAsync();
@@ -301,6 +327,24 @@ public sealed class ProductionReminderServiceTests
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    private sealed class CancelAfterEventsLoaded(IReminderRepository inner, CancellationTokenSource cancellation) : IReminderRepository
+    {
+        public CancellationToken ObservedToken { get; private set; }
+        public async Task<IReadOnlyList<CalendarEvent>> LoadEventsAsync(DateTimeOffset start, DateTimeOffset end,
+            bool includeDeleted = false, CancellationToken cancellationToken = default,
+            IReadOnlyCollection<string>? calendarIds = null)
+        {
+            ObservedToken = cancellationToken;
+            var events = await inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
+            cancellation.Cancel();
+            return events;
+        }
+        public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
+        public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValueAsync(string key, string? value) => inner.SaveSettingValueAsync(key, value);
+        public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
     }
 
     private sealed class FailAttemptLedgerWrite(IReminderRepository inner) : IReminderRepository

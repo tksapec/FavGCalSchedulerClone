@@ -1,3 +1,5 @@
+#requires -Version 7.0
+
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..' 'ReleaseLicenseMetadata.ps1')
 
@@ -67,6 +69,28 @@ try {
     try { [void](Copy-ReleasePackageLicenseDocuments -PackageId 'NodaTime' -Version '3.2.2' -LicenseMetadata $nodaMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot) } catch { $missingUpstreamNoticeRejected = $true }
     if (-not $missingUpstreamNoticeRejected) { throw 'Missing verified upstream notice was accepted' }
     Set-Content -LiteralPath (Join-Path $upstreamRoot 'NodaTime-3.2.2-NOTICE.txt') -Value 'verified upstream notice fixture' -Encoding utf8
+
+    $namedLicensePath = Write-Nuspec $rootA 'named.license/1.0' '<package><metadata><id>Named.License</id><version>1.0</version><license type="file">legal/terms.txt</license></metadata></package>'
+    New-Item -ItemType Directory -Path (Join-Path $namedLicensePath 'legal') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $namedLicensePath 'legal/terms.txt') -Value 'declared terms' -Encoding utf8
+    $namedMetadata = Resolve-NuGetLicenseMetadata $assets 'Named.License/1.0' ([pscustomobject]@{ type = 'package'; path = 'named.license/1.0' })
+    $namedDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Named.License' -Version '1.0' -LicenseMetadata $namedMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    if ($namedDocuments.Count -ne 1 -or (Get-Content -LiteralPath (Join-Path $outputRoot $namedDocuments[0].path) -Raw).Trim() -ne 'declared terms') { throw 'arbitrarily named declared license was not copied' }
+
+    $collisionPath = Write-Nuspec $rootA 'collision.license/1.0' '<package><metadata><id>Collision.License</id><version>1.0</version><license type="file">legal/LICENSE.txt</license></metadata></package>'
+    New-Item -ItemType Directory -Path (Join-Path $collisionPath 'legal') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $collisionPath 'legal/LICENSE.txt') -Value 'nested declared license' -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $collisionPath 'LICENSE.txt') -Value 'root supplemental license' -Encoding utf8
+    $collisionMetadata = Resolve-NuGetLicenseMetadata $assets 'Collision.License/1.0' ([pscustomobject]@{ type = 'package'; path = 'collision.license/1.0' })
+    $collisionDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Collision.License' -Version '1.0' -LicenseMetadata $collisionMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+    if ($collisionDocuments.Count -ne 2 -or @($collisionDocuments.path | Select-Object -Unique).Count -ne 2) { throw 'same-name documents within a package collided' }
+    $collisionTexts = @()
+    foreach ($document in $collisionDocuments) {
+        $target = Join-Path $outputRoot $document.path
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $document.sha256) { throw 'collected license document hash differs from final file' }
+        $collisionTexts += (Get-Content -LiteralPath $target -Raw).Trim()
+    }
+    if ('nested declared license' -notin $collisionTexts -or 'root supplemental license' -notin $collisionTexts) { throw 'one of the same-name license documents was lost' }
 
     $firstPackage = Write-Nuspec $rootA 'duplicate.one/1.0' '<package><metadata><id>Duplicate.One</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
     $secondPackage = Write-Nuspec $rootB 'duplicate.two/1.0' '<package><metadata><id>Duplicate.Two</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
