@@ -18,21 +18,54 @@ public sealed class FavScheduleParser
         string calendarKey,
         CancellationToken cancellationToken = default)
     {
-        var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+        var snapshot = await ReadSnapshotAsync(path, cancellationToken).ConfigureAwait(false);
+        return Parse(snapshot, calendarKey, cancellationToken);
+    }
+
+    public async Task<FavScheduleFileSnapshot> ReadSnapshotAsync(
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        return new FavScheduleFileSnapshot(bytes, ReadHeaderStrings(bytes),
+            Convert.ToHexString(SHA256.HashData(bytes)));
+    }
+
+    public FavScheduleParseResult Parse(
+        FavScheduleFileSnapshot snapshot,
+        string calendarKey,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var bytes = snapshot.Content;
         if (bytes.Length < 64 || !Encoding.Unicode.GetString(bytes, 0, Math.Min(22, bytes.Length))
                 .StartsWith("FavSchedule", StringComparison.Ordinal))
         {
             throw new InvalidDataException("The file is not a FavGCalScheduler FavSchedule file.");
         }
 
-        var records = FindEventPositions(bytes).ToArray();
-        var parsedEvents = new List<FavScheduleParsedRecord>(records.Length);
+        var parsedEvents = new List<FavScheduleParsedRecord>();
         var rejectedRecords = 0;
-        for (var index = 0; index < records.Length; index++)
+        using var records = FindEventPositions(bytes).GetEnumerator();
+        if (!records.MoveNext())
+        {
+            return new FavScheduleParseResult(parsedEvents, rejectedRecords, snapshot.ContentSha256);
+        }
+
+        var current = records.Current;
+        while (records.MoveNext())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var record = records[index];
-            var recordEnd = index + 1 < records.Length ? records[index + 1].Position : bytes.Length;
+            AddRecord(current, records.Current.Position);
+            current = records.Current;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        AddRecord(current, bytes.Length);
+
+        return new FavScheduleParseResult(parsedEvents, rejectedRecords, snapshot.ContentSha256);
+
+        void AddRecord(FavScheduleRecordPosition record, int recordEnd)
+        {
             if (TryParseEvent(bytes, record, recordEnd, calendarKey, out var parsed))
             {
                 parsedEvents.Add(parsed);
@@ -42,9 +75,6 @@ public sealed class FavScheduleParser
                 rejectedRecords++;
             }
         }
-
-        return new FavScheduleParseResult(parsedEvents, rejectedRecords,
-            Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
     public static IReadOnlyList<string> ReadHeaderStrings(byte[] bytes)
@@ -201,6 +231,21 @@ public sealed class FavScheduleParser
         : null;
 
     private static bool IsPlausibleUnixSeconds(long seconds) => seconds is >= 631152000 and <= 4102444800;
+}
+
+/// <summary>One file read shared by header discovery, parsing, and its content identity.</summary>
+public sealed class FavScheduleFileSnapshot
+{
+    internal byte[] Content { get; }
+    public IReadOnlyList<string> HeaderStrings { get; }
+    public string ContentSha256 { get; }
+
+    internal FavScheduleFileSnapshot(byte[] content, IReadOnlyList<string> headerStrings, string contentSha256)
+    {
+        Content = content;
+        HeaderStrings = Array.AsReadOnly(headerStrings.ToArray());
+        ContentSha256 = contentSha256;
+    }
 }
 
 public sealed record FavScheduleParsedRecord(

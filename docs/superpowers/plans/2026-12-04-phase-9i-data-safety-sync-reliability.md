@@ -40,10 +40,10 @@
 
 **Files:** FavSchedule discovery/header/parser/importer, parser tests, test inventory.
 
-- [ ] Reproduce header/hash mismatch, reused mutable parsed objects, and any resource/cancellation issue with synthetic files.
-- [ ] Bind header, records and hash to one read snapshot; establish bounded, cancellable parsing only where evidence supports a compatible limit.
-- [ ] Preserve accepted legacy formats; safely reject/hold malformed data; never claim detection of heuristic-excluded records.
-- [ ] Test truncation, invalid lengths/encoding, empty valid input, optional fields, ID forms, Todo trailer, read failure/cancel and normal-file parity.
+- [x] Reproduced the independent header/hash/parser reads and the importer mutating `ParseResult.Events` by tracing the production call path; added a synthetic file replacement test proving header, event and SHA remain from one captured read. Added a one-use analysis gate and event clone so repeated confirmation cannot reuse a mutable import payload.
+- [x] Bound header, records and SHA-256 to `FavScheduleFileSnapshot`; made parsing cancellable and removed the complete candidate-position array. Existing per-field string/ID limits remain. No arbitrary whole-file cap was added because there is no representative legacy file corpus or evidence for a compatible threshold; `ReadAllBytesAsync` and parsed-event memory remain proportional to file size and are recorded as a risk.
+- [x] Kept existing record/date/title/ID/ToDo checks and legacy acceptance behavior; no new rejection heuristic was introduced.
+- [x] Added one-snapshot replacement and pre-cancel tests; existing parser tests exercise malformed neighbor isolation, record-boundary ID rejection, empty files, native ToDo trailer and missing metadata. Core parser/workflow filter: 12 passed. Windows import one-use regression compiles but cannot execute without Windows Desktop runtime.
 
 ### Task 3: I9-03 OAuth/account binding
 

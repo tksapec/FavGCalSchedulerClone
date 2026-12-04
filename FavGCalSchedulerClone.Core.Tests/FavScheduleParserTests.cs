@@ -97,6 +97,38 @@ public sealed class FavScheduleParserTests
         Assert.Equal(0, result.RejectedRecordCount);
     }
 
+    [Fact]
+    public async Task Parse_UsesHeaderRecordsAndHashFromOneReadSnapshot()
+    {
+        using var directory = new TestTempDirectory("fav-schedule-snapshot");
+        var path = Path.Combine(directory.RootPath, "snapshot.favcal");
+        var original = WriteRecord("confirmed title").Bytes;
+        var changed = WriteRecord("later title").Bytes;
+        await File.WriteAllBytesAsync(path, original);
+
+        var parser = new FavScheduleParser();
+        var snapshot = await parser.ReadSnapshotAsync(path);
+        await File.WriteAllBytesAsync(path, changed);
+        var parsed = parser.Parse(snapshot, "calendar-key");
+
+        Assert.Contains("Calendar", snapshot.HeaderStrings);
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(original)), snapshot.ContentSha256);
+        Assert.Equal(snapshot.ContentSha256, parsed.ContentSha256);
+        Assert.Equal("confirmed title", Assert.Single(parsed.Events).Event.Title);
+    }
+
+    [Fact]
+    public async Task ReadSnapshotAsync_HonorsCancellation()
+    {
+        using var directory = new TestTempDirectory("fav-schedule-cancel");
+        var path = Path.Combine(directory.RootPath, "cancel.favcal");
+        await File.WriteAllBytesAsync(path, WriteHeaderOnly());
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new FavScheduleParser().ReadSnapshotAsync(path, cancellation.Token));
+    }
+
     private static (byte[] Bytes, int RecordStart) WriteRecord(
         string title,
         byte kind = 0x01,

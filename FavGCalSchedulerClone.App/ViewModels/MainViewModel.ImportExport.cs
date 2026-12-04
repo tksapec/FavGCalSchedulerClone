@@ -106,7 +106,8 @@ public sealed partial class MainViewModel
             options.ConfirmedAnalysis,
             (analysis, token) => _favGCalImportService.ValidateConfirmedAnalysisAsync(options.SourceFolder, analysis, token),
             (analysis, token) => ImportFavGCalSchedulerAfterConfirmationAsync(options with { ConfirmedAnalysis = analysis }, token),
-            cancellationToken));
+            cancellationToken,
+            analysis => analysis.TryClaimForImport()));
 
     private async Task<FavGCalImportResult> ImportFavGCalSchedulerAfterConfirmationAsync(
         FavGCalImportOptions options,
@@ -141,7 +142,7 @@ public sealed partial class MainViewModel
         FavGCalImportResult result;
         try
         {
-            result = await _favGCalImportService.ImportAsync(options, cancellationToken);
+            result = await _favGCalImportService.ImportAsync(options with { AnalysisAlreadyClaimed = true }, cancellationToken);
         }
         catch (FavGCalImportSourceChangedException ex) when (verificationCompleted)
         {

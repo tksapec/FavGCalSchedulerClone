@@ -62,4 +62,19 @@ public sealed class ConfirmedImportWorkflowTests
 
         Assert.Equal(0, actionCalls);
     }
+
+    [Fact]
+    public async Task RunAsync_DoesNotImportWhenConfirmedSnapshotWasAlreadyConsumed()
+    {
+        var analysis = new object();
+        var importCalls = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ConfirmedImportWorkflow.RunAsync(
+            analysis,
+            (_, _) => Task.CompletedTask,
+            (_, _) => { importCalls++; return Task.FromResult(1); },
+            claimConfirmedAnalysis: _ => false));
+
+        Assert.Equal(0, importCalls);
+    }
 }

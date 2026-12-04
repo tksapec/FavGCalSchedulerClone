@@ -96,6 +96,32 @@ public sealed class FavGCalSchedulerImportServiceTests
     }
 
     [Fact]
+    public async Task ImportAsync_ConsumesConfirmedAnalysisOnceWithoutMutatingParsedRecords()
+    {
+        var sourceFolder = CreateLegacyFolder();
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var service = new FavGCalSchedulerImportService(repository);
+        var analysis = await service.AnalyzeAsync(sourceFolder);
+        var options = new FavGCalImportOptions(sourceFolder,
+            new Dictionary<string, string> { [analysis.Calendars[0].CalendarKey] = "primary" })
+        {
+            ConfirmedAnalysis = analysis
+        };
+
+        var first = await service.ImportAsync(options);
+        var storedBeforeReuse = await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ImportAsync(options));
+
+        Assert.Equal(1, first.ImportedCount);
+        Assert.Equal("user@example.com", analysis.Calendars[0].ParseResult!.Events[0].Event.CalendarId);
+        var storedAfterReuse = await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+        Assert.Single(storedBeforeReuse);
+        Assert.Equal(storedBeforeReuse.Select(item => item.Id), storedAfterReuse.Select(item => item.Id));
+        Assert.Equal("primary", Assert.Single(storedAfterReuse).CalendarId);
+    }
+
+    [Fact]
     public async Task ImportFavGCalSchedulerAsync_StaleConfirmedAnalysisStopsBeforeSettingsCalendarStateAndPull()
     {
         var sourceFolder = CreateLegacyFolder();

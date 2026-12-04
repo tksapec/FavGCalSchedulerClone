@@ -20,23 +20,23 @@ public sealed class FavGCalSchedulerImportService
 
     public async Task<FavGCalImportAnalysis> AnalyzeAsync(string sourceFolder, CancellationToken cancellationToken = default)
     {
-        var calendars = DiscoverCalendars(sourceFolder);
+        var sourcePaths = DiscoverCalendarPaths(sourceFolder);
+        var calendars = new List<FavGCalSourceCalendar>(sourcePaths.Count);
         var warnings = new List<string>();
         var totalEvents = 0;
         var parseErrors = 0;
         var unrestoredTodos = 0;
 
-        foreach (var calendar in calendars)
+        foreach (var sourcePath in sourcePaths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                calendar.ContentSha256 = await CalculateContentSha256Async(calendar.SourcePath, cancellationToken);
-                var parsed = await _parser.ParseAsync(calendar.SourcePath, calendar.CalendarKey, cancellationToken);
-                if (!string.Equals(calendar.ContentSha256, parsed.ContentSha256, StringComparison.Ordinal))
-                {
-                    throw new InvalidDataException("The file changed while it was being analyzed. Analyze it again before importing.");
-                }
+                var snapshot = await _parser.ReadSnapshotAsync(sourcePath, cancellationToken);
+                var calendar = CreateSourceCalendar(sourcePath, snapshot.HeaderStrings);
+                calendar.ContentSha256 = snapshot.ContentSha256;
+                calendars.Add(calendar);
+                var parsed = _parser.Parse(snapshot, calendar.CalendarKey, cancellationToken);
                 calendar.ParseResult = parsed;
                 calendar.EventCount = parsed.Events.Count(item => !item.MissingTodoMetadata);
                 calendar.UnrestoredTodoCount = parsed.Events.Count(item => item.MissingTodoMetadata);
@@ -55,7 +55,7 @@ public sealed class FavGCalSchedulerImportService
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
             {
                 parseErrors++;
-                warnings.Add($"{calendar.SourcePath}: {ex.Message}");
+                warnings.Add($"{Path.GetFileName(sourcePath)}: {ex.Message}");
             }
         }
 
@@ -65,6 +65,11 @@ public sealed class FavGCalSchedulerImportService
     public async Task<FavGCalImportResult> ImportAsync(FavGCalImportOptions options, CancellationToken cancellationToken = default)
     {
         var analysis = options.ConfirmedAnalysis ?? await AnalyzeAsync(options.SourceFolder, cancellationToken);
+        if (!options.AnalysisAlreadyClaimed && !analysis.TryClaimForImport())
+        {
+            throw new InvalidOperationException("This confirmed import analysis has already been used. Analyze and confirm the source again.");
+        }
+
         var imported = 0;
         var linked = 0;
         var skipped = 0;
@@ -115,7 +120,7 @@ public sealed class FavGCalSchedulerImportService
                     continue;
                 }
 
-                var calendarEvent = parsedEvent.Event;
+                var calendarEvent = CloneForComparison(parsedEvent.Event);
                 calendarEvent.CalendarId = targetCalendarId;
                 calendarEvent.IsDirty = options.MarkImportedEventsDirty;
                 calendarEvent.LastSyncedAt = null;
@@ -264,25 +269,6 @@ public sealed class FavGCalSchedulerImportService
         return match.Success ? WebUtility.UrlDecode(match.Groups["id"].Value) : null;
     }
 
-    private static IReadOnlyList<FavGCalSourceCalendar> DiscoverCalendars(string sourceFolder)
-    {
-        if (string.IsNullOrWhiteSpace(sourceFolder) || !Directory.Exists(sourceFolder))
-        {
-            throw new DirectoryNotFoundException($"FavGCalScheduler folder was not found: {sourceFolder}");
-        }
-
-        var scheduleIni = Path.Combine(sourceFolder, "schedule.ini");
-        var paths = File.Exists(scheduleIni)
-            ? ReadCalendarPathsFromScheduleIni(scheduleIni, sourceFolder)
-            : Directory.EnumerateFiles(sourceFolder, "*.favcal").ToArray();
-
-        return paths
-            .Where(File.Exists)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(CreateSourceCalendar)
-            .ToArray();
-    }
-
     private static IReadOnlyList<string> ReadCalendarPathsFromScheduleIni(string scheduleIni, string sourceFolder)
     {
         var values = new List<string>();
@@ -335,8 +321,8 @@ public sealed class FavGCalSchedulerImportService
         HashSet<string> confirmedPaths;
         try
         {
-            currentPaths = DiscoverCalendars(sourceFolder)
-                .Select(item => Path.GetFullPath(item.SourcePath))
+            currentPaths = DiscoverCalendarPaths(sourceFolder)
+                .Select(Path.GetFullPath)
                 .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             confirmedPaths = analysis.Calendars.Select(item => Path.GetFullPath(item.SourcePath))
                 .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -389,9 +375,8 @@ public sealed class FavGCalSchedulerImportService
             .ToArray();
     }
 
-    private static FavGCalSourceCalendar CreateSourceCalendar(string sourcePath)
+    private static FavGCalSourceCalendar CreateSourceCalendar(string sourcePath, IReadOnlyList<string> header)
     {
-        var header = ReadHeader(sourcePath);
         var feedUrl = header.FirstOrDefault(value => value.Contains("google.com/calendar/feeds/", StringComparison.OrdinalIgnoreCase));
         var calendarId = ExtractCalendarIdFromFeedUrl(feedUrl);
         var name = header.FirstOrDefault(value => !value.Contains("google.com/", StringComparison.OrdinalIgnoreCase)
@@ -402,10 +387,19 @@ public sealed class FavGCalSchedulerImportService
         return new FavGCalSourceCalendar(sourcePath, calendarId ?? Path.GetFileNameWithoutExtension(sourcePath), name, feedUrl);
     }
 
-    private static IReadOnlyList<string> ReadHeader(string sourcePath)
+    private static IReadOnlyList<string> DiscoverCalendarPaths(string sourceFolder)
     {
-        var bytes = File.ReadAllBytes(sourcePath);
-        return FavScheduleParser.ReadHeaderStrings(bytes);
+        if (string.IsNullOrWhiteSpace(sourceFolder) || !Directory.Exists(sourceFolder))
+        {
+            throw new DirectoryNotFoundException($"FavGCalScheduler folder was not found: {sourceFolder}");
+        }
+
+        var scheduleIni = Path.Combine(sourceFolder, "schedule.ini");
+        var paths = File.Exists(scheduleIni)
+            ? ReadCalendarPathsFromScheduleIni(scheduleIni, sourceFolder)
+            : Directory.EnumerateFiles(sourceFolder, "*.favcal").ToArray();
+
+        return paths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     internal static string? MapLegacyColorToGoogleColorId(int rawColorIndex)
@@ -519,7 +513,13 @@ public sealed record FavGCalImportAnalysis(
     int TotalEventCount,
     int UnrestoredTodoCount,
     int ParseErrorCount,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    private int _importClaimed;
+
+    internal bool TryClaimForImport() =>
+        Interlocked.CompareExchange(ref _importClaimed, 1, 0) == 0;
+}
 
 public sealed class FavGCalImportSourceChangedException : IOException
 {
@@ -557,6 +557,7 @@ public sealed record FavGCalImportOptions(
     bool CreateUnmatchedEventsAsNew = false)
 {
     public FavGCalImportAnalysis? ConfirmedAnalysis { get; init; }
+    internal bool AnalysisAlreadyClaimed { get; init; }
 }
 
 public sealed record FavGCalImportResult(

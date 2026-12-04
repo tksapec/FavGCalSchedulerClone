@@ -7,7 +7,8 @@ public static class ConfirmedImportWorkflow
         TAnalysis? confirmedAnalysis,
         Func<TAnalysis, CancellationToken, Task> validateConfirmedAnalysisAsync,
         Func<TAnalysis, CancellationToken, Task<TResult>> importAfterConfirmationAsync,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<TAnalysis, bool>? claimConfirmedAnalysis = null)
         where TAnalysis : class
     {
         ArgumentNullException.ThrowIfNull(validateConfirmedAnalysisAsync);
@@ -21,6 +22,11 @@ public static class ConfirmedImportWorkflow
 
         await validateConfirmedAnalysisAsync(confirmedAnalysis, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (claimConfirmedAnalysis is not null && !claimConfirmedAnalysis(confirmedAnalysis))
+        {
+            throw new InvalidOperationException("This confirmed import analysis has already been used. Analyze and confirm the source again.");
+        }
+
         return await importAfterConfirmationAsync(confirmedAnalysis, cancellationToken).ConfigureAwait(false);
     }
 }
