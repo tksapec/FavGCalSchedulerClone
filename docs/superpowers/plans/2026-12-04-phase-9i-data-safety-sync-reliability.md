@@ -83,11 +83,11 @@
 
 - [x] Traced the production notifier failure path into `reminder:last-error`, delivery-attempt `LastError`, history `DeliveryError`/`SoundError`, reminder snapshot candidates and Debug output. Confirmed titles, event/calendar IDs, times and reminder state are locally persisted for Notification Center display/review; no reminder diagnostics share-export route exists. Full database backups include this local state.
 - [x] Added fixed, actionable allowlisted exception categories and SQLite error-code mapping. Arbitrary notifier exception text, sound file paths, toast status and sound status details are not persisted/logged. Legacy free-form error fields are masked on history/diagnostic load without removing records or deleting local event context. Sound failure enums continue to identify missing/failed sound.
-- [x] Added synthetic production-service tests with title/body/token/path/email/CRLF sentinels and legacy DB rows. New error fields contain no sentinels while title/calendar context remains local; legacy history row is retained and the raw DB value is unchanged until normal record rewrite. Targeted notification/recovery/privacy tests: 15 passed/0 failed. Release cross-build: 0 warnings/0 errors.
+- [x] Added synthetic production-service tests with title/body/token/path/email/CRLF sentinels and legacy DB rows. New error fields contain no sentinels while title/calendar context remains local; legacy history row is retained and the raw DB value is unchanged until normal record rewrite. Final Core suite: 500 passed/0 failed/0 skipped (479 Phase 9H baseline +21); Release cross-build: 0 warnings/0 errors.
 - [x] Windows profile ACL/DPAPI and actual WPF sound playback remain Windows acceptance items; no reminder share exporter is present in the current source.
 
 ### Final gate
 
-- [ ] Run full Core suite (479 baseline), Windows Release cross-build/test compile, `git diff --check`, plus restore crash Debug/Release if affected.
-- [ ] Update Phase 9I results, project status, issue/audit/test/Windows acceptance records and reconcile current manifest count/duplicates.
-- [ ] Perform one bounded final changed-scope review, verify clean branch and remote SHA, then stop for ChatGPT review. No local Codex handoff.
+- [x] Final Core suite: 500/500, 0 skipped; Windows-targeted Release solution cross-build: 0 warnings/errors; `git diff --check` clean. Restore crash/coordination Debug and Release suites were run in I9-04 (7/7 and 9/9); no restore code changed afterward.
+- [x] Added `docs/renewal/PHASE_9I_RESULTS.md`; updated PROJECT_STATUS, ISSUE_REGISTER, AUDIT_COVERAGE_CURRENT, TEST_CLASSIFICATION, and WINDOWS_ACCEPTANCE. Current tracked inventory: 399 paths / 399 unique / 399 audit-complete / 0 missing / 0 stale / 0 partial or uninspected; issue register 43 items.
+- [x] Bounded changed-scope review completed, including an independent I9-07 privacy review. One dependency concern was disproved: `IReminderNotifier.cs` is linked into Application project; Release cross-build succeeded. Verify final docs diff, clean branch and remote SHA; stop for ChatGPT review, no local Codex handoff.

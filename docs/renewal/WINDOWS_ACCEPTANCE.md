@@ -46,6 +46,19 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 
 各行へ `未実施 / 合格 / 不合格 / 環境制約`、実施者、コミットSHA、OS/アーキテクチャ、表示スケール、再現手順、証拠パスを記録する。未実施やCloud合成成功をWindows合格へ読み替えない。Windows実機のデータ保護試験では、失敗時に同期・起動を続けず、破損または世代不明のDBを隔離して停止する。
 
+## Phase 9I追加項目（Cloud synthetic results are not Windows acceptance）
+
+| 項目 | Cloudでの確認 | Windows実機状態 / 残確認 |
+|---|---|---|
+| FavGCal import consent/snapshot | confirmed snapshotと副作用順のCore gate 4件、解析snapshot/parser testsを実行。Windows caller testsはRelease compile済み。 | 未実施: 未解析/解析中、A→B source切替、同path内容変更、キャンセル時に設定/Pullが無変更であることをWPF操作で確認。|
+| OAuth client binding | 合成client JSON/token/APIでclient_idとprimary calendar不一致をwrite前に遮断。既存client_secret方式は維持。 | 未実施: 合成credential fixture下で設定変更/取消prompt、profileのDPAPI CurrentUser token保管を実機確認。実ユーザーOAuthは禁止。|
+| Cross-process restore gate | Linux process lease kill/recovery、restore中のnew repository open阻止、fresh repository reopenをsynthetic testで確認。 | 未実施: Windows named mutex/file sharing/ACL、別process、アプリ再起動とrestore journal/fail-closed recoveryを確認。電源断は別試験。|
+| Search request CTS | Core coordinator test 6件成功。token read/dispose/current-generation raceを決定的fixtureで確認。 | 未実施: WPF search dialogでquery/page/view切替とclose中のdispatcher binding/stale-result抑止を確認。|
+| Sync cancellation vs timeout | fake SDK HTTP tests 16件、classifier tests 23件。requested cancellationとtimeout、POST retry上限/安定IDを確認。 | 未実施: UIからキャンセルしたときread/write表示、未知write outcome保留、再起動後の復旧導線を確認。実APIへ接続しない。|
+| Reminder diagnostic privacy | synthetic notifier例外にtitle/body/token/path/email/CRLF sentinelを混ぜ、production SQLite fieldsとlegacy read maskを確認。Core suite合格。 | 未実施: 実Windows profile ACL/DPAPI、WPF notification/sound、通知センターで安全な固定エラーとローカル予定context表示を確認。|
+
+以上は受入手順であり、実施結果はすべて未実施。Phase 9I Cloud合成試験やcross-buildをWindows実機合格へ読み替えない。
+
 
 ## Phase 9H追加項目（Cloud compile/testとWindows runtimeを分離）
 

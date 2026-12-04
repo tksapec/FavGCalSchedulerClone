@@ -1,3 +1,13 @@
+# Phase 9I — Cloud data safety/sync reliability gate (2026-12-04)
+
+Phase 9I対象は `renewal/develop` @ `ea1c4834260e0bbf94bf98ce3f372c1f5e413c33`、指示書SHA `0e1fe577f17110950e5a16cf7720d05ee0433a31`。指示書branchは参照のみ。I9-01〜07をそれぞれ独立commitで修正/検証/Push済み: `2638c0d`, `975e6e2`, `bb26ae6`, `6ae6e3b`, `514b91a`, `6d29c09` (+ `39aaf7c`検証記録), `36862fe`。全commit `[skip ci]`、main・指示書branch変更なし。
+
+- **データ取込/認証**: FavGCal import承認とsnapshot整合を修正。OAuthは現在のclient_secret.jsonブラウザ方式・scope・token path/DPAPIを維持し、public client_id + primary calendarをsync bindingへ追加。
+- **restore/search/sync**: repository接続leaseとexclusive cross-process restore gate、CTS lifetime raceの修正、sync requested-cancelとtimeoutの正しい分類を追加。stable create/conditional write/safe conflict holdは維持。
+- **通知プライバシー**: 新しい例外/音声path/toast状態はallowlistに変換。legacy free-form diagnosticsはread/UI時にmaskする。title/calendar ID等、ローカル履歴の表示に必要なイベント文脈は維持し、レコードやDBの一括削除はしない。
+- **検証**: 最終Linux Core.Tests 500 passed/0 failed/0 skipped（Phase 9H基準479より+21）。Windows向けRelease cross-build 0 warnings/0 errors。今回変更した範囲の監査台帳完了。Cloud上でWindows/WPF runtime、実OAuth/Calendar/user DB、ACL/DPAPI、power lossは未検証。
+- **完了境界**: Cloud Phase 9Iの7 sliceは完了。`PHASE_9I_RESULTS.md`が詳細根拠。監査台帳386行から現在のtracked inventoryへ重複/漏れなしで更新済み。全体独立レビュー・Windows受入は未完了。ローカルCodexへ移行せずChatGPT再レビュー待ち。
+
 # Phase 9E handoff check (2026-12-03)
 
 基準は指定SHA `b2890cde43c08e46f7e4b0e3dc65b7f5d91d4f72`、開発branch `renewal/develop`。指示書SHA `af8b83326484f136b3766cbe98fdff2e0b151e5f` と親指示を `renewal/instructions` から取得し、参照のみでmergeしていない。対象はFDD attribution/apphost、split失敗後のfresh Repository recovery、管理台帳の整合に限定。client_secret方式、SDK/TFM/NuGet versions、DB schemaは変更していない。
