@@ -16,12 +16,13 @@ public sealed class StartupShutdownRegressionTests
             "ApplicationStartupService.cs"));
         var viewModelAwait = source.IndexOf("await _viewModel.InitializeAsync()", StringComparison.Ordinal);
         var notifierStart = source.IndexOf("_reminderService.SetNotifier", viewModelAwait, StringComparison.Ordinal);
-        var reminderAwait = source.IndexOf("await _reminderService.StartAsync()", notifierStart, StringComparison.Ordinal);
+        var reminderAwait = source.IndexOf("await _reminderService.StartAsync(cancellationToken)", notifierStart, StringComparison.Ordinal);
         var timerStart = source.IndexOf("_automaticSyncTimer.Start()", reminderAwait, StringComparison.Ordinal);
 
         Assert.True(viewModelAwait >= 0 && notifierStart > viewModelAwait);
         Assert.True(reminderAwait > notifierStart && timerStart > reminderAwait);
         Assert.Contains("if (_disposed)", source[viewModelAwait..notifierStart], StringComparison.Ordinal);
+        Assert.Contains("cancellationToken.ThrowIfCancellationRequested();", source[viewModelAwait..notifierStart], StringComparison.Ordinal);
         Assert.Contains("if (_disposed)", source[reminderAwait..timerStart], StringComparison.Ordinal);
         Assert.Contains("if (_disposed)", source[timerStart..], StringComparison.Ordinal);
     }
@@ -115,7 +116,9 @@ public sealed class StartupShutdownRegressionTests
         Assert.True(startupGuard >= 0 && startupGuard < flush,
             "Exit during startup must not persist the MainViewModel's default AppSettings before stored settings have loaded.");
         Assert.Contains("viewModel.StopAndDrainForShutdownAsync(token)", method, StringComparison.Ordinal);
-        Assert.Contains("await startup.StopAsync", method, StringComparison.Ordinal);
+        Assert.Contains("Task DrainAsync(CancellationToken token) => Task.WhenAll(", method, StringComparison.Ordinal);
+        Assert.Contains("startup.StopAsync(token)", method, StringComparison.Ordinal);
+        Assert.Contains("_activationServer?.StopAsync(token)", method, StringComparison.Ordinal);
         Assert.DoesNotContain("GetAwaiter().GetResult()", source, StringComparison.Ordinal);
     }
 }
