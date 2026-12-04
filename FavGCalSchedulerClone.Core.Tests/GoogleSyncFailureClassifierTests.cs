@@ -39,6 +39,44 @@ public sealed class GoogleSyncFailureClassifierTests
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "更新", "RemoteNotFound", false)]
+    [InlineData(HttpStatusCode.Conflict, "作成", "RemoteConflict", false)]
+    [InlineData(HttpStatusCode.Gone, "取得", "SyncTokenExpired", false)]
+    [InlineData(HttpStatusCode.PreconditionFailed, "削除", "PreconditionFailed", false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "更新", "RequestOutcomeUnknown", false)]
+    public void Classify_WriteAndRecoveryStatusesNeverRecommendBlindRetry(
+        HttpStatusCode status, string operation, string expectedCategory, bool safeToRetry)
+    {
+        var guidance = GoogleSyncFailureClassifier.Classify(status, [], new InvalidOperationException("private payload"), operation);
+
+        Assert.Equal(expectedCategory, guidance.Category);
+        Assert.Equal(safeToRetry, guidance.SafeToRetry);
+        Assert.DoesNotContain("private payload", guidance.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Classify_DistinguishesRequestedCancellationFromUnrequestedSdkTimeout()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var userCancelledRequest = new TaskCanceledException("private cancellation", null, cancellation.Token);
+        var timeout = new TaskCanceledException("private timeout");
+
+        var cancelledRead = GoogleSyncFailureClassifier.Classify(null, [], userCancelledRequest, "RemoteList");
+        var timedOutRead = GoogleSyncFailureClassifier.Classify(null, [], timeout, "RemoteList");
+        var cancelledWrite = GoogleSyncFailureClassifier.Classify(null, [], userCancelledRequest, "更新");
+
+        Assert.Equal("Cancelled", cancelledRead.Category);
+        Assert.False(cancelledRead.SafeToRetry);
+        Assert.Equal("TransientRemoteFailure", timedOutRead.Category);
+        Assert.True(timedOutRead.SafeToRetry);
+        Assert.Equal("RequestOutcomeUnknown", cancelledWrite.Category);
+        Assert.False(cancelledWrite.SafeToRetry);
+        Assert.Contains("キャンセル", cancelledWrite.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", cancelledWrite.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Classify_TransportFailureIsSafeOnlyForReadsAndCancellationNeverSuggestsBlindRetry()
     {

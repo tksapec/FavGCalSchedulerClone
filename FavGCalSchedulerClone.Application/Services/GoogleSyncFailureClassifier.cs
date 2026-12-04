@@ -36,6 +36,14 @@ public static class GoogleSyncFailureClassifier
             || operation.Contains("Cleanup", StringComparison.OrdinalIgnoreCase)
             || operation.Contains("Merge", StringComparison.OrdinalIgnoreCase);
 
+        if (exception is OperationCanceledException cancellationException
+            && cancellationException.CancellationToken.IsCancellationRequested)
+        {
+            return isWrite
+                ? new("RequestOutcomeUnknown", "操作がキャンセルされました。Google側へ反映済みの可能性があるため、予定の内容を保持し、状態を確認してから復旧してください。", false)
+                : new("Cancelled", "通信がキャンセルされました。必要な場合は後から再実行してください。", false);
+        }
+
         if (exception is OperationCanceledException and not TaskCanceledException)
         {
             return isWrite
