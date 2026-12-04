@@ -65,9 +65,9 @@
 
 **Files:** `LatestSearchRequestCoordinator.cs`, MainViewModel search and AsyncOperationTracker callers, deterministic tests.
 
-- [ ] Exercise Begin/Cancel/Dispose/token access/complete/new query/year/view/exit races with barriers.
-- [ ] Preserve latest-generation-only publication, page/selection reset, exception observability and owned-task drain; assign CTS disposal exactly once.
-- [ ] Keep Windows UI binding runtime separate from Core behavior tests.
+- [x] Traced EventListDialog search/page/bulk reload lifecycle and MainViewModel quick-search generation/cancellation/shutdown drain. Added deterministic post-dispose token access and concurrent Token-read/Dispose tests; both failed before the fix with `ObjectDisposedException`.
+- [x] Request captures its CancellationToken before exposing it, so token reads remain safe after exactly-once CTS release. `IsCurrent` checks the release flag while holding the coordinator generation lock; existing latest-wins checks, stale UI publication guards, exception propagation for current work, and MainViewModel `AsyncOperationTracker.StopAsync` drain remain intact. Coordinator suite: 6 passed/0 failed.
+- [x] Release/Debug Core tests compile and run. Windows UI-thread binding behavior was source-reviewed only; Windows runtime is unavailable.
 
 ### Task 6: I9-06 Sync failure classification
 

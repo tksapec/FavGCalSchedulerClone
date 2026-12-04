@@ -43,6 +43,41 @@ public sealed class LatestSearchRequestCoordinatorTests
     }
 
     [Fact]
+    public void TokenRemainsSafeToReadAfterRequestDisposal()
+    {
+        using var coordinator = new LatestSearchRequestCoordinator();
+        var request = coordinator.Begin();
+        var token = request.Token;
+
+        request.Dispose();
+
+        Assert.Equal(token, request.Token);
+        Assert.False(request.IsCurrent);
+        request.Dispose();
+    }
+
+    [Fact]
+    public async Task ConcurrentTokenAccessAndReleaseIsSafe()
+    {
+        using var coordinator = new LatestSearchRequestCoordinator();
+        var request = coordinator.Begin();
+        using var start = new Barrier(2);
+        var reading = Task.Run(() =>
+        {
+            start.SignalAndWait();
+            for (var index = 0; index < 1000; index++) _ = request.Token;
+        });
+        var releasing = Task.Run(() =>
+        {
+            start.SignalAndWait();
+            request.Dispose();
+        });
+
+        await Task.WhenAll(reading, releasing);
+        Assert.False(request.IsCurrent);
+    }
+
+    [Fact]
     public void Dispose_CancelsCurrentRequestAndPreventsNewRequests()
     {
         var coordinator = new LatestSearchRequestCoordinator();

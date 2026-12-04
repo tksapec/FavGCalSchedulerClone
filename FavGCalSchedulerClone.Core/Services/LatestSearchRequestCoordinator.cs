@@ -61,6 +61,7 @@ public sealed class LatestSearchRequestCoordinator : IDisposable
             return !_disposed
                 && request.Generation == _generation
                 && ReferenceEquals(_active, request.Source)
+                && !request.IsReleased
                 && !request.Token.IsCancellationRequested;
         }
     }
@@ -84,19 +85,22 @@ public sealed class LatestSearchRequestCoordinator : IDisposable
     public sealed class Request : IDisposable
     {
         private readonly LatestSearchRequestCoordinator _owner;
+        private readonly CancellationToken _token;
         private int _released;
 
         internal Request(LatestSearchRequestCoordinator owner, CancellationTokenSource source, long generation)
         {
             _owner = owner;
             Source = source;
+            _token = source.Token;
             Generation = generation;
         }
 
         internal CancellationTokenSource Source { get; }
         internal long Generation { get; }
-        public CancellationToken Token => Source.Token;
-        public bool IsCurrent => Volatile.Read(ref _released) == 0 && _owner.IsCurrent(this);
+        internal bool IsReleased => Volatile.Read(ref _released) != 0;
+        public CancellationToken Token => _token;
+        public bool IsCurrent => _owner.IsCurrent(this);
 
         public void Dispose()
         {
