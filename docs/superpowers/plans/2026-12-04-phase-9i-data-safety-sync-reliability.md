@@ -73,9 +73,9 @@
 
 **Files:** `GoogleSyncFailureClassifier.cs`, sync engine, SDK adapter, sync UI/diagnostics, synthetic HTTP/SQLite tests.
 
-- [ ] Test user cancellation vs transport timeout, 401, permission/quota 403, 429, 5xx, 404/409/410/412, unknown writes, cleanup and partial success.
-- [ ] Verify SDK retries and stable POST identity; preserve safe holds, CAS/ETag, one-use approval and account binding.
-- [ ] Never invent Retry-After timing, expose raw exception contents, or retry a possibly committed POST blindly.
+- [x] Rechecked the production classifier and fake SDK HTTP path. Added write-status cases for 404/409/410/412/503 and proved a canceled SDK `TaskCanceledException` was previously mistaken for a retryable transport timeout; it now distinguishes requested cancellation (read = Cancelled; write = outcome unknown, no retry) from unrequested timeout. Classifier suite: 23 passed/0 failed.
+- [x] Existing SDK adapter HTTP tests were rerun: 16 passed/0 failed. They prove 503 backoff is bounded to three total identical POST attempts with stable event ID/marker/body; 429/403/500 and transport timeout/explicit cancellation issue one request. Existing 429 fake API+SQLite test confirms dirty event and sync token stay unchanged, redacted diagnostics, and no write.
+- [x] Classifier and adapter responses use fixed guidance, do not include response body/secret text, and explicitly avoid claiming Retry-After timing. Conditional ETag writes, create intent/recovery, and safe conflict holds remain unchanged. SDK default policy confirmed against the pinned Google.Apis.Core 1.74.0 behavior; no package change.
 
 ### Task 7: I9-07 Reminder diagnostic privacy
 
