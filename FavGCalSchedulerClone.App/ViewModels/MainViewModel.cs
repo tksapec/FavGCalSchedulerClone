@@ -307,7 +307,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _searchQuery, value))
             {
-                CancelPendingSearch();
+                InvalidateQuickSearchForQueryChange();
             }
         }
     }

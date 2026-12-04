@@ -28,6 +28,35 @@ public sealed partial class MainViewModel
     public string QuickSearchPageStatusText => _quickSearchPageState.StatusText;
     public string QuickSearchPageRangeText => _quickSearchPageState.RangeText;
 
+    private void InvalidateQuickSearchForQueryChange()
+    {
+        CancelPendingSearch();
+        if (!IsSearchResultsVisible) return;
+
+        var returnViewMode = _searchReturnViewMode;
+        var selectedSearchResult = SelectedSearchResult;
+        _searchReturnViewMode = null;
+        _searchResults.ReplaceAll([]);
+        _searchResultsYear = null;
+        _quickSearchPageState.Reset();
+        SelectedSearchResult = null;
+        if (selectedSearchResult is not null && ReferenceEquals(SelectedEvent, selectedSearchResult))
+        {
+            SelectedEvent = null;
+        }
+
+        IsSearchResultsVisible = false;
+        OnPropertyChanged(nameof(SearchResultsScopeText));
+        OnPropertyChanged(nameof(QuickSearchPageStatusText));
+        OnPropertyChanged(nameof(QuickSearchPageRangeText));
+        OnPropertyChanged(nameof(CanPreviousQuickSearchPage));
+        OnPropertyChanged(nameof(CanNextQuickSearchPage));
+        if (returnViewMode is { } viewMode && CurrentViewMode == CalendarViewMode.Month)
+        {
+            CurrentViewMode = viewMode;
+        }
+    }
+
     public Task RunCurrentYearSearchAsync()
     {
         if (Volatile.Read(ref _shutdownRequested) != 0) return Task.CompletedTask;

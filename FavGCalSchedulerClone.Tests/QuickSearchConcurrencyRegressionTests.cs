@@ -113,6 +113,37 @@ public sealed class QuickSearchConcurrencyRegressionTests
         Assert.True(nextPageWasNotifiedEnabled);
     }
 
+    [Fact]
+    public async Task SearchQueryChange_AfterCompletedSearchInvalidatesResultsAndPageState()
+    {
+        await using var fixture = await SearchFixture.CreateAsync(eventCount: 201);
+        var searchYear = fixture.ViewModel.CurrentMonth.Year;
+        await fixture.Repository.SaveEventAsync(new CalendarEvent
+        {
+            Id = "beta-only-event",
+            CalendarId = "primary",
+            Title = "beta only",
+            Start = new DateTimeOffset(searchYear, 6, 15, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(searchYear, 6, 15, 10, 0, 0, TimeSpan.Zero)
+        });
+        fixture.ViewModel.SearchQuery = "alpha";
+
+        await fixture.ViewModel.RunCurrentYearSearchAsync();
+        Assert.True(fixture.ViewModel.IsSearchResultsVisible);
+        Assert.Equal(200, fixture.ViewModel.SearchResults.Count);
+        Assert.True(fixture.ViewModel.CanNextQuickSearchPage);
+        await fixture.ViewModel.MoveQuickSearchPageAsync(1);
+        Assert.Equal("201–201 / 201件", fixture.ViewModel.QuickSearchPageRangeText);
+
+        fixture.ViewModel.SearchQuery = "beta";
+
+        Assert.False(fixture.ViewModel.IsSearchResultsVisible);
+        Assert.Empty(fixture.ViewModel.SearchResults);
+        Assert.Equal("0件", fixture.ViewModel.QuickSearchPageRangeText);
+        Assert.False(fixture.ViewModel.CanPreviousQuickSearchPage);
+        Assert.False(fixture.ViewModel.CanNextQuickSearchPage);
+    }
+
     private sealed class SearchFixture : IAsyncDisposable
     {
         private readonly string _databasePath;
