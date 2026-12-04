@@ -585,6 +585,50 @@ public sealed class FavGCalSchedulerImportServiceTests
     }
 
     [Fact]
+    public async Task ImportFavGCalSchedulerAsync_ReportsPostCommitSettingsAndRefreshFailuresAsSaved()
+    {
+        var sourceFolder = CreateLegacyFolder();
+        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var repository = new CalendarRepository(dbPath);
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
+        var settingsCalls = 0;
+        var reloadCalls = 0;
+        var refreshCalls = 0;
+        viewModel.ImportSettingsActionForTest = () =>
+        {
+            settingsCalls++;
+            return Task.FromException(new IOException("settings failure sentinel"));
+        };
+        viewModel.ImportCalendarReloadActionForTest = () =>
+        {
+            reloadCalls++;
+            return Task.FromException(new IOException("reload failure sentinel"));
+        };
+        viewModel.ImportRefreshActionForTest = () =>
+        {
+            refreshCalls++;
+            return Task.FromException(new IOException("refresh failure sentinel"));
+        };
+
+        var result = await viewModel.ImportFavGCalSchedulerAsync(new FavGCalImportOptions(
+            sourceFolder,
+            new Dictionary<string, string> { ["user@example.com"] = "primary" },
+            ImportSettings: true,
+            VerifyGoogleEventsBeforeImport: false));
+
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Contains("保存済み", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.DoesNotContain("failure sentinel", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.Contains("保存済み", viewModel.Status, StringComparison.Ordinal);
+        Assert.Equal(1, settingsCalls);
+        Assert.Equal(1, reloadCalls);
+        Assert.Equal(1, refreshCalls);
+        var stored = Assert.Single(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+        Assert.Equal("Legacy todo #todoA56%", stored.Title);
+    }
+
+    [Fact]
     public async Task CompareService_LoadsZipAndMatchesImportedEvent()
     {
         var zipPath = CreateIcalZip();

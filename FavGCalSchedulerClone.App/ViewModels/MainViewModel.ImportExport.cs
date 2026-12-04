@@ -11,6 +11,9 @@ namespace FavGCalSchedulerClone.App.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    internal Func<Task>? ImportRefreshActionForTest { get; set; }
+    internal Func<Task>? ImportSettingsActionForTest { get; set; }
+    internal Func<Task>? ImportCalendarReloadActionForTest { get; set; }
 
     public Task<CalendarCsvExportResult> ExportCurrentYearCsvAsync(string csvPath) =>
         RunExclusiveSyncDataOperationAsync(() => ExportCurrentYearCsvCoreAsync(csvPath));
@@ -79,11 +82,14 @@ public sealed partial class MainViewModel
             createOperations: createOperations,
             expectedNewIds: events.Select(item => item.Id).ToArray());
 
-        await RefreshCalendarAsync();
-        Status = preview.Errors.Count == 0
-            ? $"CSVからインポートしました: {events.Length} 件"
-            : $"CSVから有効な {events.Length} 件をインポートしました。エラー {preview.Errors.Count} 件。";
-        return new CalendarCsvImportResult(events, preview.Errors);
+        var postCommitWarning = await CapturePostCommitFailureAsync(
+            ImportRefreshActionForTest ?? (() => RefreshCalendarAsync()), "CSV import calendar refresh failed after durable save.");
+        Status = postCommitWarning is not null
+            ? postCommitWarning
+            : preview.Errors.Count == 0
+                ? $"CSVからインポートしました: {events.Length} 件"
+                : $"CSVから有効な {events.Length} 件をインポートしました。エラー {preview.Errors.Count} 件。";
+        return new CalendarCsvImportResult(events, preview.Errors) { PostCommitWarning = postCommitWarning };
     }
 
     public Task<FavGCalImportAnalysis> AnalyzeFavGCalSchedulerImportAsync(string sourceFolder)
@@ -140,15 +146,36 @@ public sealed partial class MainViewModel
         }
 
         var result = await _favGCalImportService.ImportAsync(options);
+        var postCommitWarnings = new List<string>();
         if (options.ImportSettings)
         {
-            await SaveApplicationSettingsAsync(CreateSettingsSnapshot());
+            var warning = await CapturePostCommitFailureAsync(
+                ImportSettingsActionForTest ?? (() => SaveApplicationSettingsAsync(CreateSettingsSnapshot())),
+                "Legacy import settings save failed after event data was committed.");
+            if (warning is not null) postCommitWarnings.Add("予定データは保存済みですが、旧設定の保存に失敗しました。予定を再取込せず、設定を確認してください。");
         }
 
-        await ReloadAvailableCalendarsCoreAsync();
-        await RefreshCalendarAsync();
-        Status = $"FavGCalSchedulerデータを取り込みました: 追加 {result.ImportedCount} 件、既存紐付け {result.LinkedExistingGoogleCount} 件、重複スキップ {result.SkippedDuplicateCount} 件、ToDo内容修復 {result.CorrectedTodoDescriptionCount} 件";
-        return result;
+        var reloadWarning = await CapturePostCommitFailureAsync(
+            ImportCalendarReloadActionForTest ?? (() => ReloadAvailableCalendarsCoreAsync()),
+            "Calendar list reload failed after legacy import data was committed.");
+        if (reloadWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、カレンダー一覧の更新に失敗しました。予定を再取込せず再表示してください。");
+        var refreshWarning = await CapturePostCommitFailureAsync(
+            ImportRefreshActionForTest ?? (() => RefreshCalendarAsync()),
+            "Calendar refresh failed after legacy import data was committed.");
+        if (refreshWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、画面更新に失敗しました。予定を再取込せず再表示してください。");
+
+        var postCommitWarning = postCommitWarnings.Count == 0 ? null : string.Join(Environment.NewLine, postCommitWarnings);
+        Status = postCommitWarning ?? $"FavGCalSchedulerデータを取り込みました: 追加 {result.ImportedCount} 件、既存紐付け {result.LinkedExistingGoogleCount} 件、重複スキップ {result.SkippedDuplicateCount} 件、ToDo内容修復 {result.CorrectedTodoDescriptionCount} 件";
+        return result with { PostCommitWarning = postCommitWarning };
+    }
+
+    private async Task<string?> CapturePostCommitFailureAsync(Func<Task> action, string logContext)
+    {
+        var failure = await FavGCalSchedulerClone.Core.Services.PostCommitActionRunner.CaptureFailureAsync(action);
+        if (failure is null) return null;
+        try { _logger?.LogError(failure, logContext); }
+        catch { /* A logging failure must not turn a committed import into an apparent rollback. */ }
+        return "データは保存済みですが画面更新に失敗しました。予定を再取込せず、画面を再表示してください。";
     }
 
     private void ApplyFavGCalSchedulerSettings(string sourceFolder)

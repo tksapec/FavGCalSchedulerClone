@@ -522,4 +522,7 @@ public sealed record FavGCalImportResult(
     int UnrestoredTodoCount,
     int ParseErrorCount,
     IReadOnlyList<string> Warnings,
-    GoogleCalendarComparisonSummary? ComparisonSummary);
+    GoogleCalendarComparisonSummary? ComparisonSummary)
+{
+    public string? PostCommitWarning { get; init; }
+}

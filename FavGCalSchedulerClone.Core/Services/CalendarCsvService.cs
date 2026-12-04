@@ -398,7 +398,10 @@ public sealed class CalendarCsvService
 }
 
 public sealed record CalendarCsvExportResult(string CsvPath, int ExportedCount);
-public sealed record CalendarCsvImportResult(IReadOnlyList<CalendarEvent> Events, IReadOnlyList<CalendarCsvImportError> Errors);
+public sealed record CalendarCsvImportResult(IReadOnlyList<CalendarEvent> Events, IReadOnlyList<CalendarCsvImportError> Errors)
+{
+    public string? PostCommitWarning { get; init; }
+}
 public sealed record CalendarCsvImportError(int RowNumber, string Message);
 
 public sealed class CalendarCsvImportPreview

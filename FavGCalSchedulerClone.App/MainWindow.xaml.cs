@@ -1030,15 +1030,20 @@ public partial class MainWindow : Window
                 importValidRows: approveRows,
                 markImportedDirty: createGoogleEvents,
                 createNewGoogleEvents: createGoogleEvents);
+            var postCommitWarning = string.IsNullOrWhiteSpace(result.PostCommitWarning)
+                ? ""
+                : $"\n\n{result.PostCommitWarning}";
+            var hasPostCommitWarning = result.PostCommitWarning is not null;
             if (result.Errors.Count == 0)
             {
-                MessageBox.Show(this, $"{result.Events.Count} 件を取り込みました。", "インポート完了", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, $"{result.Events.Count} 件を取り込みました。{postCommitWarning}", "インポート完了",
+                    MessageBoxButton.OK, hasPostCommitWarning ? MessageBoxImage.Warning : MessageBoxImage.Information);
                 return;
             }
 
             MessageBox.Show(
                 this,
-                $"{result.Events.Count} 件を取り込みました。\n\nエラーがある行:\n{FormatImportErrors(result.Errors)}",
+                $"{result.Events.Count} 件を取り込みました。\n\nエラーがある行:\n{FormatImportErrors(result.Errors)}{postCommitWarning}",
                 "インポート完了",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -1599,13 +1604,14 @@ public partial class MainWindow : Window
             var warningText = result.Warnings.Count == 0
                 ? ""
                 : "\n\n確認事項:\n" + string.Join("\n", result.Warnings.Take(20));
+            var postCommitWarning = string.IsNullOrWhiteSpace(result.PostCommitWarning) ? "" : $"\n\n{result.PostCommitWarning}";
 
             MessageBox.Show(
                 this,
-                $"取り込みが完了しました。\n\n追加: {result.ImportedCount} 件\n既存紐付け: {result.LinkedExistingGoogleCount} 件\n重複スキップ: {result.SkippedDuplicateCount} 件\nラベル色補正: {result.CorrectedColorCount} 件\nToDo内容修復: {result.CorrectedTodoDescriptionCount} 件\n復元不能ToDo: {result.UnrestoredTodoCount} 件\n解析エラー: {result.ParseErrorCount} 件{warningText}{comparisonText}",
+                $"取り込みが完了しました。\n\n追加: {result.ImportedCount} 件\n既存紐付け: {result.LinkedExistingGoogleCount} 件\n重複スキップ: {result.SkippedDuplicateCount} 件\nラベル色補正: {result.CorrectedColorCount} 件\nToDo内容修復: {result.CorrectedTodoDescriptionCount} 件\n復元不能ToDo: {result.UnrestoredTodoCount} 件\n解析エラー: {result.ParseErrorCount} 件{warningText}{postCommitWarning}{comparisonText}",
                 "FavGCalSchedulerデータ移行",
                 MessageBoxButton.OK,
-                result.ParseErrorCount == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                result.ParseErrorCount == 0 && result.PostCommitWarning is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {

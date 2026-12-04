@@ -151,6 +151,46 @@ public sealed class CalendarCsvServiceTests
         Assert.True((await repository.FindEventByIdAsync(imported.Id))!.IsDirty);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ConfirmCsvImportAsync_ReportsRefreshFailureAfterCommitWithoutRetryingSave(
+        bool createNewGoogleEvents,
+        int expectedIntentCount)
+    {
+        using var directory = new TempDirectory();
+        var dbPath = Path.Combine(directory.Path, "calendar.db");
+        var csvPath = Path.Combine(directory.Path, "events.csv");
+        await File.WriteAllTextAsync(csvPath, string.Join(Environment.NewLine,
+        [
+            string.Join(",", CalendarCsvService.Headers),
+            "post-commit import,synthetic,,2026-05-16T09:00:00+09:00,2026-05-16T10:00:00+09:00,false,primary,,,,"
+        ]), Encoding.UTF8);
+        var repository = new CalendarRepository(dbPath);
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
+        var preview = await viewModel.PreviewCsvImportAsync(csvPath);
+        var refreshCalls = 0;
+        viewModel.ImportRefreshActionForTest = () =>
+        {
+            refreshCalls++;
+            return Task.FromException(new IOException("refresh failure sentinel"));
+        };
+
+        var result = await viewModel.ConfirmCsvImportAsync(
+            preview, importValidRows: false, markImportedDirty: createNewGoogleEvents,
+            createNewGoogleEvents: createNewGoogleEvents);
+
+        Assert.Single(result.Events);
+        Assert.Contains("保存済み", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.DoesNotContain("refresh failure sentinel", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.Contains("保存済み", viewModel.Status, StringComparison.Ordinal);
+        Assert.Equal(1, refreshCalls);
+        Assert.Single(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+        Assert.Equal(expectedIntentCount,
+            (await repository.LoadSyncCreateOperationsAsync()).Count);
+    }
+
     [Fact]
     public async Task ExportCurrentYearCsvAsync_ExportsOnlyVisibleYear()
     {
