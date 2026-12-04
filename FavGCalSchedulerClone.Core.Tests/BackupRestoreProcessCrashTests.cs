@@ -21,6 +21,7 @@ public sealed class BackupRestoreProcessCrashTests
         var targetPath = Path.Combine(directory, "target.db");
         var backupPath = Path.Combine(directory, "backup.zip");
         var signalPath = Path.Combine(directory, "crash.signal");
+        var assemblyMarker = Path.Combine(directory, "child-assembly.txt");
         try
         {
             var source = new CalendarRepository(sourcePath);
@@ -35,12 +36,14 @@ public sealed class BackupRestoreProcessCrashTests
             var walContents = new byte[] { 0x31, 0x32, 0x33 };
             var shmContents = new byte[] { 0x41, 0x42, 0x43 };
 
-            using var process = StartCrashProbe(directory, targetPath, backupPath, signalPath, stage, walContents, shmContents);
+            using var process = StartCrashProbe(directory, targetPath, backupPath, signalPath, assemblyMarker, stage, walContents, shmContents);
             try
             {
                 var signaled = await WaitForFileOrExitAsync(signalPath, process, TimeSpan.FromSeconds(45));
                 var output = process.HasExited ? await ReadOutputAsync(process) : "";
                 Assert.True(signaled, $"Restore probe did not reach stage '{stage}'. {output}");
+                Assert.Equal(Path.GetFullPath(typeof(BackupRestoreProcessCrashTests).Assembly.Location),
+                    Path.GetFullPath(await File.ReadAllTextAsync(assemblyMarker)));
                 process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             }
@@ -103,16 +106,18 @@ public sealed class BackupRestoreProcessCrashTests
         var backupPath = Environment.GetEnvironmentVariable("FAVGCAL_RESTORE_CRASH_BACKUP")!;
         var signalPath = Environment.GetEnvironmentVariable("FAVGCAL_RESTORE_CRASH_SIGNAL")!;
         var stage = Environment.GetEnvironmentVariable("FAVGCAL_RESTORE_CRASH_STAGE")!;
+        var assemblyMarker = Environment.GetEnvironmentVariable("FAVGCAL_RESTORE_CRASH_ASSEMBLY_MARKER")!;
+        await File.WriteAllTextAsync(assemblyMarker, typeof(BackupRestoreProcessCrashTests).Assembly.Location);
         await new BackupService(fileOperations: new CrashBoundaryFileOperations(databasePath, signalPath, stage))
             .RestoreBackupAsync(backupPath, databasePath);
         throw new InvalidOperationException("The configured restore crash boundary was not reached.");
     }
 
     private static Process StartCrashProbe(string directory, string databasePath, string backupPath,
-        string signalPath, string stage, byte[] walContents, byte[] shmContents)
+        string signalPath, string assemblyMarker, string stage, byte[] walContents, byte[] shmContents)
     {
         var root = FindRepositoryRoot();
-        var projectPath = Path.Combine(root, "FavGCalSchedulerClone.Core.Tests", "FavGCalSchedulerClone.Core.Tests.csproj");
+        var testAssemblyPath = Path.GetFullPath(typeof(BackupRestoreProcessCrashTests).Assembly.Location);
         var dotnetName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
         var dotnetPath = Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? "", dotnetName);
         if (!File.Exists(dotnetPath)) dotnetPath = dotnetName;
@@ -124,19 +129,15 @@ public sealed class BackupRestoreProcessCrashTests
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add("test");
-        startInfo.ArgumentList.Add(projectPath);
-        startInfo.ArgumentList.Add("--no-build");
-        startInfo.ArgumentList.Add("--no-restore");
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add("Release");
-        startInfo.ArgumentList.Add("--filter");
-        startInfo.ArgumentList.Add("FullyQualifiedName~RestoreCrashProbe_ChildModeBlocksAfterConfiguredSwapBoundary");
+        startInfo.ArgumentList.Add("vstest");
+        startInfo.ArgumentList.Add(testAssemblyPath);
+        startInfo.ArgumentList.Add("--TestCaseFilter:FullyQualifiedName~RestoreCrashProbe_ChildModeBlocksAfterConfiguredSwapBoundary");
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_PROBE"] = "1";
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_DB"] = databasePath;
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_BACKUP"] = backupPath;
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_SIGNAL"] = signalPath;
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_STAGE"] = stage;
+        startInfo.Environment["FAVGCAL_RESTORE_CRASH_ASSEMBLY_MARKER"] = assemblyMarker;
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_WAL"] = Convert.ToBase64String(walContents);
         startInfo.Environment["FAVGCAL_RESTORE_CRASH_SHM"] = Convert.ToBase64String(shmContents);
         return Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start isolated restore probe process.");
