@@ -368,7 +368,7 @@ public class GoogleCalendarSyncEngine
                 continue;
             }
 
-            var selectedDirty = dirtyEvents
+            var selectedDirty = calendarDirty
                 .Where(item => item.CalendarId == calendarId && localIds.Contains(item.Id))
                 .ToArray();
             var remoteLookup = await LoadRemoteEventsForDirtyAsync(client, calendarId, selectedDirty, failures, cancellationToken);

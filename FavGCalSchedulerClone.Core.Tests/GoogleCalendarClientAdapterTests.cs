@@ -376,6 +376,86 @@ public sealed class GoogleCalendarClientAdapterTests
         }
     }
 
+    [Fact]
+    public async Task SyncDirtyEventsAsync_UsesRefreshedEventAfterUnknownCreateRecovery()
+    {
+        using var tempDirectory = new TestTempDirectory("selected-sync-recovery-snapshot");
+        var repository = new CalendarRepository(Path.Combine(tempDirectory.RootPath, "sync.db"));
+        await repository.InitializeAsync();
+        var local = new CalendarEvent
+        {
+            Id = "selected-recovery-event",
+            CalendarId = "calendar-id",
+            Title = "before local edit",
+            Start = new DateTimeOffset(2026, 10, 5, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 10, 5, 10, 0, 0, TimeSpan.Zero)
+        };
+        var pending = SyncCreateOperation.CreatePending(local,
+            System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(local)));
+        await repository.SaveNewEventWithCreateOperationAsync(local, pending);
+        var storedPending = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        var bindingId = Guid.NewGuid().ToString("N");
+        var payload = GoogleEventMapper.ToGoogleEvent(local);
+        payload.Id = storedPending.OperationId;
+        payload.ExtendedProperties = new Event.ExtendedPropertiesData
+        {
+            Private__ = new Dictionary<string, string>
+            {
+                ["favgcalschedulerclone_operation_marker"] = storedPending.Marker
+            }
+        };
+        var ready = storedPending with
+        {
+            State = SyncCreateOperationState.Ready,
+            AccountBindingId = bindingId,
+            CalendarId = "calendar-id",
+            RemoteEventId = storedPending.OperationId,
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(payload)
+        };
+        Assert.True(await repository.TryPrepareSyncCreateOperationAsync(ready,
+            storedPending.UpdatedAtUtcTicks, storedPending.LocalRevisionUtcTicks));
+        var storedReady = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.True(await repository.TryUpdateSyncCreateOperationAsync(
+            storedReady with { State = SyncCreateOperationState.InFlight }, storedReady.UpdatedAtUtcTicks));
+        var inFlight = Assert.Single(await repository.LoadSyncCreateOperationsAsync(local.Id));
+        Assert.True(await repository.TryUpdateSyncCreateOperationAsync(
+            inFlight with { State = SyncCreateOperationState.OutcomeUnknown }, inFlight.UpdatedAtUtcTicks));
+
+        var edited = (await repository.FindEventByIdAsync(local.Id))!;
+        edited.Title = "after local edit";
+        await repository.SaveEventAsync(edited);
+        var remote = System.Text.Json.JsonSerializer.Deserialize<Event>(ready.PayloadJson)!;
+        remote.ETag = "etag-recovered";
+        var api = new RecoverySyncApi(remote);
+        var oauthPath = Path.Combine(tempDirectory.RootPath, "client_secret.json");
+        await File.WriteAllTextAsync(oauthPath, "{}");
+        var settings = new AppSettings
+        {
+            OAuthClientJsonPath = oauthPath,
+            ActiveCalendarId = "calendar-id",
+            VisibleCalendarIds = ["calendar-id"],
+            SyncConflictPolicy = SyncConflictPolicy.PreferLocal,
+            GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(bindingId, "calendar-id", DateTimeOffset.UtcNow)
+        };
+
+        var logger = new TestSyncLogger();
+        var engine = new GoogleCalendarSyncEngine(repository, api, logger);
+        var result = await engine.SyncDirtyEventsAsync(
+            settings, new HashSet<string>(StringComparer.Ordinal) { local.Id });
+
+        var diagnostics = await engine.LoadDiagnosticsAsync(settings);
+        Assert.True(result.Pushed == 1, result.SummaryText + " " + string.Join("; ", diagnostics.Failures.Select(item => item.FailureReason))
+            + $" reads={api.RecoveryReads}, updates={api.UpdateCalls}, logged={string.Join(";", logger.Errors.Select(item => item.Exception.Message))}");
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(2, api.RecoveryReads);
+        Assert.Equal(1, api.UpdateCalls);
+        Assert.Equal(0, api.InsertCalls);
+        var final = (await repository.FindEventByIdAsync(local.Id))!;
+        Assert.Equal(ready.OperationId, final.GoogleEventId);
+        Assert.False(final.IsDirty);
+        Assert.Equal("after local edit", api.RemoteEvent.Summary);
+    }
+
     private sealed class FakeHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public ConfigurableHttpClient CreateHttpClient(CreateHttpClientArgs args)
@@ -601,6 +681,60 @@ public sealed class GoogleCalendarClientAdapterTests
         public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(DefaultEventColorPalette.All);
         public Task ClearTokensAsync() => Task.CompletedTask;
+    }
+
+    private sealed class RecoverySyncApi(Event remoteEvent) : IGoogleCalendarApi, IConditionalGoogleCalendarClient
+    {
+        public Event RemoteEvent { get; private set; } = remoteEvent;
+        public int RecoveryReads { get; private set; }
+        public int UpdateCalls { get; private set; }
+        public int InsertCalls { get; private set; }
+
+        public Task<IGoogleCalendarClient> CreateClientAsync(string clientJsonPath, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IGoogleCalendarClient>(this);
+        public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(DefaultEventColorPalette.All);
+        public Task ClearTokensAsync() => Task.CompletedTask;
+        public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new("calendar-id", "Synthetic primary", IsPrimary: true)]);
+        public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GoogleCalendarInfo("calendar-id", "Synthetic primary", IsPrimary: true));
+        public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
+        {
+            InsertCalls++;
+            return Task.FromResult(googleEvent);
+        }
+        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken = default)
+        {
+            UpdateCalls++;
+            googleEvent.Id = eventId;
+            googleEvent.ETag = "etag-updated";
+            RemoteEvent = googleEvent;
+            return Task.FromResult(googleEvent);
+        }
+        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent,
+            CancellationToken cancellationToken, string? ifMatchETag) =>
+            UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken);
+        public Task DeleteEventConditionallyAsync(string calendarId, string eventId, string ifMatchETag,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
+        {
+            RecoveryReads++;
+            return Task.FromResult(RemoteEvent);
+        }
+        public Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GoogleEventPage([], null, null));
+        public Task<IReadOnlyList<Event>> ListInstancesAsync(string calendarId, string recurringEventId,
+            DateTimeOffset timeMin, DateTimeOffset timeMax, bool showDeleted, int maxResults,
+            CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Event>>([]);
+    }
+
+    private sealed class TestSyncLogger : IAppLogger
+    {
+        public List<(Exception Exception, string Context)> Errors { get; } = [];
+        public void LogError(Exception exception, string context) => Errors.Add((exception, context));
+        public void LogInfo(string message) { }
     }
 
     private sealed class SyncInstancesHandler : HttpMessageHandler
