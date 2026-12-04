@@ -92,6 +92,17 @@ try {
     }
     if ('nested declared license' -notin $collisionTexts -or 'root supplemental license' -notin $collisionTexts) { throw 'one of the same-name license documents was lost' }
 
+    if ($IsLinux) {
+        $caseCollisionPath = Write-Nuspec $rootA 'case.collision/1.0' '<package><metadata><id>Case.Collision</id><version>1.0</version><license type="file">LICENSE.txt</license></metadata></package>'
+        Set-Content -LiteralPath (Join-Path $caseCollisionPath 'LICENSE.txt') -Value 'uppercase license fixture' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $caseCollisionPath 'license.txt') -Value 'lowercase notice fixture' -Encoding utf8
+        $caseCollisionMetadata = Resolve-NuGetLicenseMetadata $assets 'Case.Collision/1.0' ([pscustomobject]@{ type = 'package'; path = 'case.collision/1.0' })
+        $caseCollisionDocuments = Copy-ReleasePackageLicenseDocuments -PackageId 'Case.Collision' -Version '1.0' -LicenseMetadata $caseCollisionMetadata -DestinationRoot $outputRoot -SpdxDirectory $spdxRoot
+        $caseCollisionTexts = @($caseCollisionDocuments | ForEach-Object { (Get-Content -LiteralPath (Join-Path $outputRoot $_.path) -Raw).Trim() })
+        if ($caseCollisionDocuments.Count -ne 2 -or @($caseCollisionDocuments.path | ForEach-Object { [IO.Path]::GetFileName($_) } | Select-Object -Unique).Count -ne 2) { throw 'case-only license document names collided in Windows package output' }
+        if ('uppercase license fixture' -notin $caseCollisionTexts -or 'lowercase notice fixture' -notin $caseCollisionTexts) { throw 'case-only source documents did not both survive collection' }
+    }
+
     $firstPackage = Write-Nuspec $rootA 'duplicate.one/1.0' '<package><metadata><id>Duplicate.One</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
     $secondPackage = Write-Nuspec $rootB 'duplicate.two/1.0' '<package><metadata><id>Duplicate.Two</id><version>1.0</version><license type="file">LICENSE</license></metadata></package>'
     Set-Content -LiteralPath (Join-Path $firstPackage 'LICENSE') -Value 'license one' -Encoding utf8
