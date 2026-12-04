@@ -154,6 +154,9 @@ LinuxではWPFアプリの表示、Windows通知、DPAPI、タスクトレイは
 
 ## 個人利用 ZIP の作成
 
+配布スクリプトには PowerShell 7 (pwsh) が必要です。Windows PowerShell 5.1 では実行できません。
+PowerShell 7 を起動してから、以下を実行してください。
+
 ```powershell
 .\scripts\publish-release.ps1
 Compress-Archive -Path .\publish\* -DestinationPath .\FavGCalSchedulerClone-win-x64.zip -Force

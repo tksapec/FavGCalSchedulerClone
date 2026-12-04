@@ -33,6 +33,16 @@ public sealed class PublishReleaseScriptTests
     }
 
     [Fact]
+    public async Task PublishScript_DeclaresPowerShell7BeforeChangingOutput()
+    {
+        var script = await File.ReadAllTextAsync(ScriptPath);
+
+        Assert.StartsWith("#requires -Version 7.0", script.TrimStart('\uFEFF'));
+        var readme = await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(ScriptPath))!, "README.md"));
+        Assert.Contains("PowerShell 7", readme);
+    }
+
+    [Fact]
     public async Task PublishScript_UsesUniqueProjectSeparatedArtifactsDirectory()
     {
         var script = await File.ReadAllTextAsync(ScriptPath);
