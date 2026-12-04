@@ -2193,12 +2193,15 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         }
 
         var released = 0;
+        DatabaseRestoreConnectionLease? coordinationLease = null;
         void ReleaseConnection()
         {
             if (Interlocked.Exchange(ref released, 1) != 0)
             {
                 return;
             }
+
+            Interlocked.Exchange(ref coordinationLease, null)?.Dispose();
 
             lock (_maintenanceLock)
             {
@@ -2213,17 +2216,21 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         SqliteConnection? connection = null;
         try
         {
-            DatabaseRestoreRecoveryJournal.ThrowIfPending(_databasePath);
             var directory = Path.GetDirectoryName(_databasePath);
             if (!string.IsNullOrWhiteSpace(directory))
             {
                 Directory.CreateDirectory(directory);
             }
 
+            coordinationLease = DatabaseRestoreCoordination.EnterConnection(_databasePath);
+
             connection = new SqliteConnection(new SqliteConnectionStringBuilder
             {
                 DataSource = _databasePath,
-                DefaultTimeout = 10
+                DefaultTimeout = 10,
+                // A coordinator lease must cover the native SQLite file-handle lifetime.
+                // Pooling would keep that handle alive after this logical connection closes.
+                Pooling = false
             }.ToString());
             connection.StateChange += (_, args) =>
             {

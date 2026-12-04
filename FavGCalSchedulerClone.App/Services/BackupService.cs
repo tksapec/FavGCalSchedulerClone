@@ -39,6 +39,7 @@ public sealed class BackupService
 
         try
         {
+            using var sourceLease = DatabaseRestoreCoordination.EnterConnection(databasePath);
             await CreateConsistentDatabaseCopyAsync(databasePath, tempDatabasePath, cancellationToken);
             var databaseBytes = new FileInfo(tempDatabasePath).Length;
             if (databaseBytes > _limits.MaximumDatabaseBytes)
@@ -123,6 +124,7 @@ public sealed class BackupService
         var restoreJournalCreated = false;
         var preserveRecoveryArtifacts = false;
         var newDatabaseInstalled = false;
+        DatabaseRestoreExclusiveLease? restoreCoordinationLease = null;
 
         try
         {
@@ -140,6 +142,7 @@ public sealed class BackupService
             }
 
             await ValidateRestoredDatabaseAsync(tempRestorePath, cancellationToken);
+            restoreCoordinationLease = await DatabaseRestoreCoordination.EnterRestoreAsync(databasePath, cancellationToken);
             await PrepareRestoredDatabaseAsync(tempRestorePath, preparedRestorePath, databasePath, cancellationToken);
             SqliteConnection.ClearAllPools();
             _fileOperations.BeforeSwap(databasePath);
@@ -249,6 +252,8 @@ public sealed class BackupService
                 TryDeleteSqliteFiles(tempRestorePath);
                 TryDeleteSqliteFiles(preparedRestorePath);
             }
+
+            restoreCoordinationLease?.Dispose();
         }
     }
 

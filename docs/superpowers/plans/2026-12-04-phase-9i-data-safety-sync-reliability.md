@@ -57,9 +57,9 @@
 
 **Files:** BackupService, CalendarRepository initialization/open, maintenance gate/journal and single-instance boundary, deterministic process/barrier tests.
 
-- [ ] Reproduce or refute TOCTOU between restore marker validation and another repository/process opening or writing the DB.
-- [ ] Cover DB/WAL/SHM, active read/write, journal, rollback, simultaneous restore and cancellation; retain lock ordering and fail-closed behavior.
-- [ ] Keep OS-specific file-lock/ACL/power-loss claims separate.
+- [x] Reproduced the connection/restore race boundary with a separate .NET probe process holding a shared lease while restore acquisition timed out; killing that child released the stale lease, and restore proceeded. Added a production-path barrier test proving `BackupService` blocks new repository initialization during the swap.
+- [x] Added process-wide named mutex + shared connection leases + exclusive restore intent. Repository native handles are not pooled so lease lifetime equals SQLite handle lifetime. Covered restore wait/cancellation, dead-process lease recovery, concurrent restore rejection, new-connection fail-closed behavior, live backup swap, and successful post-swap reopen; existing DB/WAL/SHM crash/recovery suite remained green.
+- [x] Release targeted restore suite: 9 passed/0 failed; Debug coordination + crash probe suite: 7 passed/0 failed; solution Release cross-build 0 warnings/errors. Linux process/file-lock behavior was executed. Windows-specific sharing/ACL behavior and power loss remain separate acceptance items; external SQLite clients that bypass repository coordination are not controlled.
 
 ### Task 5: I9-05 Search CTS lifetime
 
