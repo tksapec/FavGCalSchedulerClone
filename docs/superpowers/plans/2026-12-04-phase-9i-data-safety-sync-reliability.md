@@ -81,9 +81,10 @@
 
 **Files:** reminder diagnostics persistence/log/debug/UI/export/backup paths, production formatter/SQLite tests.
 
-- [ ] Trace which fields are local-only vs shared export and reproduce title/body/token/path/email/CRLF sentinel leakage.
-- [ ] Retain actionable allowlisted categories while preventing unnecessary secret/content persistence; do not delete/migrate records wholesale.
-- [ ] Keep Windows ACL/DPAPI runtime acceptance separate.
+- [x] Traced the production notifier failure path into `reminder:last-error`, delivery-attempt `LastError`, history `DeliveryError`/`SoundError`, reminder snapshot candidates and Debug output. Confirmed titles, event/calendar IDs, times and reminder state are locally persisted for Notification Center display/review; no reminder diagnostics share-export route exists. Full database backups include this local state.
+- [x] Added fixed, actionable allowlisted exception categories and SQLite error-code mapping. Arbitrary notifier exception text, sound file paths, toast status and sound status details are not persisted/logged. Legacy free-form error fields are masked on history/diagnostic load without removing records or deleting local event context. Sound failure enums continue to identify missing/failed sound.
+- [x] Added synthetic production-service tests with title/body/token/path/email/CRLF sentinels and legacy DB rows. New error fields contain no sentinels while title/calendar context remains local; legacy history row is retained and the raw DB value is unchanged until normal record rewrite. Targeted notification/recovery/privacy tests: 15 passed/0 failed. Release cross-build: 0 warnings/0 errors.
+- [x] Windows profile ACL/DPAPI and actual WPF sound playback remain Windows acceptance items; no reminder share exporter is present in the current source.
 
 ### Final gate
 

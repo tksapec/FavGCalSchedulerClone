@@ -105,7 +105,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
     private async Task StopWithoutThrowAsync()
     {
         try { await StopAsync(); }
-        catch (Exception exception) { Debug.WriteLine(exception); }
+        catch (Exception) { Debug.WriteLine("通知監視の停止処理でエラーが発生しました。"); }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -176,6 +176,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                 var persisted = JsonSerializer.Deserialize<ReminderMonitoringSnapshot>(json);
                 if (persisted is not null)
                 {
+                    persisted = SanitizePersistedDiagnostics(persisted);
                     _lastDiagnosticsSavedAt = persisted.LastCheckAt;
                     _lastPersistedDiagnosticsSignature = CreateDiagnosticsSignature(persisted);
                     if (_diagnostics.LastCheckAt is null || persisted.LastCheckAt > _diagnostics.LastCheckAt)
@@ -184,9 +185,9 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     }
                 }
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
-                Debug.WriteLine(ex);
+                _diagnostics = _diagnostics with { LastError = "通知診断データを読み取れません。次回判定で更新します。" };
             }
         }
 
@@ -198,7 +199,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         }
         catch (InvalidDataException exception)
         {
-            _diagnostics = _diagnostics with { LastError = exception.Message };
+            _diagnostics = _diagnostics with { LastError = ReminderDiagnosticText.ForException(exception) };
             return _diagnostics;
         }
         _diagnostics = _diagnostics with
@@ -237,17 +238,16 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
             var currentTime = _timeProvider.GetLocalNow();
-            var error = $"{currentTime:O} {ex}";
+            var error = ReminderDiagnosticText.ForException(ex);
             _diagnostics = _diagnostics with { LastError = error, NextCheckAt = _isRunning ? currentTime.Add(CheckInterval) : null };
             try
             {
                 await _repository.SaveSettingValueAsync(ReminderLastErrorKey, error);
             }
-            catch (Exception persistenceException)
+            catch (Exception)
             {
-                Debug.WriteLine(persistenceException);
+                Debug.WriteLine("通知エラーの保存に失敗しました。");
             }
 
             await SaveDiagnosticsSafelyAsync();
@@ -587,7 +587,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                         };
                     }
                     await AddHistoryAsync(notification, current, null, deliverySucceeded: false, deliveryMethod: result.DeliveryMethod, result.UsedMessageBoxFallback, result.MessageBoxRole, result.ToastVerified, result.ToastStatus, result.SoundStatus, result.SoundError, deliveryError: result.ErrorMessage);
-                    await _repository.SaveSettingValueAsync(ReminderLastErrorKey, $"{current:O} {result.ErrorMessage}");
+                    await _repository.SaveSettingValueAsync(ReminderLastErrorKey, result.ErrorMessage);
                 }
             }
 
@@ -598,7 +598,8 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                 await _repository.SaveSettingValueAsync(ReminderLastErrorKey, null);
             }
 
-            var lastError = await _repository.LoadSettingValueAsync(ReminderLastErrorKey);
+            var lastError = SanitizeOptionalPersistedError(
+                await _repository.LoadSettingValueAsync(ReminderLastErrorKey));
             _diagnostics = new ReminderMonitoringSnapshot(
                 _isRunning, _startedAt, current, _isRunning ? current.Add(CheckInterval) : null,
                 storedEvents.Count, expandedEvents.Count, reminderConfiguredCount, noReminderCount, expandedEvents.Count,
@@ -687,7 +688,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             }
 
             try { await SaveDiagnosticsAsync(force: true, current); }
-            catch (Exception exception) { Debug.WriteLine(exception); }
+            catch (Exception) { Debug.WriteLine("通知監視の停止処理でエラーが発生しました。"); }
         }
         finally
         {
@@ -707,11 +708,12 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         {
             return (JsonSerializer.Deserialize<List<ReminderHistoryItem?>>(json) ?? [])
                 .OfType<ReminderHistoryItem>()
+                .Select(SanitizePersistedHistoryItem)
                 .ToArray();
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine("通知履歴の保存データを読み取れません。");
             return [];
         }
     }
@@ -815,7 +817,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     soundStatus: result.SoundStatus,
                     soundError: result.SoundError,
                     deliveryError: result.ErrorMessage);
-                await _repository.SaveSettingValueAsync(ReminderLastErrorKey, $"{current:O} {result.ErrorMessage}");
+                await _repository.SaveSettingValueAsync(ReminderLastErrorKey, result.ErrorMessage);
             }
 
             _diagnostics = _diagnostics with
@@ -859,7 +861,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         await AddHistoryAsync(notification, current, null, result.Succeeded, result.DeliveryMethod, result.UsedMessageBoxFallback, result.MessageBoxRole, result.ToastVerified, result.ToastStatus, result.SoundStatus, result.SoundError, result.ErrorMessage);
         if (!result.Succeeded)
         {
-            await _repository.SaveSettingValueAsync(ReminderLastErrorKey, $"{current:O} {result.ErrorMessage}");
+            await _repository.SaveSettingValueAsync(ReminderLastErrorKey, result.ErrorMessage);
         }
 
         return new ReminderTestNotificationResult(
@@ -921,9 +923,9 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         {
             await CheckDueRemindersAsync();
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            Debug.WriteLine(exception);
+            Debug.WriteLine("通知タイマーの処理でエラーが発生しました。");
         }
     }
 
@@ -952,9 +954,10 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             }
 
             var metadata = notifier as IReminderNotifierMetadata;
+            var soundStatus = metadata?.SoundStatus ?? ReminderSoundStatus.NotConfigured;
             return dispatched
-                ? ReminderDeliveryResult.Success(metadata?.DeliveryMethodName ?? notifier?.GetType().Name ?? "ReminderTriggered", metadata?.UsedMessageBoxFallback ?? false, metadata?.MessageBoxRole ?? MessageBoxNotificationRole.None, metadata?.ToastVerified ?? false, metadata?.ToastStatus, metadata?.SoundStatus ?? ReminderSoundStatus.NotConfigured, metadata?.SoundError)
-                : ReminderDeliveryResult.Failure("none", "No reminder notifier is configured.");
+                ? ReminderDeliveryResult.Success(metadata?.DeliveryMethodName ?? notifier?.GetType().Name ?? "ReminderTriggered", metadata?.UsedMessageBoxFallback ?? false, metadata?.MessageBoxRole ?? MessageBoxNotificationRole.None, metadata?.ToastVerified ?? false, ReminderDiagnosticText.SanitizeToastStatus(metadata?.ToastStatus), soundStatus, ReminderDiagnosticText.SanitizeSoundError(soundStatus))
+                : ReminderDeliveryResult.Failure("none", "通知方法が設定されていません。通知設定を確認してください。");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -962,10 +965,19 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine("通知の表示処理に失敗しました。詳細な例外内容は記録しません。");
             var notifier = notifierOverride ?? _notifier;
             var metadata = notifier as IReminderNotifierMetadata;
-            return ReminderDeliveryResult.Failure(metadata?.DeliveryMethodName ?? notifier?.GetType().Name ?? "unknown", ex.Message, metadata?.UsedMessageBoxFallback ?? false, metadata?.MessageBoxRole ?? MessageBoxNotificationRole.None, metadata?.ToastVerified ?? false, metadata?.ToastStatus, metadata?.SoundStatus ?? ReminderSoundStatus.NotConfigured, metadata?.SoundError);
+            var soundStatus = metadata?.SoundStatus ?? ReminderSoundStatus.NotConfigured;
+            return ReminderDeliveryResult.Failure(
+                metadata?.DeliveryMethodName ?? notifier?.GetType().Name ?? "unknown",
+                ReminderDiagnosticText.ForException(ex),
+                metadata?.UsedMessageBoxFallback ?? false,
+                metadata?.MessageBoxRole ?? MessageBoxNotificationRole.None,
+                metadata?.ToastVerified ?? false,
+                ReminderDiagnosticText.SanitizeToastStatus(metadata?.ToastStatus),
+                soundStatus,
+                ReminderDiagnosticText.SanitizeSoundError(soundStatus));
         }
     }
 
@@ -1112,6 +1124,30 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         return minutes.Length == 0 ? "" : string.Join(", ", minutes.Select(item => $"{item}分前"));
     }
 
+    private static ReminderMonitoringSnapshot SanitizePersistedDiagnostics(ReminderMonitoringSnapshot snapshot) => snapshot with
+    {
+        LastError = SanitizeOptionalPersistedError(snapshot.LastError),
+        Candidates = snapshot.Candidates.Select(item => item with
+        {
+            ErrorMessage = SanitizeOptionalPersistedError(item.ErrorMessage)
+        }).ToArray(),
+        PendingDeliveryAttempts = snapshot.PendingDeliveryAttempts.Select(item => item with
+        {
+            LastError = SanitizeOptionalPersistedError(item.LastError)
+        }).ToArray()
+    };
+
+    private static ReminderHistoryItem SanitizePersistedHistoryItem(ReminderHistoryItem item)
+    {
+        item.DeliveryError = SanitizeOptionalPersistedError(item.DeliveryError);
+        item.SoundError = ReminderDiagnosticText.SanitizeSoundError(item.SoundStatus);
+        item.ToastStatus = ReminderDiagnosticText.SanitizeToastStatus(item.ToastStatus);
+        return item;
+    }
+
+    private static string? SanitizeOptionalPersistedError(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : ReminderDiagnosticText.SanitizePersistedError(value);
+
     private async Task SaveDiagnosticsAsync(bool force = false, DateTimeOffset? current = null)
     {
         var savedAt = current ?? _timeProvider.GetLocalNow();
@@ -1136,9 +1172,9 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         {
             await SaveDiagnosticsAsync(force: true);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine("通知診断の保存に失敗しました。");
         }
     }
 
@@ -1251,6 +1287,12 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             }
 
             ReminderDeliveryLedger.Validate(attempts);
+            foreach (var (key, attempt) in attempts.ToArray())
+            {
+                if (attempt.LastError is not null)
+                    attempts[key] = attempt with { LastError = ReminderDiagnosticText.SanitizePersistedError(attempt.LastError) };
+            }
+
             return attempts;
         }
         catch (InvalidDataException)
@@ -1320,7 +1362,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine("通知状態の保存データを読み取れません。");
             return new Dictionary<string, string>(StringComparer.Ordinal);
         }
     }

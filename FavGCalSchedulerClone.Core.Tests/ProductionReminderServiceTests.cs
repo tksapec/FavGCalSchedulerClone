@@ -93,7 +93,7 @@ public sealed class ProductionReminderServiceTests
             await service.CheckDueRemindersAsync(now);
 
             Assert.Equal(0, notifier.Count);
-            Assert.Contains("synthetic ledger write failure", service.CurrentDiagnostics.LastError);
+            Assert.Equal(ReminderDiagnosticText.ForException(new IOException()), service.CurrentDiagnostics.LastError);
         }
         finally { await DisposeRepositoryAsync(directory); }
     }
@@ -117,7 +117,7 @@ public sealed class ProductionReminderServiceTests
             }
 
             Assert.True(failingRepository.FailureTriggered);
-            Assert.Contains("synthetic Delivered ledger commit failure", firstServiceError);
+            Assert.Equal(ReminderDiagnosticText.ForException(new IOException()), firstServiceError);
             Assert.Equal(1, firstNotifier.Count);
             var attemptAfterFailedCommit = await LoadSingleAttemptAsync(repository);
             Assert.Equal(ReminderDeliveryAttemptState.InFlight, attemptAfterFailedCommit.State);
@@ -157,7 +157,7 @@ public sealed class ProductionReminderServiceTests
             }
 
             Assert.True(failingRepository.FailureTriggered);
-            Assert.Contains($"synthetic {settingKey} write failure", firstServiceError);
+            Assert.Equal(ReminderDiagnosticText.ForException(new IOException()), firstServiceError);
             Assert.Equal(1, firstNotifier.Count);
             Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
 

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using FavGCalSchedulerClone.Application.Services;
 
 namespace FavGCalSchedulerClone.App.Services;
 
@@ -72,7 +73,7 @@ public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifier
         if (!_fileExists(_filePath))
         {
             _lastSoundStatus = ReminderSoundStatus.MissingFile;
-            _lastSoundError = $"通知音ファイルが見つかりません: {_filePath}";
+            _lastSoundError = ReminderDiagnosticText.SanitizeSoundError(ReminderSoundStatus.MissingFile);
             return;
         }
 
@@ -81,11 +82,11 @@ public sealed class SoundReminderNotifier : IReminderNotifier, IReminderNotifier
             _playSound(_filePath, _volume);
             _lastSoundStatus = ReminderSoundStatus.Played;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             Stop();
             _lastSoundStatus = ReminderSoundStatus.Failed;
-            _lastSoundError = ex.Message;
+            _lastSoundError = ReminderDiagnosticText.SanitizeSoundError(ReminderSoundStatus.Failed);
         }
     }
 

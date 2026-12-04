@@ -58,7 +58,7 @@ public sealed class ReminderFailureContainmentRegressionTests
             var exception = await Record.ExceptionAsync(() => service.CheckDueRemindersAsync(DateTimeOffset.Now));
 
             Assert.Null(exception);
-            Assert.Contains("no such table", service.CurrentDiagnostics.LastError ?? "", StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("ローカルDB処理に失敗しました", service.CurrentDiagnostics.LastError ?? "", StringComparison.Ordinal);
         }
         finally
         {

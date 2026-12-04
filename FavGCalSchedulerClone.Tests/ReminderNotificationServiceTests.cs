@@ -752,7 +752,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
         Assert.False(success);
         var item = Assert.Single(await service.LoadHistoryAsync());
         Assert.False(item.DeliverySucceeded);
-        Assert.Contains("No reminder notifier", item.DeliveryError);
+        Assert.Contains("通知方法が設定されていません", item.DeliveryError);
     }
 
     [Fact]
@@ -788,7 +788,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
         Assert.True(item.ToastVerified);
         Assert.Equal("Ready", item.ToastStatus);
         Assert.Equal(ReminderSoundStatus.Played, item.SoundStatus);
-        Assert.Equal("played", item.SoundError);
+        Assert.Null(item.SoundError);
         Assert.Contains("verified", item.DeliveryStatusText);
     }
 
@@ -808,7 +808,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
         Assert.True(result.ToastVerified);
         Assert.Equal("Ready", result.ToastStatus);
         Assert.Equal(ReminderSoundStatus.Played, result.SoundStatus);
-        Assert.Equal("played", result.SoundError);
+        Assert.Null(result.SoundError);
         Assert.Null(result.ErrorMessage);
     }
 
@@ -918,7 +918,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
 
         Assert.True(result.Succeeded);
         Assert.Equal(ReminderSoundStatus.MissingFile, result.SoundStatus);
-        Assert.Contains("notify.wav", result.SoundError);
+        Assert.DoesNotContain("notify.wav", result.SoundError ?? "", StringComparison.Ordinal);
         var item = Assert.Single(await service.LoadHistoryAsync());
         Assert.Contains("ファイルなし", item.SoundStatusText);
     }
@@ -935,7 +935,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
 
         Assert.True(result.Succeeded);
         Assert.Equal(ReminderSoundStatus.Failed, result.SoundStatus);
-        Assert.Equal("audio failed", result.SoundError);
+        Assert.DoesNotContain("audio failed", result.SoundError ?? "", StringComparison.Ordinal);
         var item = Assert.Single(await service.LoadHistoryAsync());
         Assert.Contains("再生失敗", item.SoundStatusText);
     }
