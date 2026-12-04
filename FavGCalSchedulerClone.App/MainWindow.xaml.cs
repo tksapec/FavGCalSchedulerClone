@@ -1570,16 +1570,25 @@ public partial class MainWindow : Window
             return;
         }
 
+        var analysis = dialogResult.Analysis;
+        if (analysis is null)
+        {
+            MessageBox.Show(this, "現在の移行元の解析結果を確認してから取り込んでください。", "解析が必要です",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var targetCalendarLabel = _viewModel.AvailableCalendars
+            .FirstOrDefault(calendar => string.Equals(calendar.Id, dialogResult.TargetCalendarId, StringComparison.Ordinal))?.Summary
+            ?? dialogResult.TargetCalendarId;
         var importChoice = MessageBox.Show(this,
-            "FavGCalSchedulerから取り込む未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
+            $"解析結果と取込方針を確認してください。\n\n移行元: {Path.GetFileName(dialogResult.SourceFolder)}\n検出予定: {analysis.TotalEventCount} 件\n解析エラー（除外）: {analysis.ParseErrorCount} 件\n復元不能ToDo: {analysis.UnrestoredTodoCount} 件\n対象カレンダー: {targetCalendarLabel} ({dialogResult.TargetCalendarId})\n旧設定の反映: {(dialogResult.ImportSettings ? "する" : "しない")}\n重複予定のスキップ: {(dialogResult.SkipDuplicates ? "する" : "しない")}\nGoogle既存予定との照合: {(dialogResult.VerifyGoogleEventsBeforeImport ? "する" : "しない")}\n既存色の修復: {(dialogResult.RepairExistingColors ? "する" : "しない")}\n既存ToDo内容の修復: {(dialogResult.RepairExistingTodoDescriptions ? "する" : "しない")}\n\n未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
             "FavGCalScheduler取り込み方法", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (importChoice == MessageBoxResult.Cancel) return;
         var createGoogleEvents = importChoice == MessageBoxResult.Yes;
 
         try
         {
-            await _viewModel.SetOAuthClientJsonPathAsync(dialogResult.OAuthClientJsonPath);
-            var analysis = dialogResult.Analysis ?? await _viewModel.AnalyzeFavGCalSchedulerImportAsync(dialogResult.SourceFolder);
             var defaultTarget = dialogResult.TargetCalendarId;
             var mappings = analysis.Calendars.ToDictionary(calendar => calendar.CalendarKey, _ => defaultTarget);
             var result = await _viewModel.ImportFavGCalSchedulerAsync(new FavGCalImportOptions(
@@ -1612,6 +1621,13 @@ public partial class MainWindow : Window
                 "FavGCalSchedulerデータ移行",
                 MessageBoxButton.OK,
                 result.ParseErrorCount == 0 && result.PostCommitWarning is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (FavGCalImportSourceChangedException ex)
+        {
+            var message = ex.GoogleCalendarVerificationCompleted
+                ? "Google Calendarの既存予定照合は完了しましたが、その後に移行元ファイルが変化したため移行データの保存は中止しました。照合によって既存予定が更新されている場合があります。内容を確認し、改めて解析してください。"
+                : "移行元の解析後にファイルまたは対象フォルダが変化したため、Google照合とデータ保存を開始せず中止しました。再解析して内容を確認してください。";
+            MessageBox.Show(this, message, "移行元が変更されました", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {

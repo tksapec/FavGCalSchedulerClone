@@ -17,7 +17,7 @@ internal static class FavGCalImportDialog
         window.Content = root;
 
         var sourceFolder = new TextBox { Text = request.DefaultSourceFolder };
-        var oauthPath = new TextBox { Text = request.OAuthClientJsonPath };
+        var oauthPath = new TextBox { Text = request.OAuthClientJsonPath, IsReadOnly = true };
         var comparisonZip = new TextBox { Text = "" };
         var targetCalendar = new ComboBox
         {
@@ -40,6 +40,8 @@ internal static class FavGCalImportDialog
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         FavGCalImportAnalysis? analysis = null;
+        var analysisGeneration = 0;
+        var analysisInProgress = false;
 
         void ShowImportError(string operation, Exception ex)
         {
@@ -90,19 +92,83 @@ internal static class FavGCalImportDialog
         };
 
         var analyze = new Button { Content = "解析", MinWidth = 96 };
+        var confirmImport = new Button { Content = "解析結果を確認して取り込み", MinWidth = 180, IsDefault = true, IsEnabled = false };
+        var cancelImport = new Button { Content = "キャンセル", MinWidth = 96, IsCancel = true };
+
+        sourceFolder.TextChanged += (_, _) =>
+        {
+            analysisGeneration++;
+            analysis = null;
+            confirmImport.IsEnabled = false;
+            if (analysisInProgress)
+            {
+                analyze.IsEnabled = true;
+            }
+            analysisText.Text = "移行元が変更されました。再解析して結果を確認してください。";
+        };
+
         analyze.Click += async (_, _) =>
         {
+            var requestedFolder = sourceFolder.Text;
+            var requestGeneration = ++analysisGeneration;
+            analysis = null;
+            analysisInProgress = true;
+            analyze.IsEnabled = false;
+            confirmImport.IsEnabled = false;
+            analysisText.Text = "解析しています…";
             try
             {
-                analysis = await request.AnalyzeAsync(sourceFolder.Text);
-                analysisText.Text = FormatAnalysis(analysis);
+                var completedAnalysis = await request.AnalyzeAsync(requestedFolder);
+                if (requestGeneration != analysisGeneration)
+                {
+                    return;
+                }
+
+                if (!PathsEqual(requestedFolder, sourceFolder.Text)
+                    || !PathsEqual(requestedFolder, completedAnalysis.SourceFolder))
+                {
+                    analysisText.Text = "解析中に移行元が変更されました。現在の移行元を再解析してください。";
+                    return;
+                }
+
+                analysis = completedAnalysis;
+                analysisText.Text = FormatAnalysis(completedAnalysis);
             }
             catch (Exception ex)
             {
-                analysis = null;
-                ShowImportError("解析", ex);
+                if (requestGeneration == analysisGeneration)
+                {
+                    analysis = null;
+                    ShowImportError("解析", ex);
+                }
+            }
+            finally
+            {
+                if (requestGeneration == analysisGeneration)
+                {
+                    analysisInProgress = false;
+                    analyze.IsEnabled = true;
+                    confirmImport.IsEnabled = analysis is not null;
+                }
             }
         };
+
+        confirmImport.Click += (_, args) =>
+        {
+            if (analysisInProgress || analysis is null || !PathsEqual(sourceFolder.Text, analysis.SourceFolder))
+            {
+                args.Handled = true;
+                analysis = null;
+                confirmImport.IsEnabled = false;
+                analysisText.Text = "現在の移行元の解析結果がありません。解析して内容を確認してください。";
+                return;
+            }
+
+            window.DialogResult = true;
+            args.Handled = true;
+        };
+
+        cancelImport.Click += (_, _) => window.DialogResult = false;
 
         root.Children.Add(ui.SectionHeader("移行元"));
         root.Children.Add(ui.WideField("FavGCalSchedulerフォルダ", sourceFolder));
@@ -119,7 +185,10 @@ internal static class FavGCalImportDialog
         root.Children.Add(repairExistingTodoDescriptions);
         root.Children.Add(verifyGoogle);
         root.Children.Add(ui.WideField("解析結果", analysisText));
-        root.Children.Add(ui.DialogButtons(window, "取り込み", "キャンセル"));
+        var importButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        importButtons.Children.Add(confirmImport);
+        importButtons.Children.Add(cancelImport);
+        root.Children.Add(importButtons);
 
         if (window.ShowDialog() != true)
         {
@@ -159,6 +228,25 @@ internal static class FavGCalImportDialog
         }
 
         return string.Join(Environment.NewLine, lines);
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(left.Trim()),
+                Path.GetFullPath(right.Trim()),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
     }
 }
 

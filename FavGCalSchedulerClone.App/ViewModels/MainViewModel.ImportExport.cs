@@ -6,6 +6,7 @@ using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using Microsoft.Win32;
+using FavGCalSchedulerClone.Application.Services;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
 
@@ -14,6 +15,7 @@ public sealed partial class MainViewModel
     internal Func<Task>? ImportRefreshActionForTest { get; set; }
     internal Func<Task>? ImportSettingsActionForTest { get; set; }
     internal Func<Task>? ImportCalendarReloadActionForTest { get; set; }
+    internal Func<AppSettings, IReadOnlyCollection<string>, CancellationToken, Task<int>>? ImportPullActionForTest { get; set; }
 
     public Task<CalendarCsvExportResult> ExportCurrentYearCsvAsync(string csvPath) =>
         RunExclusiveSyncDataOperationAsync(() => ExportCurrentYearCsvCoreAsync(csvPath));
@@ -97,15 +99,63 @@ public sealed partial class MainViewModel
         return _favGCalImportService.AnalyzeAsync(sourceFolder);
     }
 
-    public Task<FavGCalImportResult> ImportFavGCalSchedulerAsync(FavGCalImportOptions options) =>
-        RunExclusiveSyncDataOperationAsync(() => ImportFavGCalSchedulerCoreAsync(options));
+    public Task<FavGCalImportResult> ImportFavGCalSchedulerAsync(
+        FavGCalImportOptions options,
+        CancellationToken cancellationToken = default) =>
+        RunExclusiveSyncDataOperationAsync(() => ConfirmedImportWorkflow.RunAsync(
+            options.ConfirmedAnalysis,
+            (analysis, token) => _favGCalImportService.ValidateConfirmedAnalysisAsync(options.SourceFolder, analysis, token),
+            (analysis, token) => ImportFavGCalSchedulerAfterConfirmationAsync(options with { ConfirmedAnalysis = analysis }, token),
+            cancellationToken));
 
-    private async Task<FavGCalImportResult> ImportFavGCalSchedulerCoreAsync(FavGCalImportOptions options)
+    private async Task<FavGCalImportResult> ImportFavGCalSchedulerAfterConfirmationAsync(
+        FavGCalImportOptions options,
+        CancellationToken cancellationToken)
     {
         var mappedCalendarIds = options.CalendarMappings.Values
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+
+        var syncSettings = CreateSettingsSnapshot();
+        var verificationCompleted = false;
+        if (options.VerifyGoogleEventsBeforeImport
+            && mappedCalendarIds.Length > 0
+            && !string.IsNullOrWhiteSpace(syncSettings.OAuthClientJsonPath)
+            && File.Exists(syncSettings.OAuthClientJsonPath))
+        {
+            Status = "Googleカレンダーから既存予定を確認しています...";
+            syncSettings.SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty;
+            if (ImportPullActionForTest is { } pullForTest)
+            {
+                await pullForTest(syncSettings, mappedCalendarIds, cancellationToken);
+            }
+            else
+            {
+                await _syncService.PullAsync(syncSettings, mappedCalendarIds, cancellationToken);
+            }
+
+            verificationCompleted = true;
+        }
+
+        FavGCalImportResult result;
+        try
+        {
+            result = await _favGCalImportService.ImportAsync(options, cancellationToken);
+        }
+        catch (FavGCalImportSourceChangedException ex) when (verificationCompleted)
+        {
+            throw new FavGCalImportSourceChangedException(ex.Message, ex)
+            {
+                GoogleCalendarVerificationCompleted = true
+            };
+        }
+
+        var postCommitWarnings = new List<string>();
+        if (options.ImportSettings)
+        {
+            ApplyFavGCalSchedulerSettings(options.SourceFolder);
+        }
 
         foreach (var calendarId in mappedCalendarIds)
         {
@@ -128,32 +178,10 @@ public sealed partial class MainViewModel
             }
         }
 
-        if (options.ImportSettings)
-        {
-            ApplyFavGCalSchedulerSettings(options.SourceFolder);
-        }
-
-        await SaveOAuthPathAsync();
-        var syncSettings = CreateSettingsSnapshot();
-        if (options.VerifyGoogleEventsBeforeImport
-            && mappedCalendarIds.Length > 0
-            && !string.IsNullOrWhiteSpace(syncSettings.OAuthClientJsonPath)
-            && File.Exists(syncSettings.OAuthClientJsonPath))
-        {
-            Status = "Googleカレンダーから既存予定を確認しています...";
-            syncSettings.SyncConflictPolicy = SyncConflictPolicy.SkipLocalDirty;
-            await _syncService.PullAsync(syncSettings, mappedCalendarIds);
-        }
-
-        var result = await _favGCalImportService.ImportAsync(options);
-        var postCommitWarnings = new List<string>();
-        if (options.ImportSettings)
-        {
-            var warning = await CapturePostCommitFailureAsync(
-                ImportSettingsActionForTest ?? (() => SaveApplicationSettingsAsync(CreateSettingsSnapshot())),
-                "Legacy import settings save failed after event data was committed.");
-            if (warning is not null) postCommitWarnings.Add("予定データは保存済みですが、旧設定の保存に失敗しました。予定を再取込せず、設定を確認してください。");
-        }
+        var settingsWarning = await CapturePostCommitFailureAsync(
+            ImportSettingsActionForTest ?? SaveOAuthPathAsync,
+            "FavGCal import settings/calendar selection could not be persisted after event data was committed.");
+        if (settingsWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、設定またはカレンダー選択の保存に失敗しました。予定を再取込せず、設定を確認してください。");
 
         var reloadWarning = await CapturePostCommitFailureAsync(
             ImportCalendarReloadActionForTest ?? (() => ReloadAvailableCalendarsCoreAsync()),

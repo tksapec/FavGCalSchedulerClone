@@ -234,7 +234,7 @@ public sealed class FavGCalSchedulerImportService
                 .Select(item => SyncCreateOperation.CreatePending(item, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(item))))
                 .ToArray()
             : [];
-        await EnsureConfirmedInputsUnchangedAsync(options, analysis, cancellationToken);
+        await ValidateConfirmedAnalysisAsync(options.SourceFolder, analysis, cancellationToken);
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository,
             stagedWrites.Values,
@@ -242,6 +242,15 @@ public sealed class FavGCalSchedulerImportService
             createOperations: createOperations);
 
         return new FavGCalImportResult(imported, linked, skipped, correctedColors, correctedTodoDescriptions, analysis.UnrestoredTodoCount, parseErrors, warnings, comparisonSummary);
+    }
+
+    public Task ValidateConfirmedAnalysisAsync(
+        string sourceFolder,
+        FavGCalImportAnalysis analysis,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(analysis);
+        return EnsureConfirmedInputsUnchangedAsync(sourceFolder, analysis, cancellationToken);
     }
 
     public static string? ExtractCalendarIdFromFeedUrl(string? feedUrl)
@@ -300,24 +309,45 @@ public sealed class FavGCalSchedulerImportService
     }
 
     private static async Task EnsureConfirmedInputsUnchangedAsync(
-        FavGCalImportOptions options,
+        string sourceFolder,
         FavGCalImportAnalysis analysis,
         CancellationToken cancellationToken)
     {
-        if (!string.Equals(Path.GetFullPath(options.SourceFolder), Path.GetFullPath(analysis.SourceFolder),
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        string normalizedSource;
+        string normalizedAnalysisFolder;
+        try
         {
-            throw new InvalidDataException("解析確認後に取込元フォルダが変更されています。再解析してください。");
+            normalizedSource = Path.GetFullPath(sourceFolder);
+            normalizedAnalysisFolder = Path.GetFullPath(analysis.SourceFolder);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            throw new FavGCalImportSourceChangedException("解析確認後に取込元フォルダを確認できません。再解析してください。", ex);
         }
 
-        var currentPaths = DiscoverCalendars(options.SourceFolder)
-            .Select(item => Path.GetFullPath(item.SourcePath))
-            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        var confirmedPaths = analysis.Calendars.Select(item => Path.GetFullPath(item.SourcePath))
-            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (!string.Equals(normalizedSource, normalizedAnalysisFolder,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
+            throw new FavGCalImportSourceChangedException("解析確認後に取込元フォルダが変更されています。再解析してください。");
+        }
+
+        HashSet<string> currentPaths;
+        HashSet<string> confirmedPaths;
+        try
+        {
+            currentPaths = DiscoverCalendars(sourceFolder)
+                .Select(item => Path.GetFullPath(item.SourcePath))
+                .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            confirmedPaths = analysis.Calendars.Select(item => Path.GetFullPath(item.SourcePath))
+                .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new FavGCalImportSourceChangedException("解析確認後に取込元フォルダまたはファイルを確認できません。再解析してください。", ex);
+        }
         if (!currentPaths.SetEquals(confirmedPaths))
         {
-            throw new InvalidDataException("解析確認後に取込対象ファイルが変更されています。再解析してください。");
+            throw new FavGCalImportSourceChangedException("解析確認後に取込対象ファイルが変更されています。再解析してください。");
         }
 
         foreach (var calendar in analysis.Calendars)
@@ -325,13 +355,21 @@ public sealed class FavGCalSchedulerImportService
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(calendar.ContentSha256) || !File.Exists(calendar.SourcePath))
             {
-                throw new InvalidDataException("解析内容を確認できない取込元ファイルがあります。再解析してください。");
+                throw new FavGCalImportSourceChangedException("解析内容を確認できない取込元ファイルがあります。再解析してください。");
             }
 
-            var actualHash = await CalculateContentSha256Async(calendar.SourcePath, cancellationToken);
+            string actualHash;
+            try
+            {
+                actualHash = await CalculateContentSha256Async(calendar.SourcePath, cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new FavGCalImportSourceChangedException("解析確認後に取込元ファイルを読み取れません。再解析してください。", ex);
+            }
             if (!string.Equals(actualHash, calendar.ContentSha256, StringComparison.Ordinal))
             {
-                throw new InvalidDataException("解析確認後に取込元ファイルの内容が変更されています。再解析してください。");
+                throw new FavGCalImportSourceChangedException("解析確認後に取込元ファイルの内容が変更されています。再解析してください。");
             }
         }
     }
@@ -482,6 +520,14 @@ public sealed record FavGCalImportAnalysis(
     int UnrestoredTodoCount,
     int ParseErrorCount,
     IReadOnlyList<string> Warnings);
+
+public sealed class FavGCalImportSourceChangedException : IOException
+{
+    public FavGCalImportSourceChangedException(string message) : base(message) { }
+    public FavGCalImportSourceChangedException(string message, Exception innerException) : base(message, innerException) { }
+
+    public bool GoogleCalendarVerificationCompleted { get; init; }
+}
 
 public sealed record FavGCalSourceCalendar(string SourcePath, string CalendarKey, string DisplayName, string? FeedUrl)
 {

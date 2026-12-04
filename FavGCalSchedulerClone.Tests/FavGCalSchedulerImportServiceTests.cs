@@ -84,7 +84,7 @@ public sealed class FavGCalSchedulerImportServiceTests
         var analysis = await service.AnalyzeAsync(sourceFolder);
         await File.AppendAllTextAsync(Path.Combine(sourceFolder, "FavSchedule1.favcal"), "changed");
 
-        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => service.ImportAsync(new FavGCalImportOptions(
+        var exception = await Assert.ThrowsAsync<FavGCalImportSourceChangedException>(() => service.ImportAsync(new FavGCalImportOptions(
             sourceFolder,
             new Dictionary<string, string> { ["user@example.com"] = "primary" })
         {
@@ -92,6 +92,119 @@ public sealed class FavGCalSchedulerImportServiceTests
         }));
 
         Assert.Contains("解析確認後", exception.Message, StringComparison.Ordinal);
+        Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+    }
+
+    [Fact]
+    public async Task ImportFavGCalSchedulerAsync_StaleConfirmedAnalysisStopsBeforeSettingsCalendarStateAndPull()
+    {
+        var sourceFolder = CreateLegacyFolder();
+        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "\n[DISP_INFO]\nDeletePopup=0\n");
+        var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
+        await File.WriteAllTextAsync(oauthPath, "{\"installed\":{\"client_id\":\"synthetic\"}}");
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
+        await viewModel.SetOAuthClientJsonPathAsync(oauthPath);
+        var beforeSettings = await repository.LoadSettingsAsync();
+        var beforeCalendars = viewModel.AvailableCalendars.Select(item => (item.Id, item.IsSelected)).ToArray();
+        var wasConfirmBeforeDelete = viewModel.ConfirmBeforeDelete;
+        var pullCalls = 0;
+        var settingsSaveCalls = 0;
+        var reloadCalls = 0;
+        var refreshCalls = 0;
+        viewModel.ImportPullActionForTest = (_, _, _) => { pullCalls++; return Task.FromResult(0); };
+        viewModel.ImportSettingsActionForTest = () => { settingsSaveCalls++; return Task.CompletedTask; };
+        viewModel.ImportCalendarReloadActionForTest = () => { reloadCalls++; return Task.CompletedTask; };
+        viewModel.ImportRefreshActionForTest = () => { refreshCalls++; return Task.CompletedTask; };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.ImportFavGCalSchedulerAsync(
+            new FavGCalImportOptions(sourceFolder,
+                new Dictionary<string, string> { ["user@example.com"] = "unlisted-target" },
+                ImportSettings: true,
+                VerifyGoogleEventsBeforeImport: true)));
+
+        Assert.Equal(0, pullCalls);
+        Assert.Equal(0, settingsSaveCalls);
+        Assert.Equal(beforeCalendars, viewModel.AvailableCalendars.Select(item => (item.Id, item.IsSelected)).ToArray());
+        Assert.Equal(wasConfirmBeforeDelete, viewModel.ConfirmBeforeDelete);
+        Assert.Equal(beforeSettings.ActiveCalendarId, (await repository.LoadSettingsAsync()).ActiveCalendarId);
+        Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+
+        var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
+        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "FavSchedule1.favcal"), "source changed after confirmation");
+        await Assert.ThrowsAsync<FavGCalImportSourceChangedException>(() => viewModel.ImportFavGCalSchedulerAsync(
+            new FavGCalImportOptions(sourceFolder,
+                new Dictionary<string, string> { ["user@example.com"] = "unlisted-target" },
+                ImportSettings: true,
+                VerifyGoogleEventsBeforeImport: true)
+            {
+                ConfirmedAnalysis = analysis
+            }));
+
+        Assert.Equal(0, pullCalls);
+        Assert.Equal(0, settingsSaveCalls);
+        Assert.Equal(0, reloadCalls);
+        Assert.Equal(0, refreshCalls);
+        Assert.Equal(wasConfirmBeforeDelete, viewModel.ConfirmBeforeDelete);
+        Assert.Equal(beforeCalendars, viewModel.AvailableCalendars.Select(item => (item.Id, item.IsSelected)).ToArray());
+        var afterSettings = await repository.LoadSettingsAsync();
+        Assert.Equal(beforeSettings.OAuthClientJsonPath, afterSettings.OAuthClientJsonPath);
+        Assert.Equal(beforeSettings.ActiveCalendarId, afterSettings.ActiveCalendarId);
+        Assert.Equal(beforeSettings.VisibleCalendarIds, afterSettings.VisibleCalendarIds);
+        Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+    }
+
+    [Theory]
+    [InlineData("folder")]
+    [InlineData("added-calendar")]
+    [InlineData("removed-calendar")]
+    public async Task ImportFavGCalSchedulerAsync_ChangedFolderOrFileSetStopsBeforePull(string mutation)
+    {
+        var sourceFolder = CreateLegacyFolder();
+        var otherFolder = CreateLegacyFolder();
+        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        await viewModel.InitializeAsync();
+        var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
+        await File.WriteAllTextAsync(oauthPath, "{\"installed\":{\"client_id\":\"synthetic\"}}");
+        await viewModel.SetOAuthClientJsonPathAsync(oauthPath);
+        var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
+        var requestedFolder = sourceFolder;
+
+        switch (mutation)
+        {
+            case "folder":
+                requestedFolder = otherFolder;
+                break;
+            case "added-calendar":
+                var addedPath = Path.Combine(sourceFolder, "FavSchedule2.favcal");
+                await File.WriteAllBytesAsync(addedPath, CreateFavCalBytes(0x01, "Added calendar"));
+                await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), $"{Environment.NewLine}item1=.\\FavSchedule2.favcal{Environment.NewLine}");
+                break;
+            case "removed-calendar":
+                await File.WriteAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "[CALENDAR_ITEM]\ncount=0\n");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(mutation));
+        }
+
+        var pullCalls = 0;
+        var settingsSaveCalls = 0;
+        viewModel.ImportPullActionForTest = (_, _, _) => { pullCalls++; return Task.FromResult(0); };
+        viewModel.ImportSettingsActionForTest = () => { settingsSaveCalls++; return Task.CompletedTask; };
+
+        await Assert.ThrowsAsync<FavGCalImportSourceChangedException>(() => viewModel.ImportFavGCalSchedulerAsync(
+            new FavGCalImportOptions(requestedFolder,
+                new Dictionary<string, string> { [analysis.Calendars[0].CalendarKey] = "primary" },
+                ImportSettings: true,
+                VerifyGoogleEventsBeforeImport: true)
+            {
+                ConfirmedAnalysis = analysis
+            }));
+
+        Assert.Equal(0, pullCalls);
+        Assert.Equal(0, settingsSaveCalls);
         Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
     }
 
@@ -535,10 +648,11 @@ public sealed class FavGCalSchedulerImportServiceTests
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
 
+        var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
         await viewModel.ImportFavGCalSchedulerAsync(new FavGCalImportOptions(
             sourceFolder,
             new Dictionary<string, string> { ["user@example.com"] = "primary" },
-            VerifyGoogleEventsBeforeImport: false));
+            VerifyGoogleEventsBeforeImport: false) { ConfirmedAnalysis = analysis });
 
         Assert.True(viewModel.ConfirmBeforeDelete);
         Assert.False(viewModel.CloseButtonExitsApplication);
@@ -574,10 +688,11 @@ public sealed class FavGCalSchedulerImportServiceTests
         await viewModel.InitializeAsync();
         await viewModel.SaveApplicationSettingsAsync(0, false, false, false);
 
+        var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
         await viewModel.ImportFavGCalSchedulerAsync(new FavGCalImportOptions(
             sourceFolder,
             new Dictionary<string, string> { ["user@example.com"] = "primary" },
-            VerifyGoogleEventsBeforeImport: false));
+            VerifyGoogleEventsBeforeImport: false) { ConfirmedAnalysis = analysis });
 
         Assert.False(viewModel.ConfirmBeforeDelete);
         Assert.False(viewModel.CloseButtonExitsApplication);
@@ -611,11 +726,12 @@ public sealed class FavGCalSchedulerImportServiceTests
             return Task.FromException(new IOException("refresh failure sentinel"));
         };
 
+        var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
         var result = await viewModel.ImportFavGCalSchedulerAsync(new FavGCalImportOptions(
             sourceFolder,
             new Dictionary<string, string> { ["user@example.com"] = "primary" },
             ImportSettings: true,
-            VerifyGoogleEventsBeforeImport: false));
+            VerifyGoogleEventsBeforeImport: false) { ConfirmedAnalysis = analysis });
 
         Assert.Equal(1, result.ImportedCount);
         Assert.Contains("保存済み", result.PostCommitWarning, StringComparison.Ordinal);

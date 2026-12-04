@@ -1,0 +1,92 @@
+# Phase 9I Data Safety and Sync Reliability Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Resolve or evidence the seven Phase 9I data-safety, account-binding, synchronization, concurrency, and diagnostics findings without weakening compatibility or safety gates.
+
+**Architecture:** Keep the current App/Application/Core/Infrastructure boundaries, SQLite transactions and CAS, stable-ID recovery, explicit confirmation, existing `client_secret.json` browser OAuth flow, and DPAPI CurrentUser token storage. Reproduce each finding with synthetic data, patch only the proven cause, then validate at the lowest production layer available.
+
+**Tech Stack:** .NET SDK 10.0.404, WPF Windows-target cross-build, Core.Tests, synthetic SQLite, fake Google API/token store, PowerShell only if distribution code changes.
+
+**Spec:** `docs/codex-instructions/PHASE-9I-DATA-SAFETY-AND-SYNC-RELIABILITY.md` at `0e1fe577f17110950e5a16cf7720d05ee0433a31` (read-only reference).
+
+## Global Constraints
+
+- Work only on `renewal/develop` beginning at `ea1c4834260e0bbf94bf98ce3f372c1f5e413c33`; commit each completed slice with `[skip ci]` and push only this branch.
+- Do not modify or merge `main`, `renewal/instructions`, or `renewal/chatgpt-review-repair`; do not run Actions, publish, sign, or release.
+- Never use real Calendar accounts, OAuth secrets/tokens, or user databases. Keep `client_secret.json` authorization, scopes, token path, DPAPI CurrentUser, and DB compatibility.
+- Execute I9-01 through I9-07 sequentially; no unrelated refactor. Record Windows runtime and other unverified limits separately.
+
+## Review Focus
+
+- Import confirmation/cancel/source mutation must not persist settings, pull, or create intents before consent.
+- The analyzed header, parsed records, hash, and importer-owned objects must represent one stable snapshot with bounded resource use.
+- A changed OAuth client/account must not reuse a token binding to another account or permit remote writes.
+- Restore coordination must close cross-repository/process check-then-open races without deadlock or permanent lock.
+- Search cancellation/disposal races must not publish stale results or hide owned task failures.
+
+---
+
+### Task 1: I9-01 Import confirmation and side-effect ordering
+
+**Files:** `FavGCalSchedulerClone.App/Views/Dialogs/FavGCalImportDialog.cs`, `FavGCalSchedulerClone.App/MainWindow.xaml.cs`, `FavGCalSchedulerClone.App/ViewModels/MainViewModel.ImportExport.cs`, settings/auth caller, synthetic tests.
+
+- [x] Trace parse/confirm/cancel/settings/pull/atomic-save calls and reproduce missing consent or early side effect.
+- [x] Add executable gate tests for unanalysed input, failed validation, validation-before-import ordering and cancellation; add Windows-targeted caller cases for same-path content edits, changed source folder, and added/removed calendar files. Existing importer tests cover parse errors and partial-valid inputs. Analysis-in-progress, zero-event, and delayed UI completion are source-reviewed only because the WPF UI cannot run in this Linux environment.
+- [x] Require the displayed analysis and import policy to be confirmed for the same snapshot; validate before settings/pull and retain the final verification.
+- [x] Run targeted Core gate tests (4/4), Release Windows solution cross-build (0 warnings/errors), `git diff --check`, and review existing H-03 behavior. Windows-targeted import tests compile only; Windows runtime is unavailable.
+
+### Task 2: I9-02 Snapshot integrity and parser bounds
+
+**Files:** FavSchedule discovery/header/parser/importer, parser tests, test inventory.
+
+- [ ] Reproduce header/hash mismatch, reused mutable parsed objects, and any resource/cancellation issue with synthetic files.
+- [ ] Bind header, records and hash to one read snapshot; establish bounded, cancellable parsing only where evidence supports a compatible limit.
+- [ ] Preserve accepted legacy formats; safely reject/hold malformed data; never claim detection of heuristic-excluded records.
+- [ ] Test truncation, invalid lengths/encoding, empty valid input, optional fields, ID forms, Todo trailer, read failure/cancel and normal-file parity.
+
+### Task 3: I9-03 OAuth/account binding
+
+**Files:** `GoogleCalendarApi.cs`, settings/binding/token-store/SDK reuse paths, fake token/API tests.
+
+- [ ] Reproduce or refute unsafe token reuse under same-path client JSON replacement, client-ID change, same client ID, missing/corrupt input, prior token, cancellation and parallel auth.
+- [ ] Make the smallest safe identity confirmation change without changing auth flow, scope, path, DPAPI or deleting tokens without evidence.
+- [ ] Test remote-write denial and account binding with synthetic JSON and fakes.
+
+### Task 4: I9-04 Cross-instance restore coordination
+
+**Files:** BackupService, CalendarRepository initialization/open, maintenance gate/journal and single-instance boundary, deterministic process/barrier tests.
+
+- [ ] Reproduce or refute TOCTOU between restore marker validation and another repository/process opening or writing the DB.
+- [ ] Cover DB/WAL/SHM, active read/write, journal, rollback, simultaneous restore and cancellation; retain lock ordering and fail-closed behavior.
+- [ ] Keep OS-specific file-lock/ACL/power-loss claims separate.
+
+### Task 5: I9-05 Search CTS lifetime
+
+**Files:** `LatestSearchRequestCoordinator.cs`, MainViewModel search and AsyncOperationTracker callers, deterministic tests.
+
+- [ ] Exercise Begin/Cancel/Dispose/token access/complete/new query/year/view/exit races with barriers.
+- [ ] Preserve latest-generation-only publication, page/selection reset, exception observability and owned-task drain; assign CTS disposal exactly once.
+- [ ] Keep Windows UI binding runtime separate from Core behavior tests.
+
+### Task 6: I9-06 Sync failure classification
+
+**Files:** `GoogleSyncFailureClassifier.cs`, sync engine, SDK adapter, sync UI/diagnostics, synthetic HTTP/SQLite tests.
+
+- [ ] Test user cancellation vs transport timeout, 401, permission/quota 403, 429, 5xx, 404/409/410/412, unknown writes, cleanup and partial success.
+- [ ] Verify SDK retries and stable POST identity; preserve safe holds, CAS/ETag, one-use approval and account binding.
+- [ ] Never invent Retry-After timing, expose raw exception contents, or retry a possibly committed POST blindly.
+
+### Task 7: I9-07 Reminder diagnostic privacy
+
+**Files:** reminder diagnostics persistence/log/debug/UI/export/backup paths, production formatter/SQLite tests.
+
+- [ ] Trace which fields are local-only vs shared export and reproduce title/body/token/path/email/CRLF sentinel leakage.
+- [ ] Retain actionable allowlisted categories while preventing unnecessary secret/content persistence; do not delete/migrate records wholesale.
+- [ ] Keep Windows ACL/DPAPI runtime acceptance separate.
+
+### Final gate
+
+- [ ] Run full Core suite (479 baseline), Windows Release cross-build/test compile, `git diff --check`, plus restore crash Debug/Release if affected.
+- [ ] Update Phase 9I results, project status, issue/audit/test/Windows acceptance records and reconcile current manifest count/duplicates.
+- [ ] Perform one bounded final changed-scope review, verify clean branch and remote SHA, then stop for ChatGPT review. No local Codex handoff.
