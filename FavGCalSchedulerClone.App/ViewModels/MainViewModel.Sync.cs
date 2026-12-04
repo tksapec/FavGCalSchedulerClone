@@ -126,7 +126,8 @@ public sealed partial class MainViewModel
                 throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Mismatch, candidate);
             }
 
-            if (!existing.RequiresConfirmation)
+            var clientIdentityChanged = !string.Equals(existing.OAuthClientId, candidate.OAuthClientId, StringComparison.Ordinal);
+            if (!existing.RequiresConfirmation && !clientIdentityChanged)
             {
                 return true;
             }
@@ -153,7 +154,10 @@ public sealed partial class MainViewModel
                 existing?.BindingId is { } oldId && Guid.TryParseExact(oldId, "N", out _) ? oldId : Guid.NewGuid().ToString("N"),
                 candidate.Id,
                 DateTimeOffset.UtcNow,
-                RequiresConfirmation: false);
+                RequiresConfirmation: false)
+            {
+                OAuthClientId = candidate.OAuthClientId
+            };
             snapshot = CreateSettingsPersistenceRequestUnsafe();
         }
 

@@ -1415,6 +1415,11 @@ public class GoogleCalendarSyncEngine
             throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Mismatch, primary);
         }
 
+        if (!string.Equals(binding.OAuthClientId, client.OAuthClientId, StringComparison.Ordinal))
+        {
+            throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.ReconfirmationRequired, primary);
+        }
+
         if (binding.RequiresConfirmation)
         {
             throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.ReconfirmationRequired, primary);
@@ -1448,7 +1453,7 @@ public class GoogleCalendarSyncEngine
             throw new GoogleCalendarBindingException(GoogleCalendarBindingIssue.Unverifiable, primary);
         }
 
-        return primary;
+        return primary with { OAuthClientId = client.OAuthClientId };
     }
 
     private async Task<IReadOnlyList<string>> ResolveTargetCalendarIdsAsync(AppSettings settings)

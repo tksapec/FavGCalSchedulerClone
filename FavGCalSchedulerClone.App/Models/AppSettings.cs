@@ -82,7 +82,11 @@ public sealed record GoogleCalendarSyncBinding(
     string BindingId,
     string PrimaryCalendarId,
     DateTimeOffset ConfirmedAtUtc,
-    bool RequiresConfirmation = false);
+    bool RequiresConfirmation = false)
+{
+    /// <summary>OAuth public client ID associated with this binding. Null denotes a legacy/unverified binding.</summary>
+    public string? OAuthClientId { get; init; }
+}
 
 public enum GoogleCalendarBindingIssue
 {

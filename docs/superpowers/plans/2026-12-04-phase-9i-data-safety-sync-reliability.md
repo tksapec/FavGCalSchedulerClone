@@ -49,9 +49,9 @@
 
 **Files:** `GoogleCalendarApi.cs`, settings/binding/token-store/SDK reuse paths, fake token/API tests.
 
-- [ ] Reproduce or refute unsafe token reuse under same-path client JSON replacement, client-ID change, same client ID, missing/corrupt input, prior token, cancellation and parallel auth.
-- [ ] Make the smallest safe identity confirmation change without changing auth flow, scope, path, DPAPI or deleting tokens without evidence.
-- [ ] Test remote-write denial and account binding with synthetic JSON and fakes.
+- [x] Traced fixed `personal-user` DPAPI token lookup, same-path settings behavior, OAuth client creation and binding checks. Added synthetic fakes for same client/account, same-path client-ID replacement, corrupt/missing JSON, explicit consent cancellation, parallel ViewModel confirmation calls, a reused token resolving to a different primary calendar, and changed client IDs.
+- [x] Persisted the public OAuth `client_id` alongside the existing primary-calendar binding. Same-path client-ID changes and legacy bindings without an ID require confirmation; a different primary calendar remains a hard mismatch. The sync engine checks both values before exposing a client for sync operations. Existing `client_secret.json` flow, scopes, fixed token directory/key, DPAPI CurrentUser store and token data are unchanged; no tokens are deleted.
+- [x] Core fake API/SQLite tests prove changed client ID and different primary account fail before writes or sync-token changes (2/2). Windows-bound ViewModel tests for same-path confirmation/cancel, corrupt/missing settings and serialized concurrent checks compile in the Release cross-build but were not runtime-executed on Linux. Real OAuth/DPAPI behavior remains unverified by design.
 
 ### Task 4: I9-04 Cross-instance restore coordination
 

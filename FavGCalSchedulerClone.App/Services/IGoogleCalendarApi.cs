@@ -12,6 +12,7 @@ public interface IGoogleCalendarApi
 
 public interface IGoogleCalendarClient
 {
+    string? OAuthClientId => null;
     Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default);
     async Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
     {

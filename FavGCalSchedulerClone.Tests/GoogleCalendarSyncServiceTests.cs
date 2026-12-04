@@ -21,6 +21,73 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
     public void Dispose() => _tempFiles.Dispose();
 
     [Fact]
+    public async Task SyncAsync_ChangedOAuthClientIdRequiresReconfirmationBeforeAnyWrite()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi { OAuthClientId = "synthetic-client-b" };
+        var settings = CreateSettings("work");
+        settings.GoogleCalendarSyncBinding = settings.GoogleCalendarSyncBinding! with
+        {
+            OAuthClientId = "synthetic-client-a"
+        };
+        var local = new CalendarEvent
+        {
+            Id = "oauth-client-binding",
+            CalendarId = "work",
+            Title = "synthetic event",
+            Start = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero),
+            IsDirty = true
+        };
+        await repository.SaveEventAsync(local);
+
+        var exception = await Assert.ThrowsAsync<GoogleCalendarBindingException>(() =>
+            new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string> { local.Id }));
+
+        Assert.Equal(GoogleCalendarBindingIssue.ReconfirmationRequired, exception.Issue);
+        Assert.Empty(api.Operations);
+        var unchanged = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+        Assert.True(unchanged.IsDirty);
+        Assert.Null(await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Fact]
+    public async Task SyncAsync_ReusedTokenForDifferentPrimaryAccountIsRejectedBeforeAnyWrite()
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi
+        {
+            OAuthClientId = "synthetic-client-a",
+            PrimaryCalendarId = "other-owner@example.test"
+        };
+        var settings = CreateSettings("work");
+        settings.GoogleCalendarSyncBinding = settings.GoogleCalendarSyncBinding! with
+        {
+            OAuthClientId = "synthetic-client-a",
+            PrimaryCalendarId = "owner@example.test"
+        };
+        var local = new CalendarEvent
+        {
+            Id = "oauth-account-binding",
+            CalendarId = "work",
+            Title = "synthetic event",
+            Start = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero),
+            IsDirty = true
+        };
+        await repository.SaveEventAsync(local);
+
+        var exception = await Assert.ThrowsAsync<GoogleCalendarBindingException>(() =>
+            new GoogleCalendarSyncService(repository, api).SyncDirtyEventsAsync(settings, new HashSet<string> { local.Id }));
+
+        Assert.Equal(GoogleCalendarBindingIssue.Mismatch, exception.Issue);
+        Assert.Empty(api.Operations);
+        var unchanged = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
+        Assert.True(unchanged.IsDirty);
+        Assert.Null(await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Fact]
     public async Task SyncAsync_TodoPushLocalDisablesGoogleRemindersWithOneUpdate()
     {
         var repository = await CreateRepositoryAsync();
@@ -4454,6 +4521,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
 
         public Dictionary<string, Dictionary<string, Event>> EventsByCalendar { get; } = new(StringComparer.Ordinal);
         public string PrimaryCalendarId { get; set; } = "owner@example.test";
+        public string? OAuthClientId { get; set; }
         public HashSet<string> ChangedRemoteKeys { get; } = new(StringComparer.Ordinal);
         public HashSet<string> ExcludedListEventIds { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, IReadOnlyList<GoogleReminderOverride>> DefaultRemindersByCalendar { get; } = new(StringComparer.Ordinal);

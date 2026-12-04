@@ -8,6 +8,114 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class GoogleCalendarIdentityRegressionTests
 {
     [Fact]
+    public async Task ConfirmGoogleCalendarBindingAsync_RequiresConsentForChangedClientIdAndPreservesBindingOnCancel()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var clientPath = Path.Combine(directory, "client_secret.json");
+            await File.WriteAllTextAsync(clientPath, "{\"installed\":{\"client_id\":\"synthetic-client-a\"}}");
+            var repository = await CreateRepositoryAsync(directory);
+            var bindingId = Guid.NewGuid().ToString("N");
+            await repository.SaveSettingsAsync(new AppSettings
+            {
+                OAuthClientJsonPath = clientPath,
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(
+                    bindingId, "owner@example.test", DateTimeOffset.UtcNow)
+                {
+                    OAuthClientId = "synthetic-client-a"
+                }
+            });
+
+            var api = new RecordingGoogleCalendarApi
+            {
+                ReadOAuthClientIdFromJson = true,
+                PrimaryCalendarId = "owner@example.test"
+            };
+            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            await viewModel.InitializeAsync();
+            var confirmationCalls = 0;
+            Assert.True(await viewModel.ConfirmGoogleCalendarBindingAsync());
+            Assert.Equal(0, confirmationCalls);
+
+            await File.WriteAllTextAsync(clientPath, "{\"installed\":{\"client_id\":\"synthetic-client-b\"}}");
+            viewModel.SetGoogleCalendarBindingConfirmation(_ =>
+            {
+                confirmationCalls++;
+                return Task.FromResult(false);
+            });
+
+            Assert.False(await viewModel.ConfirmGoogleCalendarBindingAsync());
+            var afterCancel = (await repository.LoadSettingsAsync()).GoogleCalendarSyncBinding!;
+            Assert.Equal(1, confirmationCalls);
+            Assert.Equal(bindingId, afterCancel.BindingId);
+            Assert.Equal("synthetic-client-a", afterCancel.OAuthClientId);
+            Assert.False(afterCancel.RequiresConfirmation);
+
+            viewModel.SetGoogleCalendarBindingConfirmation(_ => Task.FromResult(true));
+            Assert.True(await viewModel.ConfirmGoogleCalendarBindingAsync());
+            var afterConfirm = (await repository.LoadSettingsAsync()).GoogleCalendarSyncBinding!;
+            Assert.Equal(bindingId, afterConfirm.BindingId);
+            Assert.Equal("owner@example.test", afterConfirm.PrimaryCalendarId);
+            Assert.Equal("synthetic-client-b", afterConfirm.OAuthClientId);
+            Assert.False(afterConfirm.RequiresConfirmation);
+
+            api.DelayClientCreation = true;
+            api.ResetConcurrencyCounters();
+            await Task.WhenAll(
+                viewModel.ConfirmGoogleCalendarBindingAsync(),
+                viewModel.ConfirmGoogleCalendarBindingAsync());
+            Assert.Equal(1, api.MaximumConcurrentClientCreations);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmGoogleCalendarBindingAsync_MissingOrCorruptClientLeavesBindingAndTokensAlone()
+    {
+        var directory = CreateTestDirectory();
+        try
+        {
+            var clientPath = Path.Combine(directory, "client_secret.json");
+            await File.WriteAllTextAsync(clientPath, "{\"installed\":{\"client_id\":\"synthetic-client-a\"}}");
+            var repository = await CreateRepositoryAsync(directory);
+            var binding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
+            {
+                OAuthClientId = "synthetic-client-a"
+            };
+            await repository.SaveSettingsAsync(new AppSettings
+            {
+                OAuthClientJsonPath = clientPath,
+                GoogleCalendarSyncBinding = binding
+            });
+            var api = new RecordingGoogleCalendarApi { ReadOAuthClientIdFromJson = true };
+            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            await viewModel.InitializeAsync();
+            viewModel.SetGoogleCalendarBindingConfirmation(_ => Task.FromResult(true));
+
+            File.Delete(clientPath);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.ConfirmGoogleCalendarBindingAsync());
+            await File.WriteAllTextAsync(clientPath, "{not-json");
+            await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => viewModel.ConfirmGoogleCalendarBindingAsync());
+
+            var unchangedBinding = (await repository.LoadSettingsAsync()).GoogleCalendarSyncBinding!;
+            Assert.Equal(binding.BindingId, unchangedBinding.BindingId);
+            Assert.Equal(binding.PrimaryCalendarId, unchangedBinding.PrimaryCalendarId);
+            Assert.Equal(binding.OAuthClientId, unchangedBinding.OAuthClientId);
+            Assert.Equal(binding.ConfirmedAtUtc, unchangedBinding.ConfirmedAtUtc);
+            Assert.False(unchangedBinding.RequiresConfirmation);
+            Assert.Equal(0, api.ClearTokensCallCount);
+        }
+        finally
+        {
+            DeleteTestDirectory(directory);
+        }
+    }
+
+    [Fact]
     public void EventListSearchAndBulkTargetUseCalendarNamesForLabelsAndIdsForValues()
     {
         var eventList = File.ReadAllText(Path.Combine(GetRepositoryRoot(), "FavGCalSchedulerClone.App", "Views", "Dialogs", "EventListDialog.cs"));
@@ -146,19 +254,68 @@ public sealed class GoogleCalendarIdentityRegressionTests
     private sealed class RecordingGoogleCalendarApi : IGoogleCalendarApi, IGoogleCalendarClient
     {
         private int _nextId;
+        private readonly object _concurrencyLock = new();
+        private int _activeClientCreations;
+        private int _maximumConcurrentClientCreations;
 
+        public string? OAuthClientId { get; set; }
+        public bool ReadOAuthClientIdFromJson { get; set; }
+        public bool DelayClientCreation { get; set; }
+        public int MaximumConcurrentClientCreations => Volatile.Read(ref _maximumConcurrentClientCreations);
+        public string PrimaryCalendarId { get; set; } = "owner@example.test";
         public int InsertCount { get; private set; }
+        public int ClearTokensCallCount { get; private set; }
 
-        public Task<IGoogleCalendarClient> CreateClientAsync(string clientJsonPath, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGoogleCalendarClient>(this);
+        public async Task<IGoogleCalendarClient> CreateClientAsync(string clientJsonPath, CancellationToken cancellationToken = default)
+        {
+            lock (_concurrencyLock)
+            {
+                _activeClientCreations++;
+                _maximumConcurrentClientCreations = Math.Max(_maximumConcurrentClientCreations, _activeClientCreations);
+            }
+
+            try
+            {
+                if (DelayClientCreation)
+                {
+                    await Task.Delay(20, cancellationToken);
+                }
+
+                if (ReadOAuthClientIdFromJson)
+                {
+                    await using var stream = File.OpenRead(clientJsonPath);
+                    using var document = await System.Text.Json.JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                    var root = document.RootElement;
+                    if (root.TryGetProperty("installed", out var installed) || root.TryGetProperty("web", out installed))
+                    {
+                        OAuthClientId = installed.TryGetProperty("client_id", out var clientId) ? clientId.GetString() : null;
+                    }
+                }
+
+                return this;
+            }
+            finally
+            {
+                lock (_concurrencyLock) _activeClientCreations--;
+            }
+        }
+
+        public void ResetConcurrencyCounters() => Interlocked.Exchange(ref _maximumConcurrentClientCreations, 0);
 
         public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(new Dictionary<string, EventDisplayColors>());
 
-        public Task ClearTokensAsync() => Task.CompletedTask;
+        public Task ClearTokensAsync()
+        {
+            ClearTokensCallCount++;
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("work", "Work", [])]);
+
+        public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GoogleCalendarInfo(PrimaryCalendarId, "Synthetic primary", IsPrimary: true));
 
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
         {

@@ -48,8 +48,9 @@ public sealed class GoogleCalendarApi : IGoogleCalendarApi
             HttpClientInitializer = credential,
             ApplicationName = "FavGCalSchedulerClone"
         });
-        return new GoogleCalendarClient(service);
+        return new GoogleCalendarClient(service, secrets.Secrets.ClientId);
     }
 
-    internal sealed class GoogleCalendarClient(CalendarService service) : GoogleCalendarClientAdapter(service);
+    internal sealed class GoogleCalendarClient(CalendarService service, string? oauthClientId = null)
+        : GoogleCalendarClientAdapter(service, oauthClientId);
 }

@@ -9,10 +9,13 @@ namespace FavGCalSchedulerClone.App.Services;
     {
         private readonly CalendarService _service;
 
-        public GoogleCalendarClientAdapter(CalendarService service)
+        public GoogleCalendarClientAdapter(CalendarService service, string? oauthClientId = null)
         {
             _service = service;
+            OAuthClientId = oauthClientId;
         }
+
+        public string? OAuthClientId { get; }
 
         public async Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default)
         {

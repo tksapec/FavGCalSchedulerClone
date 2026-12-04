@@ -46,6 +46,22 @@ public sealed class AppSettingsTests
     }
 
     [Fact]
+    public void GoogleCalendarBinding_LegacyJsonLoadsAsUnverifiedAndWritesClientIdentityWhenPresent()
+    {
+        var legacy = JsonSerializer.Deserialize<AppSettings>("""
+            {"GoogleCalendarSyncBinding":{"BindingId":"0123456789abcdef0123456789abcdef","PrimaryCalendarId":"owner@example.test","ConfirmedAtUtc":"2026-01-01T00:00:00+00:00"}}
+            """);
+
+        Assert.Null(Assert.IsType<AppSettings>(legacy).GoogleCalendarSyncBinding!.OAuthClientId);
+        var updated = legacy!.GoogleCalendarSyncBinding! with { OAuthClientId = "synthetic-client" };
+        legacy.GoogleCalendarSyncBinding = updated;
+        var serialized = JsonSerializer.Serialize(legacy);
+
+        Assert.Contains("\"OAuthClientId\":\"synthetic-client\"", serialized, StringComparison.Ordinal);
+        Assert.Contains("\"PrimaryCalendarId\":\"owner@example.test\"", serialized, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task SaveApplicationSettingsAsync_WhenPersistenceFails_RestoresPreviousSettingsAndView()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
