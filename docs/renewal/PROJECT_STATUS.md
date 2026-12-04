@@ -398,3 +398,8 @@ The deliberate 10,000-work display cap still falls back to the recurring master,
 ## Phase 9G remediation checkpoint (2026-12-04)
 
 Applied validated slices for R-001–004 and R-008. See [FINAL_REVIEW_REMEDIATION.md](FINAL_REVIEW_REMEDIATION.md) for per-ID evidence, unresolved R-005–007/R-009–015, model/tool constraints and handoff gate. Core tests 471/471; Windows Release cross-build 0 warnings/errors; PowerShell 7.5.4 fixture and FDD/SCD publish/hash verification succeeded. Full Phase 9F independent review, Windows acceptance and several fault/performance validations remain incomplete; this is not an overall handoff approval.
+
+
+## Phase 9H correctness and test reliability (2026-12-05)
+
+Phase 9H対象開始SHA `a51d653d17bcec618472b6b1ad2e796f367fa6a1`。H-01〜H-06とcase-only license fixtureを個別コミット済み。詳細な原因・修正・コマンド・制約は[PHASE_9H_RESULTS.md](PHASE_9H_RESULTS.md)。Core suite **479/479**、Windows-target Release cross-build 0 warning/error、H-05 Debug/Release各5/5、PowerShell license fixture pass。Windows runtime/UIは未実施。Phase 9F independent review未完了と指示書に列挙された別R残件は未完のまま。現行コード全体の再監査完了とは扱わず、今回の変更箇所/影響範囲を確認した。

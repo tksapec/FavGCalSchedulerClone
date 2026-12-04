@@ -45,3 +45,14 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 ## 受入れ結果の記録
 
 各行へ `未実施 / 合格 / 不合格 / 環境制約`、実施者、コミットSHA、OS/アーキテクチャ、表示スケール、再現手順、証拠パスを記録する。未実施やCloud合成成功をWindows合格へ読み替えない。Windows実機のデータ保護試験では、失敗時に同期・起動を続けず、破損または世代不明のDBを隔離して停止する。
+
+
+## Phase 9H追加項目（Cloud compile/testとWindows runtimeを分離）
+
+| 項目 | Cloudで確認したこと | Windows実機状態 / 残確認 |
+|---|---|---|
+| FavSchedule破損record取込 | 共通production parserのCore合成テスト5件成功。App importer test compile済み | 未実施: 実WPF preview/importで破損件数と警告表示、file-change安全停止を確認 |
+| post-commit import refresh失敗 | Coreのatomic SQLite save後fault injection 2 case成功。WPF caller test compile済み | 未実施: CSV/legacy UIが「保存済み・表示更新失敗」と示し、再取込を促さないこと |
+| Quick Search query変更 | 201件超のA→B page invalidation regressionを追加しWindows-target compile済み | 未実施: 検索欄/page controls/selectionの実UI stateを操作確認 |
+| Startup/shutdown source contract | stale token/order assertionsを現行実装に整合、Release cross-build成功 | 未実施: startup中終了、owned-task drain、IPC/UI lifetimeのWindows runtime確認。構造testを動作試験とみなさない |
+| Restore crash configuration | 同一test assembly child probeをDebug/Release各5件、Linuxで成功 | Windows OS固有のpower loss/ACLは未実施。Linux process-kill試験と同等扱いしない |
