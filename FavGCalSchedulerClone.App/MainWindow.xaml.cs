@@ -1581,8 +1581,11 @@ public partial class MainWindow : Window
         var targetCalendarLabel = _viewModel.AvailableCalendars
             .FirstOrDefault(calendar => string.Equals(calendar.Id, dialogResult.TargetCalendarId, StringComparison.Ordinal))?.Summary
             ?? dialogResult.TargetCalendarId;
+        var googleVerificationNote = dialogResult.VerifyGoogleEventsBeforeImport
+            ? "\n\nGoogle照合は予定の取込とは別の同期処理です。既存予定や同期状態が更新されることがあります。照合中に移行元が変更された場合、予定の取込は中止しますが、完了済みの照合結果は残る場合があります。"
+            : string.Empty;
         var importChoice = MessageBox.Show(this,
-            $"解析結果と取込方針を確認してください。\n\n移行元: {Path.GetFileName(dialogResult.SourceFolder)}\n検出予定: {analysis.TotalEventCount} 件\n解析エラー（除外）: {analysis.ParseErrorCount} 件\n復元不能ToDo: {analysis.UnrestoredTodoCount} 件\n対象カレンダー: {targetCalendarLabel} ({dialogResult.TargetCalendarId})\n旧設定の反映: {(dialogResult.ImportSettings ? "する" : "しない")}\n重複予定のスキップ: {(dialogResult.SkipDuplicates ? "する" : "しない")}\nGoogle既存予定との照合: {(dialogResult.VerifyGoogleEventsBeforeImport ? "する" : "しない")}\n既存色の修復: {(dialogResult.RepairExistingColors ? "する" : "しない")}\n既存ToDo内容の修復: {(dialogResult.RepairExistingTodoDescriptions ? "する" : "しない")}\n\n未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
+            $"解析結果と取込方針を確認してください。\n\n移行元: {Path.GetFileName(dialogResult.SourceFolder)}\n検出予定: {analysis.TotalEventCount} 件\n解析エラー（除外）: {analysis.ParseErrorCount} 件\n復元不能ToDo: {analysis.UnrestoredTodoCount} 件\n対象カレンダー: {targetCalendarLabel} ({dialogResult.TargetCalendarId})\n旧設定の反映: {(dialogResult.ImportSettings ? "する" : "しない")}\n重複予定のスキップ: {(dialogResult.SkipDuplicates ? "する" : "しない")}\nGoogle既存予定との照合: {(dialogResult.VerifyGoogleEventsBeforeImport ? "する" : "しない")}\n既存色の修復: {(dialogResult.RepairExistingColors ? "する" : "しない")}\n既存ToDo内容の修復: {(dialogResult.RepairExistingTodoDescriptions ? "する" : "しない")}{googleVerificationNote}\n\n未登録予定をGoogle Calendarへ新しい予定として登録しますか？\n[はい] Googleへ新規登録（安定ID付き）\n[いいえ] このPCへローカルのみ取り込み\n[キャンセル] 取り込みを中止",
             "FavGCalScheduler取り込み方法", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (importChoice == MessageBoxResult.Cancel) return;
         var createGoogleEvents = importChoice == MessageBoxResult.Yes;

@@ -1,0 +1,104 @@
+# Phase 9J–9K Cloud Closure Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Tasks use checkbox syntax and have separate test/commit gates.
+
+**Goal:** Close Cloud-reproducible data safety, sync, performance and reliability work, complete an independent tracked-file review, repair its required findings, and produce a verified handoff package without performing local migration.
+
+**Architecture:** Preserve existing .NET 10/Core-App boundaries, DB/schema and client_secret browser OAuth. Reproduce each issue against current callers and tests, make narrowly scoped changes, and keep Windows runtime and external-service tests explicitly separate.
+
+**Tech Stack:** .NET SDK 10.0.404, WPF Windows-target cross-build, Linux Core.Tests, synthetic SQLite/fake Google API, PowerShell 7 for isolated win-x64 FDD/SCD publishing.
+
+**Spec:** `renewal/instructions@99de55ebeecb968cefad7627f4b9f74ac9ed4180:docs/codex-instructions/PHASE-9J-9K-FINAL-CLOUD-CLOSURE.md` (read-only).
+
+## Global Constraints
+
+- Work only on `renewal/develop` starting at `24da3da9d011b57ef2671910fa616c5d90a03b20`; commit each completed slice with `[skip ci]`, push only that branch.
+- Do not change/merge main, `renewal/instructions`, or `renewal/chatgpt-review-repair`; do not run Actions, sign, release, or publish.
+- Use synthetic users/data/fakes only. Preserve client_secret.json + browser OAuth, scope, token path, DPAPI CurrentUser, existing DB/schema and product behavior.
+- Use GPT-6 Luna Low (Medium only when demonstrably needed); do not assume model identity/effort if environment does not expose it. No other AI model calls.
+- Separate Core/runtime tests, cross-build, distribution artifacts, and Windows acceptance. Never claim unrun checks as passing.
+
+## Review Focus
+
+- Import confirmation must resume on the dispatcher and post-commit setting failures must remain warnings after durable event save.
+- Restore lock ownership, idempotent Dispose, SQLite handle/lease lifetime, deadlock, alias and open failure must not let a second process bypass a restore.
+- Recurrence optimizations must preserve exact IDs, fields, precedence, order, warning, cancellation and work-budget behavior.
+- Reminder scale/stop paths must not drop due events, falsely mark deliveries, resend outcome-unknown attempts or mutate state after stop.
+- Search/atomic writer/DB open performance changes must preserve snapshot, paging, CAS, intent and filter contracts.
+
+---
+
+### J1: Import UI context and durable-save boundary
+
+**Files:** `ConfirmedImportWorkflow.cs`, `MainViewModel.ImportExport.cs`, `FavGCalSchedulerImportService.cs`, UI caller and import tests.
+
+- [x] Reproduced asynchronous validation losing the caller synchronization context; test failed before and passed after restoring captured context.
+- [x] Added Core fault-injection coverage showing sidecar/UI failure does not stop later post-commit work and durable event data stays committed. Added Windows-targeted caller assertions for sidecar, selection, persistence, reload and refresh warnings. Cancellation/logging failures remain constrained by the architecture and are listed as residual test opportunities.
+- [x] Kept post-save work as warning-only, retained explicit Google verification Pull side-effect disclosure, and prevented raw exception details from reaching UI messages.
+- [x] Core suite 502/502 passed; Windows Release-target solution/test cross-build 0 warnings/0 errors. Windows runtime UI caller tests were not executable on Linux. Commit recorded separately.
+
+### J2: Restore coordination ownership and failure paths
+
+**Files:** `DatabaseRestoreCoordination.cs`, `CalendarRepository.cs`, `BackupService.cs`, restore probe/tests.
+
+- [ ] Add a deterministic two-owner lease test where A disposes twice after B acquires; prove B's restore intent still blocks new open. Add failure-after-open test proving SQLite native handle is closed before releasing its coordination lease.
+- [ ] Review mutex thread ownership, lock order, cancel, stale lease, alias assumptions, session/ACL boundaries and all SQLite direct opens. Change only evidenced defects; preserve fail-closed recovery.
+- [ ] Execute restore/cross-process Debug and Release tests and commit `[skip ci]`.
+
+### J3: Recurrence exactness and performance
+
+**Files:** recurrence expander/service, production search/display/reminder callsites and Core tests/benchmark.
+
+- [ ] Capture same-seed production output and baseline elapsed/allocation for representative and worst-case series×exception distributions.
+- [ ] Test calendar/local+remote parent IDs, duplicate keys, UpdatedAt tie precedence, malformed rules, moved/deleted/orphan exceptions, dates/DST, ordering, cancellation and budget parity.
+- [ ] Index exceptions only if parity is exact; report real before/after median and spread. Commit `[skip ci]`.
+
+### J4: Reminder load, candidate indexing and stop behavior
+
+**Files:** `ReminderNotificationService.cs`, reminder model/ledger and Core tests.
+
+- [ ] Use synthetic clock/SQLite/notifier to exercise high recurrence volume, duplicate occurrence keys, snooze/retry/restart, DB faults, blocking/failing notifier, cancel during load/expand/send/persist/stop and overlapping timer tick.
+- [ ] Measure representative load and stop latency. Optimize repeated candidate lookup with parity tests; preserve delivered/fired/unknown states, fairness and explicit continuation diagnostics.
+- [ ] Execute Core regression tests and commit `[skip ci]`.
+
+### J5: Search, SQLite open and atomic writer measurements
+
+**Files:** existing search benchmarks, `CalendarRepository.SearchEventsPageAsync`, `CalendarRepositoryAtomicWriter`, leases/open path and Core benchmarks/tests.
+
+- [ ] Benchmark exact current HEAD and candidate on isolated equivalent 1k/10k/100k search datasets, first/next pages, recurrence, DB open/lease and 1k/10k/25k atomic event/intent writes. Record warmup, repetitions, median/spread, allocation, dataset, environment and generation time separately.
+- [ ] Assert exact result IDs/order/snapshot/filter, culture, edit-between-pages, cancellation/generation and CAS/dirty/intent semantics.
+- [ ] Apply only measured, safe optimization; no arbitrary target or cache. Commit `[skip ci]`.
+
+### J6: OAuth, sync, lifecycle and legacy regression integration
+
+**Files:** identity binding, sync paths, import, restore, search, notification, startup/shutdown and associated tests.
+
+- [ ] Trace client ID vs token issuer proof and same-primary/missing/unknown ID behavior; keep safe holds and current OAuth compatibility.
+- [ ] Re-run targeted 9I/H regressions for import, OAuth, restore, CTS, failure classification, diagnostics privacy, quick search and shutdown; review compatibility to previous main by feature.
+- [ ] Fix only proven in-scope regressions; commit `[skip ci]`.
+
+### J7: Mid-gate
+
+- [ ] Update `PHASE_9J_RESULTS.md`, `PROJECT_STATUS.md`, issue/audit/test records; run Core suite, Release Windows cross-build/test compile and diff check. Preserve remaining work and proceed to K without user wait.
+
+### K1: Independent review and coverage
+
+- [ ] Freeze J result SHA and enumerate every current `git ls-files -z` path plus SHA/blob. Create a separate coverage CSV with path, hash, type, reviewer, status, scope, evidence, finding IDs.
+- [ ] Reuse only verified same-blob/scope evidence from 9F; otherwise review independently by source/test/config/script/docs domains. Separate binary/generated/history exclusions with reason. Compare old main feature surfaces and bindings.
+- [ ] Register deduplicated P0–P3 findings with evidence/trigger/impact/fix status; no completion claim while any file is unreviewed.
+
+### K2: Independent finding remediation
+
+- [ ] Reproduce each Cloud-actionable finding, fix Critical/High and required Medium issues one at a time, add regression tests, run affected/full suites, and independently re-review changed scope. Record accepted unresolved decisions and residual risk.
+
+### K3: Final Cloud quality and distribution gate
+
+- [ ] In a new isolated worktree at final product-code SHA, reproduce documented environment and run Core suite, Windows-target Release solution/test compile, restore Debug/Release child-process crash suites, diff checks; record command, SHA, exit code and counts.
+- [ ] From final code, create isolated win-x64 FDD/SCD outputs with production script. Verify PowerShell 7 provenance/hash, fixtures, every manifest/SHA256SUMS file, runtime pack versions, dependencies/licenses/notices, output contents and absence of credentials/user data. Do not publish/sign/commit artifacts.
+- [ ] Inventory all restored direct/transitive NuGet/runtime packs and consult official advisory and .NET security release sources with date, URL, versions and evidence. Report failed fetch as unknown; do not update dependencies without authorization.
+
+### K4: Handoff package and stop
+
+- [ ] Create `PHASE_9K_FINAL_CLOUD_REVIEW.md`, independent coverage, issue/audit/project/test/Windows acceptance updates and concrete local acceptance instructions. State which Cloud requirements remain and which checks require Windows or explicit approval.
+- [ ] Commit/push each completed slice `[skip ci]`; verify final remote branch SHA, main/instructions/candidate unchanged, no workflow run and clean tree.
+- [ ] Stop for ChatGPT final review and user approval; no local migration.

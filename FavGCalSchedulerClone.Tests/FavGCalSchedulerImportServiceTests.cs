@@ -734,8 +734,20 @@ public sealed class FavGCalSchedulerImportServiceTests
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         var settingsCalls = 0;
+        var applySettingsCalls = 0;
+        var calendarSelectionCalls = 0;
         var reloadCalls = 0;
         var refreshCalls = 0;
+        viewModel.ImportApplySettingsActionForTest = () =>
+        {
+            applySettingsCalls++;
+            return Task.FromException(new IOException("sidecar read failure sentinel"));
+        };
+        viewModel.ImportCalendarSelectionActionForTest = () =>
+        {
+            calendarSelectionCalls++;
+            return Task.FromException(new InvalidOperationException("collection update failure sentinel"));
+        };
         viewModel.ImportSettingsActionForTest = () =>
         {
             settingsCalls++;
@@ -761,9 +773,13 @@ public sealed class FavGCalSchedulerImportServiceTests
 
         Assert.Equal(1, result.ImportedCount);
         Assert.Contains("保存済み", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.Contains("旧設定を反映できませんでした", result.PostCommitWarning, StringComparison.Ordinal);
+        Assert.Contains("カレンダー選択を反映できませんでした", result.PostCommitWarning, StringComparison.Ordinal);
         Assert.DoesNotContain("failure sentinel", result.PostCommitWarning, StringComparison.Ordinal);
         Assert.Contains("保存済み", viewModel.Status, StringComparison.Ordinal);
         Assert.Equal(1, settingsCalls);
+        Assert.Equal(1, applySettingsCalls);
+        Assert.Equal(1, calendarSelectionCalls);
         Assert.Equal(1, reloadCalls);
         Assert.Equal(1, refreshCalls);
         var stored = Assert.Single(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));

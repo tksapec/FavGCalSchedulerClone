@@ -20,13 +20,13 @@ public static class ConfirmedImportWorkflow
             throw new InvalidOperationException("A current import analysis must be explicitly confirmed before importing.");
         }
 
-        await validateConfirmedAnalysisAsync(confirmedAnalysis, cancellationToken).ConfigureAwait(false);
+        await validateConfirmedAnalysisAsync(confirmedAnalysis, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (claimConfirmedAnalysis is not null && !claimConfirmedAnalysis(confirmedAnalysis))
         {
             throw new InvalidOperationException("This confirmed import analysis has already been used. Analyze and confirm the source again.");
         }
 
-        return await importAfterConfirmationAsync(confirmedAnalysis, cancellationToken).ConfigureAwait(false);
+        return await importAfterConfirmationAsync(confirmedAnalysis, cancellationToken);
     }
 }

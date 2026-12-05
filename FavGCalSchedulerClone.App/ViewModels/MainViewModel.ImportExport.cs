@@ -14,6 +14,8 @@ public sealed partial class MainViewModel
 {
     internal Func<Task>? ImportRefreshActionForTest { get; set; }
     internal Func<Task>? ImportSettingsActionForTest { get; set; }
+    internal Func<Task>? ImportApplySettingsActionForTest { get; set; }
+    internal Func<Task>? ImportCalendarSelectionActionForTest { get; set; }
     internal Func<Task>? ImportCalendarReloadActionForTest { get; set; }
     internal Func<AppSettings, IReadOnlyCollection<string>, CancellationToken, Task<int>>? ImportPullActionForTest { get; set; }
 
@@ -152,46 +154,68 @@ public sealed partial class MainViewModel
             };
         }
 
-        var postCommitWarnings = new List<string>();
+        var postCommitActions = new List<(Func<Task> Action, string LogContext, string Warning)>();
         if (options.ImportSettings)
         {
-            ApplyFavGCalSchedulerSettings(options.SourceFolder);
-        }
-
-        foreach (var calendarId in mappedCalendarIds)
-        {
-            if (!AvailableCalendars.Any(item => item.Id == calendarId))
-            {
-                AvailableCalendars.Add(new GoogleCalendarSelectionItem
+            postCommitActions.Add((
+                () =>
                 {
-                    Id = calendarId,
-                    Summary = calendarId,
-                    IsSelected = true
-                });
-            }
+                    ApplyFavGCalSchedulerSettings(options.SourceFolder);
+                    return ImportApplySettingsActionForTest?.Invoke() ?? Task.CompletedTask;
+                },
+                "FavGCal import settings sidecar could not be applied after event data was committed.",
+                "予定データは保存済みですが、旧設定を反映できませんでした。予定を再取込せず、設定を確認してください。"));
         }
 
-        foreach (var calendar in AvailableCalendars)
-        {
-            if (mappedCalendarIds.Contains(calendar.Id, StringComparer.Ordinal))
+        postCommitActions.Add((
+            () =>
             {
-                calendar.IsSelected = true;
-            }
+                foreach (var calendarId in mappedCalendarIds)
+                {
+                    if (!AvailableCalendars.Any(item => item.Id == calendarId))
+                    {
+                        AvailableCalendars.Add(new GoogleCalendarSelectionItem
+                        {
+                            Id = calendarId,
+                            Summary = calendarId,
+                            IsSelected = true
+                        });
+                    }
+                }
+
+                foreach (var calendar in AvailableCalendars)
+                {
+                    if (mappedCalendarIds.Contains(calendar.Id, StringComparer.Ordinal))
+                    {
+                        calendar.IsSelected = true;
+                    }
+                }
+
+                return ImportCalendarSelectionActionForTest?.Invoke() ?? Task.CompletedTask;
+            },
+            "Calendar selection update failed after legacy import event data was committed.",
+            "予定データは保存済みですが、カレンダー選択を反映できませんでした。予定を再取込せず、カレンダー選択を確認してください。"));
+        postCommitActions.Add((ImportSettingsActionForTest ?? SaveOAuthPathAsync,
+            "FavGCal import settings/calendar selection could not be persisted after event data was committed.",
+            "予定データは保存済みですが、設定またはカレンダー選択の保存に失敗しました。予定を再取込せず、設定を確認してください。"));
+        postCommitActions.Add((ImportCalendarReloadActionForTest ?? (() => ReloadAvailableCalendarsCoreAsync()),
+            "Calendar list reload failed after legacy import data was committed.",
+            "予定データは保存済みですが、カレンダー一覧の更新に失敗しました。予定を再取込せず再表示してください。"));
+        postCommitActions.Add((ImportRefreshActionForTest ?? (() => RefreshCalendarAsync()),
+            "Calendar refresh failed after legacy import data was committed.",
+            "予定データは保存済みですが、画面更新に失敗しました。予定を再取込せず再表示してください。"));
+
+        var failures = await FavGCalSchedulerClone.Core.Services.PostCommitActionRunner.CaptureFailuresAsync(
+            postCommitActions.Select(item => item.Action));
+        var postCommitWarnings = new List<string>();
+        for (var index = 0; index < failures.Count; index++)
+        {
+            var failure = failures[index];
+            if (failure is null) continue;
+            try { _logger?.LogError(failure, postCommitActions[index].LogContext); }
+            catch { /* Logging failure must not make durable imported data appear rolled back. */ }
+            postCommitWarnings.Add(postCommitActions[index].Warning);
         }
-
-        var settingsWarning = await CapturePostCommitFailureAsync(
-            ImportSettingsActionForTest ?? SaveOAuthPathAsync,
-            "FavGCal import settings/calendar selection could not be persisted after event data was committed.");
-        if (settingsWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、設定またはカレンダー選択の保存に失敗しました。予定を再取込せず、設定を確認してください。");
-
-        var reloadWarning = await CapturePostCommitFailureAsync(
-            ImportCalendarReloadActionForTest ?? (() => ReloadAvailableCalendarsCoreAsync()),
-            "Calendar list reload failed after legacy import data was committed.");
-        if (reloadWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、カレンダー一覧の更新に失敗しました。予定を再取込せず再表示してください。");
-        var refreshWarning = await CapturePostCommitFailureAsync(
-            ImportRefreshActionForTest ?? (() => RefreshCalendarAsync()),
-            "Calendar refresh failed after legacy import data was committed.");
-        if (refreshWarning is not null) postCommitWarnings.Add("予定データは保存済みですが、画面更新に失敗しました。予定を再取込せず再表示してください。");
 
         var postCommitWarning = postCommitWarnings.Count == 0 ? null : string.Join(Environment.NewLine, postCommitWarnings);
         Status = postCommitWarning ?? $"FavGCalSchedulerデータを取り込みました: 追加 {result.ImportedCount} 件、既存紐付け {result.LinkedExistingGoogleCount} 件、重複スキップ {result.SkippedDuplicateCount} 件、ToDo内容修復 {result.CorrectedTodoDescriptionCount} 件";
