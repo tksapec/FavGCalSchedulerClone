@@ -1,3 +1,13 @@
+# Phase 10 Windows受入ゲート (2026-12-06)
+
+- 状態: **未完了 / blockerあり**。Windows実行可能な実機環境を確認したが、専用test profile/破棄可能VMを確保できず、SDK 10.0.404も未導入。アプリ起動・solution test・配布publish・GUI受入は未実施。
+- 基準: `renewal/develop` @ `9eae42041e8a9b5d90973c7c583a72ca457f1ff2`; worktree isolated from existing main checkout.
+- 合成license metadata PowerShell fixture: pass。Cloud 544 Core tests / cross-build / publish evidenceはWindows acceptanceとは区別。
+- 実データ/OAuth/Google/既存profile/Actionsに接触なし。Phase 10結果と再開条件は `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。
+- ChatGPT最終レビュー待ちで停止。実運用への移行なし。
+
+---
+
 # Phase 9L independent review closure (2026-12-05)
 
 - Base: `renewal/develop` @ `0d9c647086ada74c18434be49cedd765913ec328`. On resume, the worktree already contained ongoing Phase 9L code, test, and documentation edits; all were preserved. Instruction commit `renewal/instructions` @ `8195123a3c0c995a02411753589ebef83406bf4a` was read only.

@@ -410,3 +410,4 @@ FavGCalSchedulerClone.Core.Tests/UserFacingErrorFormatterTests.cs,監査完了,P
 FavGCalSchedulerClone.Core.Tests/LegacySyncDiagnosticsPrivacyTests.cs,監査完了,Phase 9L,合成SQLiteに保存した旧JSONを本番LoadDiagnosticsAsyncで読込み。message/title/reason/categoryを検証、Googleを呼ばない。Core Releaseで実行。
 FavGCalSchedulerClone.Tests/UserFacingErrorFormattingRegressionTests.cs,監査完了,Phase 9L,binding、rollback、source-changed warning、import/settings分類のproduction wrapperをsynthetic exceptionで確認。Windows target; Cloud runtime未実行。
 docs/renewal/PHASE_9L_RESULTS.md,監査完了,Phase 9L,最終結果資料の数値・根拠・未確認範囲を実行ログ/台帳と照合。
+docs/renewal/PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md,監査完了,Phase 10,Windows受入の実施範囲・安全ゲート・未実施項目を新規結果資料で記録。自身の行はPhase 10結果資料作成後に追加。
