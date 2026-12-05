@@ -54,3 +54,10 @@
 - 9I/9H残存回帰の再利用: J5完了後のRelease Core全suite **513 passed / 0 failed / 0 skipped** を実行し、restore lease/crash/recovery、sync HTTP分類/conditional writes、latest-search CTS、search paging/recurrence, reminder persistence/privacy/stop, import confirmation/atomicity, activation/startup等のCore/Application境界試験を含めて成功。実行assemblyはLinux net10.0 Release。本suiteにWPF-only ViewModel/IPC/DPAPI/Windows toast実行は含まれず、後続Windows Release cross-buildはJ7/K3で別記。
 - 旧main `ec1ebc34f290ef42844c4c852f7da2057bd3255a` とのtracked path comparison: **121 added, 89 modified, 2 renamed, 0 deleted**。追跡ファイルの削除による既存機能消失は見つからない。追加は分離されたApplication/Core/Infrastructure projects、sync/recovery/search/test/管理の補完が主で、renameはpath移設を個別照合対象とする。変更パスが多いため完全な旧mainと各featureの意味的同等性判定はK1の独立ファイルレビューで続行し、0 deletedだけでfeature parity完了とは扱わない。
 - J6で新たなCloud再現不具合は確認していない。Windows実OAuth/user account、DPAPI、WPF/ViewModel runtime、GUI操作、Windows IPC/通知は未検証。
+
+## J7 — 中間ゲート
+
+- J1〜J6を停止せず継続し、各実装/計測sliceとJ6結果を本資料に記録。J1/J2は独立reviewで問題なし、J3はreview指摘のキー重複を修正して再レビュー済み、J4のfocused independent reviewとJ5のfocused independent review（benchmark intent mappingのLow修正後再レビュー）を完了。J1–J3の過去レビュー記録を再利用し、各sliceのコード・呼出経路・根拠に照合。
+- `DOTNET_ROOT=/home/agent/.dotnet /home/agent/.dotnet/dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj -c Release --no-restore`: **513 passed / 0 failed / 0 skipped**, exit 0, J5後の製品/benchmarkコードSHA `271ba419e27a1a67af13bffa2a845b77eef3fefd`。Windows test runtimeは未実行。
+- `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`: Windows-targeted Release solution + Windows test assembly compile **succeeded, 0 warning / 0 error**, exit 0; SDK `10.0.404`, `EnableWindowsTargeting=true`, no restore, Debian 13 x86_64。buildは後続K2のWindows-test source-only assertion強化も含む現working treeで実行した。Windows runtime/UIA/DPAPI/toast実機動作を証明しない。
+- `git diff --check`: exit 0。K2独立レビュー/追加修正、K1全tracked-fileレビューは引き続き実施中。J7は最終受入ではない。
