@@ -5,6 +5,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Win32;
 
@@ -51,6 +52,7 @@ public sealed partial class MainViewModel
 
     public async Task<SyncResult?> SynchronizeManuallyAsync()
     {
+        SyncPostCompletionWarningText = string.Empty;
         return await SynchronizeAsync(reportErrors: true, SyncInvocationKind.Manual);
     }
 
@@ -187,6 +189,8 @@ public sealed partial class MainViewModel
             Status = "手動同期の確認または実行中です。";
             return null;
         }
+
+        SyncPostCompletionWarningText = string.Empty;
 
         try
         {
@@ -460,6 +464,7 @@ public sealed partial class MainViewModel
         }
 
         var syncDataGateEntered = false;
+        SyncResult? completedSyncResult = null;
         try
         {
             await _syncDataOperationGate.WaitAsync();
@@ -503,6 +508,7 @@ public sealed partial class MainViewModel
                 syncSettings,
                 refreshReminderMetadataAfterSync: invocationKind == SyncInvocationKind.Manual,
                 previewApproval: previewApproval);
+            completedSyncResult = result;
             var finishedAt = DateTimeOffset.Now;
             SettingsPersistenceRequest settingsSnapshot;
             lock (_settingsStateLock)
@@ -530,8 +536,9 @@ public sealed partial class MainViewModel
             }
             catch (Exception reloadEx)
             {
-                Debug.WriteLine(reloadEx);
-                Status = $"同期は完了しましたが、カレンダー再読み込みに失敗しました: {reloadEx.Message} / 未同期残数 {remaining}";
+                Debug.WriteLine(reloadEx.GetType().FullName);
+                SyncPostCompletionWarningText = $"Google同期は完了しましたが、カレンダー再読み込みに失敗しました。画面を再読み込みして状態を確認してください。未同期残数 {remaining}";
+                Status = SyncPostCompletionWarningText;
                 return result;
             }
 
@@ -539,21 +546,45 @@ public sealed partial class MainViewModel
             if (result.Failed > 0 || result.Conflicts > 0 || remaining > 0)
             {
                 Status += "。Google同期診断を確認してください。";
+                if (invocationKind != SyncInvocationKind.Manual
+                    && Volatile.Read(ref _manualSyncFlowInProgress) != 0)
+                {
+                    SyncPostCompletionWarningText = "手動同期後に新たな未同期変更または同期上の問題があります。同期診断と未同期状態を確認してください。";
+                }
             }
             return result;
         }
         catch (Exception ex) when (reportErrors)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine(ex.GetType().FullName);
+            if (completedSyncResult is not null)
+            {
+                SyncPostCompletionWarningText = "Google同期は完了しましたが、同期後の状態更新に失敗しました。同期診断と未同期状態を確認し、状態が明確になるまで再実行しないでください。";
+                Status = SyncPostCompletionWarningText;
+                return completedSyncResult;
+            }
+
             await RecordFailedSyncSafelyAsync(ex);
-            Status = "同期に失敗しました。Google同期診断を確認してください。";
+            Status = $"同期に失敗しました。{AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.GoogleWrite)} Google同期診断を確認してください。";
             throw;
         }
         catch (Exception ex) when (!reportErrors)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine(ex.GetType().FullName);
+            if (completedSyncResult is not null)
+            {
+                SyncPostCompletionWarningText = "Google同期は完了しましたが、同期後の状態更新に失敗しました。同期診断と未同期状態を確認し、状態が明確になるまで再実行しないでください。";
+                Status = SyncPostCompletionWarningText;
+                return completedSyncResult;
+            }
+
+            if (Volatile.Read(ref _manualSyncFlowInProgress) != 0)
+            {
+                SyncPostCompletionWarningText = "手動同期後の追加同期に失敗しました。同期診断と未同期状態を確認してください。";
+            }
+
             await RecordFailedSyncSafelyAsync(ex);
-            Status = $"同期に失敗しました。Google同期診断を確認してください。未同期の変更は保持されています: {ex.Message}";
+            Status = $"同期に失敗しました。{AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.GoogleWrite)} 未同期の変更は保持されています。Google同期診断を確認してください。";
             return null;
         }
         finally
@@ -575,7 +606,11 @@ public sealed partial class MainViewModel
                 }
                 catch (Exception rerunEx)
                 {
-                    Debug.WriteLine(rerunEx);
+                    Debug.WriteLine(rerunEx.GetType().FullName);
+                    if (Volatile.Read(ref _manualSyncFlowInProgress) != 0)
+                    {
+                        SyncPostCompletionWarningText = "手動同期後の追加同期に失敗しました。同期診断と未同期状態を確認してください。";
+                    }
                     _logger?.LogError(rerunEx, "Queued Google calendar sync rerun failed.");
                 }
             }
@@ -630,12 +665,12 @@ public sealed partial class MainViewModel
         try
         {
             await _syncService.RecordFailedSyncAsync(
-                sourceException.Message,
+                AppUserFacingErrorText.Format(sourceException, UserFacingErrorOperation.GoogleWrite),
                 CreateSettingsSnapshot().EnableSyncDiagnostics);
         }
         catch (Exception diagnosticsEx)
         {
-            Debug.WriteLine(diagnosticsEx);
+            Debug.WriteLine(diagnosticsEx.GetType().FullName);
             _logger?.LogError(diagnosticsEx, "Failed to persist Google sync diagnostics.");
         }
     }
@@ -648,7 +683,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception statusEx)
         {
-            Debug.WriteLine(statusEx);
+            Debug.WriteLine(statusEx.GetType().FullName);
             _logger?.LogError(statusEx, "Failed to refresh operational status after Google sync.");
         }
     }

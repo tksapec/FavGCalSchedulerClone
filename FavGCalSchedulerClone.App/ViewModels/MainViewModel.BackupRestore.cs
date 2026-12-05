@@ -5,6 +5,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
@@ -123,7 +124,7 @@ public sealed partial class MainViewModel
                 // repository maintenance latch and do not restart reminders against it.
                 reminderWasRunning = false;
                 MarkDatabaseRestartRequired();
-                Status = recoveryFailure.Message;
+                Status = AppUserFacingErrorText.Format(recoveryFailure, UserFacingErrorOperation.Restore);
             }
             throw;
         }

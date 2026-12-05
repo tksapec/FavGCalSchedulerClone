@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Threading;
 using FavGCalSchedulerClone.App;
 using FavGCalSchedulerClone.App.ViewModels;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 
 namespace FavGCalSchedulerClone.App.Services;
@@ -71,7 +72,7 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
                     return;
                 }
 
-                MessageBox.Show(owner, ex.Message, "初期化エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(owner, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Startup), "初期化エラー", MessageBoxButton.OK, MessageBoxImage.Error);
                 throw;
             }
 
@@ -94,14 +95,14 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                Debug.WriteLine(ex.GetType().FullName);
                 _logger?.LogError(ex, "Reminder monitoring startup failed.");
                 if (_disposed || cancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
 
-                MessageBox.Show(owner, $"通知監視を開始できませんでした。\n{ex.Message}", "通知エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(owner, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.ReminderStartup), "通知エラー", MessageBoxButton.OK, MessageBoxImage.Error);
                 throw;
             }
 
@@ -126,7 +127,7 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                Debug.WriteLine(ex.GetType().FullName);
                 _logger?.LogError(ex, "Post-startup timer initialization failed.");
             }
         }
@@ -164,7 +165,7 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
         try { await StopAsync(); }
         catch (Exception exception)
         {
-            Debug.WriteLine(exception);
+            Debug.WriteLine(exception.GetType().FullName);
             _logger?.LogError(exception, "Application startup service failed while stopping.");
         }
     }
@@ -230,7 +231,7 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                Debug.WriteLine(ex.GetType().FullName);
                 _logger?.LogError(ex, "Automatic Google calendar sync failed.");
             }
             finally

@@ -245,8 +245,8 @@ public class GoogleCalendarSyncEngine
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Error details are recorded in sync diagnostics by the caller.
-                reminderRefreshMessage = $" / Google通知設定再取得失敗: {ex.Message}";
+                var guidance = GoogleSyncFailureClassifier.Classify(ex, "Pull");
+                reminderRefreshMessage = $" / Google通知設定再取得失敗: {guidance.Message}";
                 failures.Add(new SyncFailureDiagnostic(
                     DateTimeOffset.Now,
                     "Google通知設定再取得",
@@ -256,12 +256,12 @@ public class GoogleCalendarSyncEngine
                     null,
                     "Google通知設定再取得",
                     "ReminderMetadataRefresh",
-                    ex.Message,
+                    guidance.Message,
                     null,
                     null,
-                    ex.Message,
+                    guidance.Message,
                     Direction: "Pull",
-                    FailureCategory: "ReminderMetadataRefresh"));
+                    FailureCategory: guidance.Category));
             }
         }
 
@@ -1000,7 +1000,7 @@ public class GoogleCalendarSyncEngine
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                errorItems.Add(new SyncPreviewItem(calendarId, null, null, "Preview error", null, "error", ex.Message));
+                errorItems.Add(new SyncPreviewItem(calendarId, null, null, "Preview error", null, "error", GoogleSyncFailureClassifier.Classify(ex, "Preview").Message));
             }
         }
 
@@ -1206,7 +1206,7 @@ public class GoogleCalendarSyncEngine
                 localEvent?.Title ?? "(予定なし)", "(未確認)", localEvent?.Start.ToString("O") ?? "", "",
                 false, operations.Count > 1
                     ? $"安全に再照合できません。対象の作成操作が複数あるため、データは変更していません。操作数: {operations.Count}"
-                    : $"安全に再照合できません。データは変更していません。理由: {exception.Message}");
+                    : $"安全に再照合できません。データは変更していません。理由: {GetSafeCreateReconciliationFailure(exception)}");
         }
     }
 
@@ -1294,6 +1294,26 @@ public class GoogleCalendarSyncEngine
         if (!CreateAppFieldsMatch(payload, remote))
             throw new InvalidOperationException("安定IDとmarkerは一致しましたが、Google側の作成フィールドが送信payloadと異なるため確定を保留します。");
         return new CreateReconciliationCandidate(operation, localEvent, remote);
+    }
+
+    private static string GetSafeCreateReconciliationFailure(Exception exception)
+    {
+        // Preserve only fixed messages emitted by this reconciliation flow. Never forward an
+        // arbitrary SDK, filesystem, or repository exception message into the preview.
+        return exception.Message switch
+        {
+            "安定IDとmarkerは一致しましたが、Google側の作成フィールドが送信payloadと異なるため確定を保留します。"
+                => "安定IDとmarkerは一致しましたが、Google側の作成フィールドが送信payloadと異なるため確定を保留します。",
+            "安定IDが別のローカル予定に割り当てられているため、再照合を保留します。"
+                => "安定IDが別のローカル予定に割り当てられているため、再照合を保留します。",
+            "Googleの予定IDまたは非公開markerがintentと一致しないため保留しました。"
+                => "Googleの予定IDまたは非公開markerがintentと一致しないため保留しました。",
+            "Google予定にETagがなく、条件付き確定できません。"
+                => "Google予定にETagがなく、条件付き確定できません。",
+            "保存済み作成payloadを読み取れません。"
+                => "保存済み作成payloadを読み取れません。操作を自動確定せず、同期センターで確認してください。",
+            _ => GoogleSyncFailureClassifier.Classify(exception, "Preview").Message
+        };
     }
 
     private static CreateReconciliationPreview ToCreateReconciliationPreview(
@@ -3461,6 +3481,7 @@ public class GoogleCalendarSyncEngine
         return history
             .OrderByDescending(item => item.StartedAt)
             .Take(MaxSyncHistoryCount)
+            .Select(SanitizePersistedSyncResult)
             .ToArray();
     }
 
@@ -3541,6 +3562,7 @@ public class GoogleCalendarSyncEngine
         {
             return (JsonSerializer.Deserialize<List<SyncFailureDiagnostic?>>(json) ?? [])
                 .OfType<SyncFailureDiagnostic>()
+                .Select(SanitizePersistedFailureDiagnostic)
                 .ToArray();
         }
         catch (JsonException)
@@ -3560,6 +3582,7 @@ public class GoogleCalendarSyncEngine
         {
             return (JsonSerializer.Deserialize<List<SyncResult?>>(json) ?? [])
                 .OfType<SyncResult>()
+                .Select(SanitizePersistedSyncResult)
                 .ToArray();
         }
         catch (JsonException)
@@ -3577,12 +3600,45 @@ public class GoogleCalendarSyncEngine
 
         try
         {
-            return JsonSerializer.Deserialize<SyncResult>(json);
+            var result = JsonSerializer.Deserialize<SyncResult>(json);
+            return result is null ? null : SanitizePersistedSyncResult(result);
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    private static SyncResult SanitizePersistedSyncResult(SyncResult result)
+    {
+        // Older versions persisted raw exception text in Message. Keep the numeric outcome while
+        // replacing the entire free-form field with a deterministic summary.
+        var message = result.Failed > 0 || result.Conflicts > 0
+            ? $"同期結果: {result.SummaryText}。診断の詳細を確認してください。"
+            : $"同期結果: {result.SummaryText}。";
+        return result with { Message = message };
+    }
+
+    private static SyncFailureDiagnostic SanitizePersistedFailureDiagnostic(SyncFailureDiagnostic failure)
+    {
+        var guidance = GoogleSyncFailureClassifier.ClassifyPersisted(failure.FailureCategory);
+        const string sanitizedTitle = "(予定内容は診断に記録しません)";
+        var status = int.TryParse(failure.HttpStatusCode, out var statusCode) && statusCode is >= 100 and <= 599
+            ? statusCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : Enum.TryParse<System.Net.HttpStatusCode>(failure.HttpStatusCode, ignoreCase: false, out var parsedStatus)
+                && (int)parsedStatus is >= 100 and <= 599
+                    ? parsedStatus.ToString()
+                    : null;
+        return failure with
+        {
+            Title = sanitizedTitle,
+            FailureReason = guidance.Message,
+            HttpStatusCode = status,
+            GoogleErrorMessage = null,
+            ExceptionMessage = null,
+            PageToken = null,
+            FailureCategory = guidance.Category
+        };
     }
 }
 

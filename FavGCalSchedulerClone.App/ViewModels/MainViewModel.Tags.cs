@@ -5,6 +5,7 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Commands;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
@@ -140,7 +141,7 @@ public sealed partial class MainViewModel
                 RestoreCalendarSelection(previousSettings, previousEditorCalendarId);
             }
 
-            Status = $"表示カレンダー設定を保存できませんでした: {ex.Message}";
+            Status = "表示カレンダー設定を保存できませんでした。元の選択状態へ戻しました。";
             throw new InvalidOperationException(Status, ex);
         }
 
@@ -157,7 +158,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            Status = $"表示カレンダーは保存しましたが、カレンダー再読込に失敗しました: {ex.Message}";
+            Status = "表示カレンダーは保存しましたが、カレンダー再読込に失敗しました。画面を再読み込みして状態を確認してください。";
             throw new InvalidOperationException(Status, ex);
         }
 
@@ -167,8 +168,8 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
-            Status = $"表示カレンダーを更新しました。状態表示の更新に失敗しました: {ex.Message}";
+            Debug.WriteLine(ex.GetType().FullName);
+            Status = "表示カレンダーを更新しました。状態表示の更新に失敗しました。";
         }
     }
 
@@ -260,7 +261,7 @@ public sealed partial class MainViewModel
             }
             catch (Exception ex)
             {
-                Debug.WriteLine(ex);
+                Debug.WriteLine(ex.GetType().FullName);
                 Status = "Googleカレンダー一覧を取得できませんでした。OAuth設定またはネットワークを確認してください。";
                 if (requireSuccess)
                 {

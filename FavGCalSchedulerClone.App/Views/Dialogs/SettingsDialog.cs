@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
@@ -269,7 +270,9 @@ internal static class SettingsDialog
             string successMessage,
             string errorTitle,
             Func<Task> operation,
-            bool showSuccessMessage = true)
+            bool showSuccessMessage = true,
+            UserFacingErrorOperation failureOperation = UserFacingErrorOperation.GoogleRead,
+            Func<UserFacingErrorOperation>? failureOperationProvider = null)
         {
             if (googleOperationInProgress)
             {
@@ -302,8 +305,9 @@ internal static class SettingsDialog
             }
             catch (Exception ex)
             {
-                googleOperationStatus.Text = $"{errorTitle}: {ex.Message}";
-                MessageBox.Show(window, ex.Message, errorTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                var safeMessage = AppUserFacingErrorText.Format(ex, failureOperationProvider?.Invoke() ?? failureOperation);
+                googleOperationStatus.Text = $"{errorTitle}: {safeMessage}";
+                MessageBox.Show(window, safeMessage, errorTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -327,29 +331,46 @@ internal static class SettingsDialog
             var dialog = new OpenFileDialog { Filter = "Google OAuth client JSON (*.json)|*.json|All files (*.*)|*.*" };
             if (dialog.ShowDialog(window) == true) oauthPath.Text = dialog.FileName;
         };
-        authorize.Click += async (_, _) => await RunGoogleOperationAsync("Google認証", "Google認証が完了しました。", "Google認証エラー", async () =>
+        authorize.Click += async (_, _) =>
         {
-            var normalizedPath = ValidateOAuthPath(oauthPath.Text);
-            await request.SetOAuthClientJsonPathAsync(normalizedPath);
-            persistedOAuthClientJsonPath = normalizedPath;
-            await request.AuthorizeGoogleAsync();
-        });
-        clearToken.Click += async (_, _) => await RunGoogleOperationAsync("トークン削除", "保存済みGoogleトークンを削除しました。", "トークン削除エラー", request.ClearTokensAsync);
-        reloadCalendars.Click += async (_, _) => await RunGoogleOperationAsync("カレンダー一覧", "カレンダー一覧を更新しました。", "カレンダー一覧更新エラー", async () =>
+            var failureOperation = UserFacingErrorOperation.Settings;
+            await RunGoogleOperationAsync("Google認証", "Google認証が完了しました。", "Google認証エラー", async () =>
+            {
+                var normalizedPath = ValidateOAuthPath(oauthPath.Text);
+                await request.SetOAuthClientJsonPathAsync(normalizedPath);
+                persistedOAuthClientJsonPath = normalizedPath;
+                failureOperation = UserFacingErrorOperation.GoogleRead;
+                await request.AuthorizeGoogleAsync();
+            }, failureOperationProvider: () => failureOperation);
+        };
+        clearToken.Click += async (_, _) => await RunGoogleOperationAsync(
+            "トークン削除", "保存済みGoogleトークンを削除しました。", "トークン削除エラー", request.ClearTokensAsync,
+            failureOperation: UserFacingErrorOperation.Settings);
+        reloadCalendars.Click += async (_, _) =>
         {
-            var normalizedPath = ValidateOAuthPath(oauthPath.Text);
-            await request.SetOAuthClientJsonPathAsync(normalizedPath);
-            persistedOAuthClientJsonPath = normalizedPath;
-            await request.ReloadAvailableCalendarsAsync();
-        });
-        refreshReminders.Click += async (_, _) => await RunGoogleOperationAsync("Google通知設定", "Google通知設定を再取得しました。", "Google通知設定エラー", async () =>
+            var failureOperation = UserFacingErrorOperation.Settings;
+            await RunGoogleOperationAsync("カレンダー一覧", "カレンダー一覧を更新しました。", "カレンダー一覧更新エラー", async () =>
+            {
+                var normalizedPath = ValidateOAuthPath(oauthPath.Text);
+                await request.SetOAuthClientJsonPathAsync(normalizedPath);
+                persistedOAuthClientJsonPath = normalizedPath;
+                failureOperation = UserFacingErrorOperation.GoogleRead;
+                await request.ReloadAvailableCalendarsAsync();
+            }, failureOperationProvider: () => failureOperation);
+        };
+        refreshReminders.Click += async (_, _) =>
         {
-            var normalizedPath = ValidateOAuthPath(oauthPath.Text);
-            await request.SetOAuthClientJsonPathAsync(normalizedPath);
-            persistedOAuthClientJsonPath = normalizedPath;
-            var updated = await request.RefreshGoogleRemindersAsync();
-            MessageBox.Show(window, $"更新しました: {updated} 件", "Google通知設定", MessageBoxButton.OK, MessageBoxImage.Information);
-        }, showSuccessMessage: false);
+            var failureOperation = UserFacingErrorOperation.Settings;
+            await RunGoogleOperationAsync("Google通知設定", "Google通知設定を再取得しました。", "Google通知設定エラー", async () =>
+            {
+                var normalizedPath = ValidateOAuthPath(oauthPath.Text);
+                await request.SetOAuthClientJsonPathAsync(normalizedPath);
+                persistedOAuthClientJsonPath = normalizedPath;
+                failureOperation = UserFacingErrorOperation.GoogleRead;
+                var updated = await request.RefreshGoogleRemindersAsync();
+                MessageBox.Show(window, $"更新しました: {updated} 件", "Google通知設定", MessageBoxButton.OK, MessageBoxImage.Information);
+            }, showSuccessMessage: false, failureOperationProvider: () => failureOperation);
+        };
         accountPage.Children.Add(new TextBlock { Text = "Google Calendar API OAuth client JSON" });
         accountPage.Children.Add(oauthPath);
         foreach (var button in new[] { chooseOAuth, authorize, clearToken, reloadCalendars, refreshReminders }) accountPage.Children.Add(button);

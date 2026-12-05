@@ -2,6 +2,7 @@ using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.App.Services;
 using System.Reflection;
+using System.Text.Json;
 #if !CORE_RUNTIME_TESTS
 using FavGCalSchedulerClone.App.ViewModels;
 using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalendarSyncService;
@@ -285,7 +286,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
 
         Assert.NotNull(diagnostics.LastResult);
         Assert.Equal(1, diagnostics.LastResult.Failed);
-        Assert.Equal("network failure", diagnostics.LastResult.Message);
+        Assert.Equal($"同期結果: {diagnostics.LastResult.SummaryText}。診断の詳細を確認してください。", diagnostics.LastResult.Message);
         Assert.Single(diagnostics.History);
     }
 
@@ -301,7 +302,8 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         var diagnostics = await service.LoadDiagnosticsAsync(new AppSettings());
 
         Assert.Equal(2, diagnostics.History.Count);
-        Assert.Equal("second", diagnostics.LastResult?.Message);
+        Assert.Equal($"同期結果: {diagnostics.LastResult!.SummaryText}。診断の詳細を確認してください。", diagnostics.LastResult.Message);
+        Assert.All(diagnostics.History, item => Assert.StartsWith("同期結果: ", item.Message, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -3955,7 +3957,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         Assert.Equal(0, result.Failed);
         var failure = Assert.Single(diagnostics.Failures);
         Assert.Equal(untouched.Id, failure.LocalId);
-        Assert.Equal("untouched discard", failure.Title);
+        Assert.Equal("(予定内容は診断に記録しません)", failure.Title);
         var dirty = Assert.Single(diagnostics.DirtyItems);
         Assert.Equal(untouched.Id, dirty.LocalId);
         Assert.NotNull(dirty.FailureReason);
@@ -4064,6 +4066,66 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
 #endif
 
 #if !CORE_RUNTIME_TESTS
+    [Fact]
+    public async Task MainViewModel_DoesNotOverwriteCompletedSyncWhenSettingsPersistenceFails()
+    {
+        var repository = await CreateRepositoryAsync();
+        var settings = CreateSettings("primary");
+        settings.EnableSyncDiagnostics = true;
+        await repository.SaveSettingsAsync(settings);
+        var viewModel = new MainViewModel(repository,
+            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi()));
+        await viewModel.InitializeAsync();
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+                     { DataSource = repository.DatabasePath }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER fail_app_settings_save
+                BEFORE INSERT ON settings
+                WHEN NEW.key = 'app'
+                     AND json_extract(NEW.value, '$.LastManualSyncAt') IS NOT NULL
+                BEGIN SELECT RAISE(ABORT, 'synthetic settings persistence failure'); END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var result = await viewModel.SynchronizeManuallyWithPreviewAsync();
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result!.Failed);
+        Assert.Contains("同期は完了しましたが", viewModel.Status, StringComparison.Ordinal);
+        Assert.Equal(viewModel.Status, viewModel.SyncPostCompletionWarningText);
+        Assert.DoesNotContain("同期に失敗しました", viewModel.Status, StringComparison.Ordinal);
+        var lastResultJson = await repository.LoadSettingValueAsync("sync:last-result");
+        Assert.NotNull(lastResultJson);
+        var persistedResult = JsonSerializer.Deserialize<SyncResult>(lastResultJson!);
+        Assert.NotNull(persistedResult);
+        Assert.Equal(0, persistedResult!.Failed);
+    }
+
+    [Fact]
+    public async Task MainViewModel_ExposesPostSyncRefreshFailureAsWarning()
+    {
+        var repository = await CreateRepositoryAsync();
+        await repository.SaveSettingsAsync(CreateSettings("primary"));
+        var viewModel = new MainViewModel(repository,
+            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi()));
+        await viewModel.InitializeAsync();
+        viewModel.BeforeLoadCalendarSnapshotAsync = (_, _) =>
+            Task.FromException(new IOException("synthetic private refresh failure"));
+
+        var result = await viewModel.SynchronizeManuallyWithPreviewAsync();
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result!.Failed);
+        Assert.Contains("同期は完了しましたが", viewModel.SyncPostCompletionWarningText, StringComparison.Ordinal);
+        Assert.Contains("カレンダー再読み込みに失敗", viewModel.SyncPostCompletionWarningText, StringComparison.Ordinal);
+        Assert.DoesNotContain("synthetic private refresh failure", viewModel.SyncPostCompletionWarningText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task MainViewModel_SyncUsesSettingsSnapshotWhenCalendarSelectionChangesDuringRemoteCall()
     {

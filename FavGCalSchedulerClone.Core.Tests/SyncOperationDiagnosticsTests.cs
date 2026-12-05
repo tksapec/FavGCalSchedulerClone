@@ -33,7 +33,7 @@ public sealed class SyncOperationDiagnosticsTests
             var secondDuplicate = CreateEvent("duplicate-b", "work", "B", googleEventId: "same-google-id");
             await repository.SaveEventAsync(firstDuplicate);
             await repository.SaveEventAsync(secondDuplicate);
-            var before = await File.ReadAllBytesAsync(databasePath);
+            var before = await ReadDatabaseSnapshotAsync(databasePath);
 
             var api = new UnexpectedGoogleCalendarApi();
             var diagnostics = await new GoogleCalendarSyncEngine(repository, api).LoadDiagnosticsAsync(new AppSettings
@@ -60,7 +60,7 @@ public sealed class SyncOperationDiagnosticsTests
             Assert.Equal("same-google-id", duplicate.RemoteEventId);
             Assert.Equal(new[] { "duplicate-a", "duplicate-b" }, duplicate.LocalEventIds.OrderBy(id => id, StringComparer.Ordinal));
             Assert.True(duplicate.IsEventMappingDuplicate);
-            Assert.Equal(before, await File.ReadAllBytesAsync(databasePath));
+            Assert.Equal(before, await ReadDatabaseSnapshotAsync(databasePath));
         }
         finally
         {
@@ -108,6 +108,60 @@ public sealed class SyncOperationDiagnosticsTests
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<string> ReadDatabaseSnapshotAsync(string path)
+    {
+        await using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
+        await connection.OpenAsync();
+        var tables = new List<string>();
+        var rows = new List<string>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name";
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                var type = reader.GetString(0);
+                var name = reader.GetString(1);
+                var definition = reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+                rows.Add($"SCHEMA|{type}|{name}|{definition}");
+                if (type == "table")
+                    tables.Add(name);
+            }
+        }
+
+        foreach (var table in tables)
+        {
+            var quotedTable = $"\"{table.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+            var columns = new List<string>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = $"PRAGMA table_info({quotedTable})";
+                await using var reader = await command.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                    columns.Add(reader.GetString(1));
+            }
+
+            if (columns.Count == 0)
+                continue;
+
+            rows.Add($"TABLE|{table}|{string.Join("|", columns)}");
+            var quotedColumns = columns.Select(column => $"\"{column.Replace("\"", "\"\"", StringComparison.Ordinal)}\"");
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = $"SELECT {string.Join(", ", quotedColumns.Select(column => $"quote({column})"))} FROM {quotedTable}";
+                await using var reader = await command.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                {
+                    var values = Enumerable.Range(0, reader.FieldCount).Select(reader.GetString);
+                    rows.Add($"{table}|{string.Join("|", values)}");
+                }
+            }
+        }
+
+        rows.Sort(StringComparer.Ordinal);
+        return string.Join("\n", rows);
     }
 
     private sealed class UnexpectedGoogleCalendarApi : IGoogleCalendarApi

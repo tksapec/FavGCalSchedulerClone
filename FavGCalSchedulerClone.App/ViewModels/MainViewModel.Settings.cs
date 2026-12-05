@@ -336,7 +336,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine(ex.GetType().FullName);
             _logger?.LogError(ex, "Stored application settings are invalid. Default settings will be used.");
             return new AppSettings();
         }
@@ -412,7 +412,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine(ex.GetType().FullName);
             return [];
         }
     }

@@ -112,6 +112,7 @@ public sealed partial class MainViewModel : ObservableObject
     private Func<Task>? _showAboutAsync;
     private Func<Task>? _showMonthJumpAsync;
     private string _syncStatusText = "同期: 未確認";
+    private string _syncPostCompletionWarningText = string.Empty;
     private string _reminderStatusText = "通知監視: 未確認";
     private string _lastErrorStatusText = "";
     private TodoQuickFilter _todoQuickFilter = TodoQuickFilter.All;
@@ -488,6 +489,12 @@ public sealed partial class MainViewModel : ObservableObject
     {
         get => _syncStatusText;
         private set => SetProperty(ref _syncStatusText, value);
+    }
+
+    public string SyncPostCompletionWarningText
+    {
+        get => _syncPostCompletionWarningText;
+        private set => SetProperty(ref _syncPostCompletionWarningText, value);
     }
 
     public string ReminderStatusText

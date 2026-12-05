@@ -22,6 +22,11 @@ public sealed class SyncDiagnosticExportFormatterTests
         Assert.DoesNotContain("PAGE_TOKEN_SENTINEL", text);
         Assert.DoesNotContain("PRIVATE_EXCEPTION_SENTINEL", text);
         Assert.DoesNotContain("PRIVATE_GOOGLE_ERROR_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_DIAGNOSTIC_SENTINEL", text);
+        Assert.DoesNotContain("STABLE_REMOTE_ID_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_FAILURE_REASON_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_FAILURE_TITLE_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_RESULT_MESSAGE_SENTINEL", text);
 
         var log = SyncDiagnosticExportFormatter.FormatShareSafeLog(diagnostics);
         Assert.Contains("DirtyCount=1", log);
@@ -29,6 +34,12 @@ public sealed class SyncDiagnosticExportFormatterTests
         Assert.DoesNotContain("ACCESS_TOKEN_SENTINEL", log);
         Assert.DoesNotContain("PAGE_TOKEN_SENTINEL", log);
         Assert.DoesNotContain("PRIVATE_EXCEPTION_SENTINEL", log);
+        Assert.DoesNotContain("PRIVATE_GOOGLE_ERROR_SENTINEL", log);
+        Assert.DoesNotContain("PRIVATE_DIAGNOSTIC_SENTINEL", log);
+        Assert.DoesNotContain("STABLE_REMOTE_ID_SENTINEL", log);
+        Assert.DoesNotContain("PRIVATE_FAILURE_REASON_SENTINEL", log);
+        Assert.DoesNotContain("PRIVATE_FAILURE_TITLE_SENTINEL", log);
+        Assert.DoesNotContain("PRIVATE_RESULT_MESSAGE_SENTINEL", log);
     }
 
     [Fact]
@@ -42,10 +53,15 @@ public sealed class SyncDiagnosticExportFormatterTests
         Assert.Contains("LOCAL_ID_SENTINEL", text);
         Assert.Contains("CALENDAR_ID_SENTINEL", text);
         Assert.Contains("GOOGLE_ID_SENTINEL", text);
+        Assert.Contains("PRIVATE_FAILURE_TITLE_SENTINEL", text);
         Assert.DoesNotContain("ACCESS_TOKEN_SENTINEL", text);
         Assert.DoesNotContain("PAGE_TOKEN_SENTINEL", text);
         Assert.DoesNotContain("PRIVATE_EXCEPTION_SENTINEL", text);
         Assert.DoesNotContain("PRIVATE_GOOGLE_ERROR_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_DIAGNOSTIC_SENTINEL", text);
+        Assert.DoesNotContain("STABLE_REMOTE_ID_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_FAILURE_REASON_SENTINEL", text);
+        Assert.DoesNotContain("PRIVATE_RESULT_MESSAGE_SENTINEL", text);
     }
 
     private static SyncDiagnosticsSnapshot CreateDiagnostics()

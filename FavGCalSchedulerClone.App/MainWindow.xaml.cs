@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 using FavGCalSchedulerClone.Core.Services;
 using FavGCalSchedulerClone.App.Views.Dialogs;
@@ -487,7 +488,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine(ex);
+            System.Diagnostics.Debug.WriteLine(ex.GetType().FullName);
             _logger?.LogError(ex, "Operational status refresh failed.");
         }
     }
@@ -504,9 +505,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _logger?.LogError(ex, context);
-            _viewModel.Status = $"操作に失敗しました: {ex.Message}";
-            RunAsOwnedModal(() => MessageBox.Show(this, ex.Message, "エラー", MessageBoxButton.OK, MessageBoxImage.Error));
-            System.Diagnostics.Debug.WriteLine($"{context}: {ex}");
+            var safeMessage = AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.General);
+            _viewModel.Status = safeMessage;
+            RunAsOwnedModal(() => MessageBox.Show(this, safeMessage, "エラー", MessageBoxButton.OK, MessageBoxImage.Error));
+            System.Diagnostics.Debug.WriteLine($"{context}: {ex.GetType().FullName}");
         }
     }
 
@@ -914,7 +916,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "バックアップ失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Backup), "バックアップ失敗", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -956,14 +958,14 @@ public partial class MainWindow : Window
             if (_viewModel.IsDatabaseRestartRequired)
             {
                 MessageBox.Show(
-                    ex.Message,
+                    AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Restore),
                     "リストア後の再起動が必要",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return;
             }
 
-            MessageBox.Show(this, ex.Message, "リストア失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Restore), "リストア失敗", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1050,7 +1052,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "インポート失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Import), "インポート失敗", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1080,7 +1082,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "エクスポート失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Export), "エクスポート失敗", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1119,17 +1121,19 @@ public partial class MainWindow : Window
             var result = await _viewModel.SynchronizeManuallyWithPreviewAsync();
             if (result is not null)
             {
+                var completionWarning = _viewModel.SyncPostCompletionWarningText;
+                var hasCompletionWarning = !string.IsNullOrWhiteSpace(completionWarning);
                 MessageBox.Show(
                     this,
-                    $"同期が完了しました。\n\n送信: {result.Pushed} 件\n取得: {result.Pulled} 件\nスキップ: {result.Skipped} 件\n競合: {result.Conflicts} 件\n失敗: {result.Failed} 件",
-                    "Google同期",
+                    $"{(hasCompletionWarning ? completionWarning : "同期が完了しました。")}\n\n送信: {result.Pushed} 件\n取得: {result.Pulled} 件\nスキップ: {result.Skipped} 件\n競合: {result.Conflicts} 件\n失敗: {result.Failed} 件",
+                    hasCompletionWarning ? "Google同期（警告）" : "Google同期",
                     MessageBoxButton.OK,
-                    result.Failed == 0 && result.Conflicts == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    !hasCompletionWarning && result.Failed == 0 && result.Conflicts == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
             }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Google同期エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.GoogleWrite), "Google同期エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         }, nameof(SyncMenu_Click));
     }
@@ -1351,8 +1355,9 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _viewModel.Status = $"編集画面を開けませんでした: {ex.Message}";
-            MessageBox.Show(this, ex.Message, "編集エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            var safeMessage = AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Editor);
+            _viewModel.Status = safeMessage;
+            MessageBox.Show(this, safeMessage, "編集エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1375,8 +1380,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             e.Handled = true;
-            _viewModel.Status = $"表示カレンダーの変更に失敗しました: {ex.Message}";
-            MessageBox.Show(this, ex.Message, "表示カレンダー変更エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            var safeMessage = AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.CalendarSelection);
+            _viewModel.Status = safeMessage;
+            MessageBox.Show(this, safeMessage, "表示カレンダー変更エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1548,7 +1554,7 @@ public partial class MainWindow : Window
     {
         void ShowImportError(string operation, Exception ex)
         {
-            var message = $"{operation}に失敗しました。\n\n{ex.Message}";
+            var message = $"{operation}に失敗しました。\n\n{AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Import)}";
             MessageBox.Show(this, message, "FavGCalScheduler データ移行エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 

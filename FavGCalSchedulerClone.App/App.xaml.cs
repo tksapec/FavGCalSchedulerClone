@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using FavGCalSchedulerClone.App.Repositories;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Drawing = System.Drawing;
@@ -197,7 +198,10 @@ public partial class App : System.Windows.Application
         catch (Exception ex)
         {
             try { _logger?.LogError(ex, "Failed to return the calendar selection to today after application deactivation."); }
-            catch (Exception loggingException) { System.Diagnostics.Debug.WriteLine($"{ex}\nLogging failed: {loggingException}"); }
+            catch (Exception loggingException)
+            {
+                System.Diagnostics.Debug.WriteLine($"Deactivation handler failed ({ex.GetType().Name}); logging failed ({loggingException.GetType().Name}).");
+            }
         }
     }
 
@@ -426,7 +430,7 @@ public partial class App : System.Windows.Application
             try { _logger?.LogError(ex, "Application exit drain failed."); }
             catch { }
             MessageBox.Show(
-                $"終了処理を完了できませんでした。処理中のデータ保護のため、アプリは終了していません。\n{ex.Message}",
+                AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Shutdown),
                 "終了処理",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);

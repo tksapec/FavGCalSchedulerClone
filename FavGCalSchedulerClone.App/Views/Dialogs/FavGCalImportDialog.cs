@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using Microsoft.Win32;
 
 namespace FavGCalSchedulerClone.App.Views.Dialogs;
@@ -43,9 +44,9 @@ internal static class FavGCalImportDialog
         var analysisGeneration = 0;
         var analysisInProgress = false;
 
-        void ShowImportError(string operation, Exception ex)
+        void ShowImportError(string operation, Exception ex, UserFacingErrorOperation errorOperation)
         {
-            var message = $"{operation}に失敗しました。\n\n{ex.Message}";
+            var message = $"{operation}に失敗しました。\n\n{AppUserFacingErrorText.Format(ex, errorOperation)}";
             analysisText.Text = message;
             MessageBox.Show(window, message, "FavGCalScheduler データ移行エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -72,7 +73,7 @@ internal static class FavGCalImportDialog
                 }
                 catch (Exception ex)
                 {
-                    ShowImportError("OAuth JSON の設定", ex);
+                    ShowImportError("OAuth JSON の設定", ex, UserFacingErrorOperation.Settings);
                 }
             }
         };
@@ -84,7 +85,7 @@ internal static class FavGCalImportDialog
             }
             catch (Exception ex)
             {
-                ShowImportError("Google 認証", ex);
+                ShowImportError("Google 認証", ex, UserFacingErrorOperation.GoogleRead);
                 return;
             }
 
@@ -139,7 +140,7 @@ internal static class FavGCalImportDialog
                 if (requestGeneration == analysisGeneration)
                 {
                     analysis = null;
-                    ShowImportError("解析", ex);
+                    ShowImportError("解析", ex, UserFacingErrorOperation.Import);
                 }
             }
             finally

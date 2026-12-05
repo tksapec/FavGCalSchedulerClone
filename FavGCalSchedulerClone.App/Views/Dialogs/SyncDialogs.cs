@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Win32;
 
@@ -136,6 +138,7 @@ internal static class SyncDialogs
         Action updateDirtyActionState = static () => { };
         Action updateOtherActionState = static () => { };
         var syncOperationInProgress = false;
+        var diagnosticsStateUnknown = false;
         window.Closing += (_, eventArgs) =>
         {
             if (syncOperationInProgress)
@@ -144,9 +147,14 @@ internal static class SyncDialogs
             }
         };
 
-        async Task RunAndRefreshAsync(Func<Task> operation, Func<string> successMessage, Func<string>? refreshFailureMessage = null)
+        async Task RunAndRefreshAsync(
+            Func<Task> operation,
+            Func<string> successMessage,
+            Func<string>? refreshFailureMessage = null,
+            UserFacingErrorOperation failureOperation = UserFacingErrorOperation.GoogleWrite,
+            Func<UserFacingErrorOperation>? failureOperationProvider = null)
         {
-            if (syncOperationInProgress)
+            if (syncOperationInProgress || diagnosticsStateUnknown)
             {
                 return;
             }
@@ -175,9 +183,40 @@ internal static class SyncDialogs
             }
             catch (Exception ex)
             {
+                if (!operationCompleted)
+                {
+                    // A local write may have committed before a later refresh failed. Reload the
+                    // diagnostics best-effort so the dialog does not leave known-stale rows visible.
+                    try
+                    {
+                        currentDiagnostics = await reloadDiagnosticsAsync();
+                        diagnosticsStateUnknown = false;
+                        ReplaceAll(calendarItems, currentDiagnostics.Calendars);
+                        ReplaceAll(dirtyItems, currentDiagnostics.DirtyItems);
+                        ReplaceAll(failureItems, currentDiagnostics.Failures);
+                        ReplaceAll(historyItems, currentDiagnostics.History);
+                        ReplaceAll(createOperationItems, currentDiagnostics.CreateOperations);
+                        ReplaceAll(duplicateMappingItems, currentDiagnostics.DuplicateMappings);
+                        summary.Text = BuildDiagnosticsSummary(currentDiagnostics);
+                    }
+                    catch (Exception reloadException)
+                    {
+                        diagnosticsStateUnknown = true;
+                        Debug.WriteLine(reloadException.GetType().FullName);
+                    }
+                }
+                else
+                {
+                    diagnosticsStateUnknown = true;
+                }
+
                 status.Text = operationCompleted
-                    ? $"{refreshFailureMessage?.Invoke() ?? "操作は完了しました。"} 診断情報の再読み込みに失敗しました: {ex.Message}"
-                    : $"操作に失敗しました: {ex.Message}";
+                    ? $"{refreshFailureMessage?.Invoke() ?? "操作は完了しました。"} 診断情報の再読み込みに失敗しました。"
+                    : AppUserFacingErrorText.Format(ex, failureOperationProvider?.Invoke() ?? failureOperation);
+                if (diagnosticsStateUnknown)
+                {
+                    status.Text += " 診断状態を取得できないため、画面を閉じて再度開くまで変更操作を無効にしました。";
+                }
             }
             finally
             {
@@ -205,14 +244,18 @@ internal static class SyncDialogs
         var refreshReminders = new Button { Content = "Google通知設定を再取得", MinWidth = 150, Height = 28, Margin = new Thickness(0, 0, 8, 0), IsEnabled = refreshGoogleRemindersAsync is not null };
         updateOtherActionState = () =>
         {
-            refreshReminders.IsEnabled = !syncOperationInProgress && refreshGoogleRemindersAsync is not null;
-            clear.IsEnabled = !syncOperationInProgress;
+            refreshReminders.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown && refreshGoogleRemindersAsync is not null;
+            clear.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown;
+            exportDirty.IsEnabled = !diagnosticsStateUnknown;
+            exportLog.IsEnabled = !diagnosticsStateUnknown;
+            exportPersonal.IsEnabled = !diagnosticsStateUnknown;
             close.IsEnabled = !syncOperationInProgress;
         };
         updateOtherActionState();
         updateRetryFailuresState = () =>
         {
             retryFailures.IsEnabled = !syncOperationInProgress
+                && !diagnosticsStateUnknown
                 && retryFailuresAsync is not null
                 && currentDiagnostics.Failures.Any(item => !string.IsNullOrWhiteSpace(item.LocalId));
         };
@@ -361,24 +404,24 @@ internal static class SyncDialogs
         void UpdateDirtyActionState()
         {
             var hasSelection = GetSelectedDirtyIds(dirtyGrid).Count > 0;
-            openDirty.IsEnabled = !syncOperationInProgress && hasSelection && openDirtyItemAsync is not null;
-            retryDirty.IsEnabled = !syncOperationInProgress && hasSelection && retryDirtyItemsAsync is not null;
-            markSynced.IsEnabled = !syncOperationInProgress && hasSelection && markDirtyItemsSyncedAsync is not null;
-            discardLocal.IsEnabled = !syncOperationInProgress && hasSelection && discardDirtyItemsAsync is not null;
+            openDirty.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown && hasSelection && openDirtyItemAsync is not null;
+            retryDirty.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown && hasSelection && retryDirtyItemsAsync is not null;
+            markSynced.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown && hasSelection && markDirtyItemsSyncedAsync is not null;
+            discardLocal.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown && hasSelection && discardDirtyItemsAsync is not null;
             var selectedRows = dirtyGrid.SelectedItems.OfType<SyncDirtyItem>().ToArray();
             var selectedOperation = createOperationGrid.SelectedItem as SyncCreateOperationDiagnostic;
-            reconcileCreate.IsEnabled = !syncOperationInProgress
+            reconcileCreate.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown
                 && previewCreateReconciliationAsync is not null
                 && confirmCreateReconciliationAsync is not null
                 && ((selectedRows.Length == 1
                     && selectedRows[0].CreateOperationState is nameof(SyncCreateOperationState.OutcomeUnknown)
                         or nameof(SyncCreateOperationState.Held))
                     || selectedOperation?.CanPreviewReconciliation == true);
-            reconcileOperation.IsEnabled = !syncOperationInProgress
+            reconcileOperation.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown
                 && previewCreateReconciliationAsync is not null
                 && confirmCreateReconciliationAsync is not null
                 && selectedOperation?.CanPreviewReconciliation == true;
-            resolveCreate.IsEnabled = !syncOperationInProgress
+            resolveCreate.IsEnabled = !syncOperationInProgress && !diagnosticsStateUnknown
                 && resolveAmbiguousCreateAsync is not null
                 && selectedRows.Length == 1
                 && string.IsNullOrWhiteSpace(selectedRows[0].GoogleEventId)
@@ -423,6 +466,7 @@ internal static class SyncDialogs
             if (previewCreateReconciliationAsync is null || confirmCreateReconciliationAsync is null) return;
             var reconciliationConfirmed = false;
             var reconciliationStatus = "";
+            var failureOperation = UserFacingErrorOperation.GooglePreview;
             await RunAndRefreshAsync(async () =>
             {
                 var preview = await previewCreateReconciliationAsync(localId);
@@ -442,11 +486,13 @@ internal static class SyncDialogs
                     return;
                 }
 
+                failureOperation = UserFacingErrorOperation.LocalSyncMutation;
                 if (!await confirmCreateReconciliationAsync(preview, true))
                     throw new InvalidOperationException("再照合を確定できませんでした。もう一度プレビューして状態を確認してください。");
                 reconciliationConfirmed = true;
             }, () => reconciliationConfirmed ? "安定IDの再照合が完了しました。" : reconciliationStatus,
-                () => reconciliationConfirmed ? "再照合は完了しましたが、診断情報を再読み込みできませんでした。" : reconciliationStatus);
+                () => reconciliationConfirmed ? "再照合は完了しましたが、診断情報を再読み込みできませんでした。" : reconciliationStatus,
+                failureOperationProvider: () => failureOperation);
         }
         reconcileCreate.Click += async (_, _) =>
         {
@@ -467,7 +513,10 @@ internal static class SyncDialogs
             if (markDirtyItemsSyncedAsync is not null && ConfirmBulk(owner, "選択行を同期済み扱い", ids.Count, "Googleへ送信せず未同期状態を解除します。実行前に自動バックアップを作成します。"))
             {
                 var updated = 0;
-                await RunAndRefreshAsync(async () => { updated = await markDirtyItemsSyncedAsync(ids); }, () => $"選択した {updated} 件を同期済み扱いにしました。");
+                await RunAndRefreshAsync(
+                    async () => { updated = await markDirtyItemsSyncedAsync(ids); },
+                    () => $"選択した {updated} 件を同期済み扱いにしました。",
+                    failureOperation: UserFacingErrorOperation.LocalSyncMutation);
             }
         };
         discardLocal.Click += async (_, _) =>
@@ -479,7 +528,8 @@ internal static class SyncDialogs
                 await RunAndRefreshAsync(
                     async () => { result = await discardDirtyItemsAsync(ids); },
                     () => BuildSyncResultStatus("選択したローカル変更の破棄が完了しました。", result, currentDiagnostics.DirtyCount),
-                    () => BuildSyncResultStatus("選択したローカル変更の破棄が完了しました。", result, null));
+                    () => BuildSyncResultStatus("選択したローカル変更の破棄が完了しました。", result, null),
+                    UserFacingErrorOperation.LocalSyncMutation);
             }
         };
         resolveCreate.Click += async (_, _) =>
@@ -700,7 +750,7 @@ internal static class SyncDialogs
         }
         catch (Exception ex)
         {
-            MessageBox.Show(owner, ex.Message, "診断データ出力エラー", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(owner, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.DiagnosticsExport), "診断データ出力エラー", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
