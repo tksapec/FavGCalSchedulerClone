@@ -3,12 +3,15 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class BackupServiceTests
+public sealed class BackupServiceTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-backup-service");
+
     [Fact]
     public async Task CreateBackupAsync_WritesDatabaseAndManifest()
     {
@@ -183,6 +186,43 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public async Task RestoreBackupAsync_RejectsMalformedReminderAttemptBeforeReplacingCurrentDatabase()
+    {
+        var directory = CreateTempDirectory();
+        var sourceDbPath = Path.Combine(directory, "source.db");
+        var targetDbPath = Path.Combine(directory, "calendar.db");
+        var zipPath = Path.Combine(directory, "malformed-reminder-ledger.zip");
+        var sourceRepository = new CalendarRepository(sourceDbPath);
+        await sourceRepository.InitializeAsync();
+        var malformedAttempt = new ReminderDeliveryAttempt(
+            "occurrence-key", "", "source-event", 1, "title", "date",
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddHours(1),
+            10, "primary", false, ReminderDeliveryAttemptState.Delivered, 1,
+            DateTimeOffset.UtcNow, null);
+        var attemptsJson = JsonSerializer.Serialize(new Dictionary<string, ReminderDeliveryAttempt>
+        {
+            [malformedAttempt.OccurrenceKey] = malformedAttempt
+        });
+        await using (var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = sourceDbPath }.ToString()))
+        {
+            await source.OpenAsync();
+            await using var command = source.CreateCommand();
+            command.CommandText = "INSERT INTO settings (key, value) VALUES ('reminder:attempts', $value)";
+            command.Parameters.AddWithValue("$value", attemptsJson);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var targetRepository = new CalendarRepository(targetDbPath);
+        await targetRepository.InitializeAsync();
+        await targetRepository.SaveSettingsAsync(new AppSettings { StartupTabIndex = 6 });
+        await new BackupService().CreateBackupAsync(sourceDbPath, zipPath);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => new BackupService().RestoreBackupAsync(zipPath, targetDbPath));
+
+        Assert.Equal(6, (await new CalendarRepository(targetDbPath).LoadSettingsAsync()).StartupTabIndex);
+    }
+
+    [Fact]
     public async Task RestoreAllCalendarsAsync_ReloadsSettingsAndEvents()
     {
         var directory = CreateTempDirectory();
@@ -216,9 +256,11 @@ public sealed class BackupServiceTests
         Assert.Contains(viewModel.CalendarDays.SelectMany(day => day.Events), item => item.Title == "restored");
     }
 
-    private static string CreateTempDirectory()
+    public void Dispose() => _temporaryFiles.Dispose();
+
+    private string CreateTempDirectory()
     {
-        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(_temporaryFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
     }

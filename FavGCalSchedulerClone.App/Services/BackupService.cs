@@ -490,17 +490,10 @@ public sealed class BackupService
                 ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
             var restoredAttempts = await ReadJsonSettingAsync<Dictionary<string, ReminderDeliveryAttempt>>(target, transaction, "reminder:attempts", cancellationToken)
                 ?? new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
-            foreach (var (key, attempt) in restoredAttempts)
-            {
-                if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
-                    || !Enum.IsDefined(attempt.State))
-                {
-                    throw new InvalidDataException("復元backupの通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
-                }
-            }
+            ValidateReminderAttempts(restoredAttempts, "復元backup");
+            ValidateReminderAttempts(currentAttempts, "稼働DB");
             foreach (var (key, attempt) in currentAttempts)
             {
-                ValidateReminderAttempt(key, attempt, "稼働DB");
                 if (!await HasMatchingRestoredEventAsync(target, transaction, attempt, cancellationToken)) continue;
                 if (!restoredAttempts.TryGetValue(key, out var restoredAttempt))
                 {
@@ -524,10 +517,7 @@ public sealed class BackupService
 
             // Legacy fired/snooze keys have no calendar or revision identity. Do not copy them
             // across a restore unless a matching attempt above established that identity.
-            foreach (var (key, attempt) in restoredAttempts)
-            {
-                ValidateReminderAttempt(key, attempt, "復元DB");
-            }
+            ValidateReminderAttempts(restoredAttempts, "復元DB");
             await WriteJsonSettingAsync(target, transaction, "reminder:fired", restoredFired, cancellationToken);
             await WriteJsonSettingAsync(target, transaction, "reminder:snoozed", restoredSnoozed, cancellationToken);
             await WriteJsonSettingAsync(target, transaction, "reminder:attempts", restoredAttempts, cancellationToken);
@@ -627,12 +617,17 @@ public sealed class BackupService
         _ => 0
     };
 
-    private static void ValidateReminderAttempt(string key, ReminderDeliveryAttempt attempt, string source)
+    private static void ValidateReminderAttempts(
+        IReadOnlyDictionary<string, ReminderDeliveryAttempt> attempts,
+        string source)
     {
-        if (attempt is null || !string.Equals(key, attempt.OccurrenceKey, StringComparison.Ordinal)
-            || !Enum.IsDefined(attempt.State))
+        try
         {
-            throw new InvalidDataException($"{source}の通知送達台帳に不正な項目があります。復元前のDBは変更していません。");
+            ReminderDeliveryLedger.Validate(attempts);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException($"{source}の通知送達台帳に不正な項目があります。復元前のDBは変更していません。", ex);
         }
     }
 

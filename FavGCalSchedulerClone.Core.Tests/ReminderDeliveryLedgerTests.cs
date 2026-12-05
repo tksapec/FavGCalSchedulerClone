@@ -70,6 +70,37 @@ public sealed class ReminderDeliveryLedgerTests
             new Dictionary<string, ReminderDeliveryAttempt> { [invalidTime.OccurrenceKey] = invalidTime }));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_RejectsMissingRequiredIdentity(string eventId)
+    {
+        var attempt = CreateAttempt(ReminderDeliveryAttemptState.Delivered) with { EventId = eventId };
+
+        Assert.Throws<InvalidDataException>(() => ReminderDeliveryLedger.Validate(
+            new Dictionary<string, ReminderDeliveryAttempt> { [attempt.OccurrenceKey] = attempt }));
+    }
+
+    [Fact]
+    public void Validate_RejectsAttemptCountBelowOne()
+    {
+        var attempt = CreateAttempt(ReminderDeliveryAttemptState.Delivered) with { AttemptCount = 0 };
+
+        Assert.Throws<InvalidDataException>(() => ReminderDeliveryLedger.Validate(
+            new Dictionary<string, ReminderDeliveryAttempt> { [attempt.OccurrenceKey] = attempt }));
+    }
+
+    [Fact]
+    public void Validate_AcceptsLegacyRetryWithoutScheduledDeadline()
+    {
+        var attempt = CreateAttempt(ReminderDeliveryAttemptState.RetryScheduled) with { RetryScheduledUntil = null };
+
+        ReminderDeliveryLedger.Validate(new Dictionary<string, ReminderDeliveryAttempt>
+        {
+            [attempt.OccurrenceKey] = attempt
+        });
+    }
+
     private static ReminderDeliveryAttempt CreateAttempt(ReminderDeliveryAttemptState state) => new(
         "event:occurrence:10", "event:occurrence", "event", 42,
         "Synthetic", "2026/12/02 10:00", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
