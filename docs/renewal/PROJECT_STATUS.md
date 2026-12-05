@@ -2,7 +2,7 @@
 
 ## Phase 9J–9K — Cloud closure (in progress)
 
-開始 `24da3da9d011b57ef2671910fa616c5d90a03b20`、指示書 `99de55ebeecb968cefad7627f4b9f74ac9ed4180`。J1–J4実装と故障試験を行い、Core **513/513**、Windows Release-target cross-build **0 warning/0 error**。recurrence測定はmedian約32–37%短縮・allocation約0.56–0.62%減、notification blocked-candidate median約50%短縮（詳細資料参照）。J1–J3独立レビューで確認済み。J4–J7、全体レビューK1–K4は未完了。詳細は `PHASE_9J_RESULTS.md`。
+開始 `24da3da9d011b57ef2671910fa616c5d90a03b20`、指示書 `99de55ebeecb968cefad7627f4b9f74ac9ed4180`。J1–J5実装/計測済み。J5でSQLite atomic writerの期待新規行の冗長SELECTを、transaction内preflightの後に安全に省略し、1k/10k/25kのsynthetic save medianは改修後68.48/534.62/1307.64ms。通常/recurrence検索ベンチと正確性検査も実行。J1–J3独立レビュー済み、J4–J5レビュー/ゲート未完了。Core full suiteはJ4時点513/513で、J5後の全体再実行・K1全体独立レビュー・K2修正・K3最終隔離検証・K4引継ぎは未完了。詳細は `PHASE_9J_RESULTS.md`。
 
 Phase 9I対象は `renewal/develop` @ `ea1c4834260e0bbf94bf98ce3f372c1f5e413c33`、指示書SHA `0e1fe577f17110950e5a16cf7720d05ee0433a31`。指示書branchは参照のみ。I9-01〜07をそれぞれ独立commitで修正/検証/Push済み: `2638c0d`, `975e6e2`, `bb26ae6`, `6ae6e3b`, `514b91a`, `6d29c09` (+ `39aaf7c`検証記録), `36862fe`。全commit `[skip ci]`、main・指示書branch変更なし。
 

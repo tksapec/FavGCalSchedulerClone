@@ -88,7 +88,12 @@ internal static class CalendarRepositoryAtomicWriter
                 foreach (var calendarEvent in items)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var existing = await LoadExistingAsync(connection, transaction, calendarEvent.Id, cancellationToken);
+                    // expectedNewIdSet was validated while this non-deferred write transaction
+                    // held SQLite's writer reservation. Re-reading each row here is redundant;
+                    // no other writer can insert one before this transaction commits.
+                    var existing = expectedNewIdSet.Contains(calendarEvent.Id)
+                        ? null
+                        : await LoadExistingAsync(connection, transaction, calendarEvent.Id, cancellationToken);
                     PreserveExistingRemoteLink(calendarEvent, existing);
                     calendarEvent.DirtyFields = EventDirtyFieldTracker.Merge(
                         existing?.DirtyFields ?? calendarEvent.DirtyFields,

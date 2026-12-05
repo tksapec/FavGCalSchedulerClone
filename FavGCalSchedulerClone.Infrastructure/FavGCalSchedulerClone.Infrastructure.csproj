@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="FavGCalSchedulerClone.App" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <InternalsVisibleTo Include="FavGCalSchedulerClone.Core.Tests" />
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.SearchBenchmarks" />
   </ItemGroup>
 
 </Project>

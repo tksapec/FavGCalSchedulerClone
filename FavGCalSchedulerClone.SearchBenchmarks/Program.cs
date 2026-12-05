@@ -11,6 +11,12 @@ if (args.Contains("--recurrence", StringComparer.Ordinal))
     return;
 }
 
+if (args.Contains("--persistence", StringComparer.Ordinal))
+{
+    await RunPersistenceBenchmarkAsync();
+    return;
+}
+
 var report = new List<object>();
 string? sqliteVersion = null;
 foreach (var eventCount in new[] { 1_000, 10_000, 100_000 })
@@ -579,6 +585,166 @@ static async Task RunRecurrenceBenchmarkAsync()
         foreach (var file in new[] { path, $"{path}-shm", $"{path}-wal" })
             if (File.Exists(file)) File.Delete(file);
     }
+}
+
+static async Task RunPersistenceBenchmarkAsync()
+{
+    var root = Path.Combine(Path.GetTempPath(), $"calendar-persistence-benchmark-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(root);
+    try
+    {
+        var openPath = Path.Combine(root, "open.db");
+        var openRepository = new CalendarRepository(openPath);
+        await openRepository.InitializeAsync();
+        var openSamples = new List<double>();
+        var openAllocations = new List<long>();
+        for (var run = -2; run < 10; run++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            var allocationStart = GC.GetTotalAllocatedBytes(precise: true);
+            var timer = Stopwatch.StartNew();
+            using (openRepository.OpenConnection()) { }
+            timer.Stop();
+            if (run >= 0)
+            {
+                openSamples.Add(timer.Elapsed.TotalMilliseconds);
+                openAllocations.Add(GC.GetTotalAllocatedBytes(precise: true) - allocationStart);
+            }
+        }
+
+        var writerReports = new List<object>();
+        foreach (var eventCount in new[] { 1_000, 10_000, 25_000 })
+        {
+            var saveTimes = new List<double>();
+            var saveAllocations = new List<long>();
+            var generationTimes = new List<double>();
+            long databaseBytes = 0;
+            for (var run = -2; run < 5; run++)
+            {
+                var path = Path.Combine(root, $"writer-{eventCount}-{run}.db");
+                var repository = new CalendarRepository(path);
+                await repository.InitializeAsync();
+                var generate = Stopwatch.StartNew();
+                var createdAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                var events = new CalendarEvent[eventCount];
+                var operations = new SyncCreateOperation[eventCount];
+                var ids = new string[eventCount];
+                for (var index = 0; index < eventCount; index++)
+                {
+                    var eventId = $"writer-{eventCount}-run-{run}-event-{index:D6}";
+                    var start = createdAt.AddMinutes(index);
+                    var item = new CalendarEvent
+                    {
+                        Id = eventId,
+                        CalendarId = "primary",
+                        Title = $"Synthetic atomic event {index:D6}",
+                        Start = start,
+                        End = start.AddMinutes(30),
+                        IsDirty = true,
+                        UpdatedAt = createdAt
+                    };
+                    var operation = new SyncCreateOperation(
+                        DeterministicGuid($"operation:{run}:{index}"),
+                        DeterministicGuid($"marker:{run}:{index}"),
+                        null, null, item.Id, item.UpdatedAt.UtcTicks, null,
+                        SyncCreateOperationState.PendingBinding,
+                        System.Text.Json.JsonSerializer.Serialize(new { summary = item.Title, start = item.Start }),
+                        null, createdAt.UtcTicks, createdAt.UtcTicks)
+                    {
+                        LocalCalendarId = item.CalendarId
+                    };
+                    events[index] = item;
+                    operations[index] = operation;
+                    ids[index] = item.Id;
+                }
+
+                generate.Stop();
+                if (run >= 0) generationTimes.Add(generate.Elapsed.TotalMilliseconds);
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                var allocationStart = GC.GetTotalAllocatedBytes(precise: true);
+                var saveTimer = Stopwatch.StartNew();
+                await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+                    repository, events, createOperations: operations, expectedNewIds: ids);
+                saveTimer.Stop();
+                var allocated = GC.GetTotalAllocatedBytes(precise: true) - allocationStart;
+                var storedEvents = await repository.LoadAllEventsAsync(includeDeleted: true);
+                var storedOperations = await repository.LoadSyncCreateOperationsAsync();
+                var expectedOperationByEventId = operations.ToDictionary(
+                    operation => operation.LocalEventId,
+                    operation => operation.OperationId,
+                    StringComparer.Ordinal);
+                var actualOperationByEventId = storedOperations.ToDictionary(
+                    operation => operation.LocalEventId,
+                    operation => operation.OperationId,
+                    StringComparer.Ordinal);
+                if (storedEvents.Count != eventCount || storedOperations.Count != eventCount
+                    || !storedEvents.Select(item => item.Id).ToHashSet(StringComparer.Ordinal).SetEquals(ids)
+                    || expectedOperationByEventId.Count != eventCount
+                    || actualOperationByEventId.Count != eventCount
+                    || expectedOperationByEventId.Any(expected =>
+                        !actualOperationByEventId.TryGetValue(expected.Key, out var actualOperationId)
+                        || !string.Equals(actualOperationId, expected.Value, StringComparison.Ordinal))
+                    || storedOperations.Any(operation => operation.State != SyncCreateOperationState.PendingBinding
+                        || operation.AccountBindingId is not null
+                        || operation.CalendarId is not null
+                        || operation.RemoteEventId is not null))
+                {
+                    throw new InvalidOperationException($"Atomic writer persisted an unexpected event/intent mapping for {eventCount} rows.");
+                }
+
+                if (run >= 0)
+                {
+                    saveTimes.Add(saveTimer.Elapsed.TotalMilliseconds);
+                    saveAllocations.Add(allocated);
+                }
+
+                SqliteConnection.ClearAllPools();
+                databaseBytes = new FileInfo(path).Length;
+                File.Delete(path);
+            }
+
+            writerReports.Add(new
+            {
+                rowsAndPendingIntents = eventCount,
+                warmups = 2,
+                measuredRuns = 5,
+                dataGenerationMsMinMedianMax = SummarizeValues(generationTimes),
+                productionAtomicSaveMsMinMedianMax = SummarizeValues(saveTimes),
+                productionAtomicSaveMedianAllocatedBytes = MedianLong(saveAllocations),
+                databaseBytes
+            });
+        }
+
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            runtime = Environment.Version.ToString(),
+            os = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+            sqlite = await GetSqliteVersionAsync(openPath),
+            databaseOpen = new
+            {
+                operation = "CalendarRepository.OpenConnection + SqliteConnection.Dispose (Pooling=false; process-shared lease and collation setup included)",
+                warmups = 2,
+                measuredRuns = 10,
+                elapsedMsMinMedianMax = SummarizeValues(openSamples),
+                medianAllocatedBytes = MedianLong(openAllocations)
+            },
+            atomicWriter = writerReports
+        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+    finally
+    {
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}
+
+static string DeterministicGuid(string value) =>
+    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..32].ToLowerInvariant();
+
+static object SummarizeValues(IReadOnlyCollection<double> values)
+{
+    var sorted = values.Order().ToArray();
+    return new { min = sorted[0], median = Median(sorted), max = sorted[^1] };
 }
 
 static async Task<object> MeasureDenseCalendarDisplayAsync()
