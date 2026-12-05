@@ -1,4 +1,4 @@
-﻿path,status,source,audit_note
+path,status,source,audit_note
 .github/workflows/build-test.yml,監査完了,base,Windows full-suite/coverage jobとLinux Core.Tests job、setup-dotnet 10.x、artifact pathsを静的確認
 .gitignore,監査完了,delta,ignore規則を全読解し、build/test artifact、IDE状態、credential pattern、worktree除外を確認。
 FavGCalSchedulerClone.App/App.xaml,監査完了,base,Application entry/resourcesを全体確認。resource dictionaryは空、StartupUriなし。起動順序はApp.xaml.cs
@@ -357,7 +357,7 @@ docs/superpowers/specs/2026-10-25-responsive-month-navigation-design.md,監査�
 global.json,監査完了,delta,8E current revision: SDK selection/roll-forward config read against installed SDK 10.0.404; builds select expected SDK.
 scripts/bootstrap-cloud.sh,監査完了,delta,8E current revision: Install source/version/target root/idempotency/privilege behavior read; script not executed this task.
 scripts/cloud-env.sh,監査完了,delta,8E current revision: SDK discovery/temp isolation/NuGet/cache/build/test paths read; equivalent Core tests and Windows cross-build executed.
-scripts/publish-release.ps1,監査完了,Phase 9E changed-scope audit,"Phase 9E: reviewed package copyright mapping, manifest attribution status, FDD apphost-only pack selection vs SCD framework packs, exact version resolution, document paths/hashes and previous-output-preserving failure. Current isolated FDD/SCD production-script runs and missing-upstream-notice failure injection passed."
+scripts/publish-release.ps1,監査完了,Phase 10A W4/W5,Windows apphost pack欠落を原因追跡。KnownAppHostPack→exact PackageDownload fallback、previous-output preservation、FDD/SCD別worktree成功とmanifest/license/hash照合を確認。
 scripts/search-benchmark.sh,監査完了,Phase 9A–9B changed-scope audit,Phase 9A–9B差分と直接影響範囲を確認。全体読解。Benchmark projectをReleaseで起動するだけのshell driver、引数/環境変数の動的評価なし。
 FavGCalSchedulerClone.Core.Tests/BackupRestoreProcessCrashTests.cs,監査完了,delta,Phase 8M: 新規全ソース監査済み。隔離子dotnet testプロセスをDB/WAL/SHM/prepared install後に停止し、journal、旧DB候補/sidecar、fresh repository fail-closedを検証。 Phase 9H: child probe locates the active test assembly and invokes dotnet vstest for that assembly; same-path marker verified; Debug and Release each 5 tests pass. OS power-loss semantics not tested.
 FavGCalSchedulerClone.Core/Services/SyncDiagnosticExportFormatter.cs,監査完了,delta,"同期診断共有用の許可リストCSV/logと個人用詳細CSV。例外本文/token/Google IDを除外し式セル/改行をsanitize。全体読解、sentinel tests, 433件suiteで確認。"
@@ -365,8 +365,8 @@ FavGCalSchedulerClone.Core/Services/QuickSearchPageState.cs,監査完了,delta,�
 FavGCalSchedulerClone.Core.Tests/SyncDiagnosticExportFormatterTests.cs,監査完了,delta,本番formatterの共有/詳細出力にsecret・ID・title・token・例外sentinelを与え漏えいを検証。全体読解、test pass。
 FavGCalSchedulerClone.Core.Tests/SyncOperationDiagnosticsTests.cs,監査完了,delta,合成SQLite production repository/diagnosticsで複数intent・orphan・clean row intent・duplicate mapping表示とread-only/0 APIを検証。全体読解、test pass。
 FavGCalSchedulerClone.Core.Tests/QuickSearchPageStateTests.cs,監査完了,delta,初/終/空ページ範囲、reset/invalidation、recurrence partial noticeを状態モデルで検証。全体読解、test pass。
-scripts/ReleaseLicenseMetadata.ps1,監査完了,Phase 9E changed-scope audit,Phase 9E: reviewed nuspec copyright extraction and verified-source tracking; SPDX fallback retains original package nuspec; NodaTime exact-version upstream license+notice mapping fails closed on missing source; runtime-pack selection fixture verifies FDD apphost-only and SCD framework+apphost.
-scripts/tests/Test-ReleaseLicenseMetadata.ps1,監査完了,Phase 9E changed-scope audit,"Phase 9E: synthetic fixture verifies FDD/SCD runtime-pack branching, SPDX text plus original nuspec, NodaTime upstream license/notice without inferred copyright, missing upstream notice rejection, duplicate basenames and unsafe source path; PowerShell 7.7 pass. Phase 9H exit gate adds case-only LICENSE.txt/license.txt collision on case-sensitive hosts, validates unique output names and content; PowerShell fixture executed successfully."
+scripts/ReleaseLicenseMetadata.ps1,監査完了,Phase 10A W4/W5,KnownAppHostPackのTFM/RID/ID/exact-version照合とPackageDownload XML安全性、NuGet nuspec/license resolver連携、既存FDD/SCD runtime pack branchingを確認。synthetic PS regression pass。
+scripts/tests/Test-ReleaseLicenseMetadata.ps1,監査完了,Phase 10A W4/W5,SDK bundled apphost version選択、exact PackageDownload project、unsafe package ID拒否を合成fixtureで追加。修正前missing-helper failure、修正後PowerShell 7.7 pass。FDD/SCD実発行でもfallbackを確認。
 FavGCalSchedulerClone.Tests/MonthEventLayerAutomationPeerRegressionTests.cs,監査完了,Phase 8Q C,全source読解。WPF MonthEventLayer AutomationPeerの複数tree readでpeer object同一性をassert。Windows-only UIA動作test sourceでLinuxではruntime未実施、Release cross-buildでcompile確認。
 FavGCalSchedulerClone.Core.Tests/GoogleCalendarTimeZoneCandidateTests.cs,監査完了,Phase 9A–9B,"Phase 9B: complete source/diff review; synthetic TimeZoneInfo behavior checks LA overlap offsets and UTC order, spring gap rejection, ordinary time and preferred-offset roundtrip. Included in final 437-pass Core suite; does not exercise WPF dialog."
 FavGCalSchedulerClone.Tests/TestTempDirectory.cs,監査完了,Phase 9A–9B,"Phase 9B: complete source review; fixture-owned unique root, exact SQLite pool clear per DB path, root-scoped recursive deletion, no global temp/pool cleanup. Cross-build only for Windows project."

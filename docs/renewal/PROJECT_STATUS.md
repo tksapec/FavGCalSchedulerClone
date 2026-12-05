@@ -1,6 +1,16 @@
+# Phase 10A Windows受入進捗 (2026-12-06)
+
+- 作業branch `renewal/develop`: code fix `cad4aef4b42df511cf912a9d8bad0991f5df102d` をcommit/push済み。SDK 10.0.404を専用toolchainsへ公式SHA-512確認のうえ展開。
+- Windows solution Release restore/build成功 (0 errors、NU1510 2 warnings)。安全profileなしのため全test、GUI/runtime、DPAPI/ACLは未実施。
+- I-060 Windows release publish blockerを修正し独立review済み。FDD/SCD Windows生成・manifest/checksum/license全件確認済み。アプリ起動・公開なし。
+- 現ログオンprofileで同名アプリprocessを検出したため一切触れず。隔離profile未確認につきPhase 10は未完了、ChatGPTレビュー待ち。実運用移行なし。
+- 詳細/必要操作: `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。
+
+---
+
 # Phase 10 Windows受入ゲート (2026-12-06)
 
-- 状態: **未完了 / blockerあり**。Windows実行可能な実機環境を確認したが、専用test profile/破棄可能VMを確保できず、SDK 10.0.404も未導入。アプリ起動・solution test・配布publish・GUI受入は未実施。
+- 状態: **未完了 / blockerあり**。Windows実行可能な実機環境を確認したが、専用test profile/破棄可能VMを確保できず、W1全test・W2/W3 runtime受入・FDD/SCD起動は未実施。SDK導入、solution restore/build、Windows FDD/SCD publishはPhase 10Aで実施済み。
 - 基準: `renewal/develop` @ `9eae42041e8a9b5d90973c7c583a72ca457f1ff2`; worktree isolated from existing main checkout.
 - 合成license metadata PowerShell fixture: pass。Cloud 544 Core tests / cross-build / publish evidenceはWindows acceptanceとは区別。
 - 実データ/OAuth/Google/既存profile/Actionsに接触なし。Phase 10結果と再開条件は `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。

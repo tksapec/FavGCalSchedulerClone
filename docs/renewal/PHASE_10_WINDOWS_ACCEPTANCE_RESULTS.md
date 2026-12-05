@@ -1,23 +1,36 @@
 # Phase 10 Windows受入結果・ローカル引継ぎ
 
 - 実施日: 2026-12-06 (Asia/Tokyo)
+- Phase 10初回結果: `renewal/develop` @ `9eae42041e8a9b5d90973c7c583a72ca457f1ff2`。下記W0〜W6はPhase 10A時点の証跡で明示的に更新した項目を除き初回所見の履歴。最新状態はPhase 10A追記を優先。
 - 指示書: `renewal/instructions` @ `278827b03513c5386912e0281ad7e63a0188a4ec` (参照のみ)
 - 対象branch/SHA: `renewal/develop` @ `9eae42041e8a9b5d90973c7c583a72ca457f1ff2`
-- 判定: **Phase 10未完了。Windows合成profile受入は未成立。ChatGPT最終レビュー待ちで停止。実運用移行なし。**
+- 判定 (Phase 10初回): **未完了。Windows合成profile受入未成立。** Phase 10A進捗と最新判定は後段の追記を参照。実運用移行なし。
 - 実Google Calendar/API/OAuth、実client_secret、実token、既存DB/予定、既存アプリ起動、GitHub Actionsは使用していない。
+
+
+## Phase 10A追記 (2026-12-06)
+
+- 指示書: `renewal/instructions` @ `1ca090a07cfa5f15623eac3c88fa97574396fa66` (参照のみ)。前回基準 `renewal/develop` @ `bb25c95833e63ab9554f3e699ff8520797ff4093`。
+- 最新製品/管理ブランチSHA: `renewal/develop` @ `cad4aef4b42df511cf912a9d8bad0991f5df102d` (Windows apphost attribution fix)。
+- SDK 10.0.404 ZIPは公式metadata掲載SHA-512 `330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee` と一致。新規専用toolchainsディレクトリへ展開し、system SDK/PATH/registryは変更なし。
+- `dotnet restore .\\FavGCalSchedulerClone.sln`: exit 0。`dotnet build .\\FavGCalSchedulerClone.sln --configuration Release --no-restore`: exit 0、2 NU1510 warnings/0 errors。Windows全自動testは、専用profileがなくAppPaths隔離を保証できないため未実施。
+- I-060をWindows FDD発行時に実再現。SDKがhost packを同梱するWindows restoreではassetsからhost pack downloadDependencyが抜ける。fix `cad4aef` でSDK KnownAppHostPackのexact版をNuGet `PackageDownload`し、既存ライセンス解決経路へ渡す。PowerShell fixture red→green。独立reviewerは変更3ファイルを確認し指摘なし。
+- FDD/SCD Windows publishは修正後成功し、実ファイルに対するmanifest・SHA256SUMS全件検証pass。生成物は別々の新規worktree内にのみ保持し、アプリ起動・公開は未実施。FDD 65/66、SCD 522/523、NuGet attribution UNKNOWN 0、apphost pack 10.0.15 license/notice 2 each。binary hash は逐次build時刻に依存するため、記載manifest SHAを当該生成物の照合値として扱う。
+- ただし現在のログオンprofileはアプリの通常 `%APPDATA%` / `%LOCALAPPDATA%` と同一であり、同名アプリprocessも稼働中と検出したため触れず、アプリ・tests・FDD/SCD成果物は起動しない。W2/W3は未実施。従ってW0安全ゲート未達、Phase 10全体は**未完了**。
+- 必要操作: (1) 破棄可能VMまたは専用標準Windows test accountで別GUI sessionへログオン、(2) そのprofileでSDK 10.0.404/WindowsDesktop 10.0 runtime/PowerShell 7を利用可能にする (現在のSDKは他profileからのアクセス未確認、ACL緩和はせず必要なら専用profile内へ公式hash照合のうえ取得)、(3) test sessionをCodex操作可能にする。準備後W0を再確認しW1 tests、W2、W3、FDD/SCD起動を続行する。
 
 ## W0 — Windows・隔離安全ゲート
 
 - Windows 10.0.26300 x64上のPowerShell 7.7.0を確認。環境はDell G3 3590、HypervisorPresent=True。これだけでは破棄可能VMであることやsnapshot復元可能性は証明できない。
-- 初期checkoutは `main` @ `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、作業tree clean。originをfetchし、指定基準SHAと一致する `origin/renewal/develop` を確認後、別worktree `C:\Users\e1399\.codex\worktrees\phase10-favgcal\repo` のbranch `renewal/develop` を基準SHAから作成。初期SHAは指定値と一致。
+- 初期checkoutは `main` @ `ec1ebc34f290ef42844c4c852f7da2057bd3255a`、作業tree clean。originをfetchし、指定基準SHAと一致する `origin/renewal/develop` を確認後、隔離worktree のbranch `renewal/develop` を基準SHAから作成。初期SHAは指定値と一致。
 - AppPathsは現在のWindowsユーザーの `%APPDATA%\FavGCalSchedulerClone` (calendar.db/tokens) と `%LOCALAPPDATA%\FavGCalSchedulerClone` (祝日/配置設定) を使用する。実profileと異なる専用profileでないためアプリを起動していない。環境変数だけの差し替えでは隔離としない。
-- SDK pinは10.0.404。利用可能SDKは8.0.412/9.0.313で10.0.404なし。10.0 runtimeおよびWindowsDesktop runtime 10.0.12は存在するが、SDK要件を満たさない。dotnet --infoではglobal.jsonなしと表示されたのは当初main checkoutでの結果。Phase worktreeのpinを確認後、dotnet build/restore/test/publishは実行していない。
-- 既存アプリプロセスは見つからなかったが、単一起動mutex `Local\FavGCalSchedulerClone.SingleInstance` とIPCがあるため、既存セッション境界を試験で検証できていない状態で起動しない判断を維持。
+- Phase 10初回ではSDK 10.0.404なし。Phase 10AでMicrosoft公式release metadataのwin-x64 ZIPをSHA-512照合し、既存system SDK/PATH/registryを変更せず、専用Codex toolchains内へ展開。SDK 10.0.404 / runtimeとWindowsDesktop runtime 10.0.15を確認。solution restore exit 0、Release build exit 0、2 warnings (NU1510) / 0 errors。
+- Phase 10初回時点では既存アプリprocessは検出されなかった。その後Phase 10Aの再確認では同名processを検出したため触れていない。単一起動mutex `Local\FavGCalSchedulerClone.SingleInstance` とIPC境界の安全確認が済むまで起動しない。
 - 既存checkoutには触れず、合成テスト用に別worktreeのみ作成。アプリ、既存設定、profile、OAuth、ユーザーデータに変更なし。
 
 ## W1 — Windows Release build / 全自動テスト
 
-- **未実施 (環境・安全ゲート)**。10.0.404 SDKがなく、さらにsolution全体のテストが実profileでAppPathsを解決し得るため、専用Windows profile/破棄VMを確認できるまで実行していない。
+- Windows solution Release buildはPhase 10Aで成功 (SDK 10.0.404)。全自動testとrestore crash probeは**未実施**。solution testsが実profileでAppPathsを解決し得る一方、専用Windows profile/破棄VMが未確認のため実行していない。
 - restore/build/test、TRX、project別pass/fail/skip、Windows test assembly実行数は未取得。Cloud Core 544 passやcross-buildをWindows結果として流用しない。
 - restore crash probe Debug/Release Windows試験も未実施。
 
@@ -33,17 +46,17 @@
 ## W4 — FDD/SCD Windows配布物
 
 - `pwsh -NoProfile -File .\scripts\tests\Test-ReleaseLicenseMetadata.ps1`: **成功** (`Release license metadata fixtures passed.`)。実行対象SHAは指定基準SHA、合成NuGet/license fixtureのみ。
-- FDD/SCD publish scriptは実行していない: .NET 10.0.404 SDKなし。従って Windows生成物、manifest/hash/runtime/license照合、起動確認なし。既存 `publish` 出力を変更していない。Cloud publish結果はWindows生成物と同一扱いしない。
+- Phase 10初回ではSDK 10.0.404がなく、FDD/SCD Windows生成物の確認なし。Phase 10Aで別worktreeにてFDD/SCD生成・manifest/hash/runtime/license照合まで成功したが、隔離profile未確認のため起動は未実施。既存 `publish` 出力は変更していない。
 
 ## W5 — 修正・再検証
 
-- Windows受入中に再現された製品不具合なし。ただし大半のWindows項目が未実施のため不具合なしの判定ではない。製品コード修正、独立差分review、回帰テスト、Windows再検証は発生していない。
+- W4発行中にI-060 (Windows apphost pack downloadDependencyがないとpublish後のlicense stepが失敗)を再現。原因調査後、SDK KnownAppHostPackからexact versionを取りPackageDownloadでNuGet attribution sourceを取得する最小修正を追加。synthetic PS regression fixture red→green、FDD/SCD実発行とmanifest/checksum再照合を実行。独立reviewerはCritical/Important/Minor指摘なし。
 - 既知のI-044 (未再現候補) とI-052 (低優先改善) は変更なし。
 
 ## W6 — 記録・次段階
 
 - 管理資料のPhase 10結果、受入手順の状態、最新プロジェクト状態、coverage inventoryを更新。実績と未実施を分離。
-- 独立reviewは実施していない。今回変更した管理文書のみ差分を自己確認した。コード差分なし。
+- Release tooling差分を独立review済み。今回の製品変更はPowerShell配布scriptとその合成fixtureのみ。管理文書差分はcommit前に再確認。
 - 必要なユーザー操作を以下へまとめる。操作完了後は同一worktree/基準から再開し、profile解決先を起動前に実確認する。
 
 ### 再開時に必要なユーザー操作
@@ -56,7 +69,7 @@
 
 ## 実施環境・利用ツール
 
-- PowerShell: 7.7.0; Windows x64 build 10.0.26300; installed SDK 8.0.412/9.0.313; runtime includes .NET/WindowsDesktop 10.0.12; required SDK 10.0.404 unavailable.
-- Superpowers実使用: `using-superpowers`, `executing-plans`, `systematic-debugging`, `verification-before-completion` を読み、該当する安全ゲート・検証方法を適用。`requesting-code-review` は独立reviewerの要求を記載するが、ユーザーのサブエージェント禁止指示を優先し今回はreview dispatchなし。独立レビュー未実施。
-- メインモデル/推論強度はホストから独立照会できず、GPT-6 Luna Lowであることを確認不能。上限遵守を断定しない。サブエージェント未使用。
+- PowerShell: 7.7.0; Windows x64 build 10.0.26300; system SDK 8.0.412/9.0.313 unchanged; verified isolated SDK 10.0.404/runtime 10.0.15.
+- Superpowers実使用: `using-superpowers`, `using-git-worktrees`, `executing-plans`, `systematic-debugging`, `test-driven-development`, `requesting-code-review`, `verification-before-completion` を適用。Release toolingの独立レビューをGPT-6 Luna Lowを明示指定したsubagentに委任し、変更3ファイルにCritical/Important/Minor actionable findingなし。
+- メイン実行のモデル/推論強度はホストから独立照会できず、実効設定を確認不能。subagentはGPT-6 Luna Lowを明示指定して独立reviewに使用。
 - GitHub Actions禁止を守るため、commit `[skip ci]` とpush `ci.skip` を使用する。main・instructions・候補branch変更、PR/merge/release/publishはしない。

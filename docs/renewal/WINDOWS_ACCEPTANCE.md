@@ -88,4 +88,9 @@ Phase 9Lの非自己参照パスに対する独立レビューとI-043対応は�
 
 ## Phase 10 実施状態 (2026-12-06)
 
-指定基準SHA `9eae42041e8a9b5d90973c7c583a72ca457f1ff2` でWindows作業worktreeを準備した。Windows 10.0.26300 x64 / PowerShell 7.7.0。指定SDK 10.0.404は未導入 (利用可能SDK 8.0.412/9.0.313)。現在のWindows profileと分離された破棄可能VM/test accountを確認できないため、アプリ起動、solution test、DPAPI/ACL、GUI試験は未実施。合成license metadata fixtureのみ成功。Phase 10は未完了であり、詳細と再開時の必要操作は [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md) を参照。
+指定基準SHA `9eae42041e8a9b5d90973c7c583a72ca457f1ff2` でWindows作業worktreeを準備した。Windows 10.0.26300 x64 / PowerShell 7.7.0。Phase 10初回時点ではSDK 10.0.404未導入。Phase 10Aで専用toolchains内へ検証済みSDKを展開し、Windows Release restore/buildとFDD/SCD生成・metadata検証が成功。現在profileから分離されたVM/test accountは確認できず、アプリ起動、solution test、DPAPI/ACL、GUI試験は未実施。Phase 10は未完了であり、詳細と再開時の必要操作は [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md) を参照。
+
+
+## Phase 10A再開状態 (2026-12-06)
+
+SDK 10.0.404を公式hash照合後の専用toolchainsへ展開し、Windows Release restore/buildを実行。W4のFDD/SCD生成、manifest/checksum/license確認も成功。FDD/SCDのapp起動は未実施。専用profileが未確認で、通常profileと同じAppDataに解決されること、同名アプリprocess稼働中を検出したため触れていない。Windows full tests、W2/W3 GUI/DPAPI/ACLも未実施。I-060のrelease tooling修正は独立review passし、`cad4aef4b42df511cf912a9d8bad0991f5df102d`へPush済み。受入全体は未完了。必要操作と詳細証拠は [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md) を参照。
