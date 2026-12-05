@@ -284,17 +284,23 @@ internal static class RecurrenceRuleHelper
     public static string? BuildSplitSourceRecurrenceJson(CalendarEvent masterEvent, DateTimeOffset occurrenceStart)
     {
         var lines = ParseLines(masterEvent.RecurrenceJson).ToList();
+        var (beforeCount, isRuleOccurrence) = GetRuleSplitPosition(masterEvent, occurrenceStart);
+        PartitionRDateLines(lines, masterEvent, occurrenceStart, keepFuture: false);
         var ruleIndex = lines.FindIndex(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase));
         if (ruleIndex < 0)
         {
-            return masterEvent.RecurrenceJson;
+            return SerializeLines(lines);
+        }
+
+        if (!isRuleOccurrence)
+        {
+            throw new InvalidOperationException("RRULEとRDATEを含む予定は、繰り返し規則上の発生日時でのみ分割できます。RDATEの追加日時では分割できません。");
         }
 
         var ruleLine = lines[ruleIndex];
         var count = GetPositiveIntRulePart(ruleLine, "COUNT");
         if (count is > 0)
         {
-            var beforeCount = CountOccurrencesBefore(masterEvent, occurrenceStart);
             ruleLine = SetRulePart(ruleLine, "COUNT", Math.Max(1, beforeCount).ToString(CultureInfo.InvariantCulture));
             ruleLine = RemoveRulePart(ruleLine, "UNTIL");
         }
@@ -313,23 +319,146 @@ internal static class RecurrenceRuleHelper
     public static string? BuildSplitFutureRecurrenceJson(CalendarEvent masterEvent, DateTimeOffset occurrenceStart)
     {
         var lines = ParseLines(masterEvent.RecurrenceJson).ToList();
+        var (beforeCount, isRuleOccurrence) = GetRuleSplitPosition(masterEvent, occurrenceStart);
+        PartitionRDateLines(lines, masterEvent, occurrenceStart, keepFuture: true);
         var ruleIndex = lines.FindIndex(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase));
         if (ruleIndex < 0)
         {
-            return masterEvent.RecurrenceJson;
+            return SerializeLines(lines);
+        }
+
+        if (!isRuleOccurrence)
+        {
+            throw new InvalidOperationException("RRULEとRDATEを含む予定は、繰り返し規則上の発生日時でのみ分割できます。RDATEの追加日時では分割できません。");
         }
 
         var ruleLine = lines[ruleIndex];
         var count = GetPositiveIntRulePart(ruleLine, "COUNT");
         if (count is > 0)
         {
-            var beforeCount = CountOccurrencesBefore(masterEvent, occurrenceStart);
             var remaining = Math.Max(1, count.Value - beforeCount);
             ruleLine = SetRulePart(ruleLine, "COUNT", remaining.ToString(CultureInfo.InvariantCulture));
         }
 
         lines[ruleIndex] = ruleLine;
         return SerializeLines(lines);
+    }
+
+    private static (int BeforeCount, bool IsRuleOccurrence) GetRuleSplitPosition(
+        CalendarEvent masterEvent,
+        DateTimeOffset occurrenceStart)
+    {
+        var ruleLine = ParseLines(masterEvent.RecurrenceJson)
+            .FirstOrDefault(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase));
+        if (ruleLine is null)
+        {
+            return (0, false);
+        }
+
+        var recurrenceEvent = new IcalCalendarEvent
+        {
+            DtStart = ToCalDateTime(masterEvent.Start, masterEvent.IsAllDay, masterEvent.StartTimeZoneId),
+            RecurrenceRule = new RecurrenceRule(ruleLine[6..])
+        };
+        var splitDate = occurrenceStart.Date;
+        var excluded = ParseExDates(masterEvent).Any(value => masterEvent.IsAllDay
+            ? value.Date == splitDate
+            : value == occurrenceStart);
+        var beforeCount = 0;
+        foreach (var occurrence in recurrenceEvent.GetOccurrences())
+        {
+            var candidate = FromCalDateTime(occurrence.Period.StartTime, masterEvent.Start.Offset);
+            var comparison = masterEvent.IsAllDay
+                ? DateOnly.FromDateTime(candidate.Date).CompareTo(DateOnly.FromDateTime(splitDate))
+                : candidate.CompareTo(occurrenceStart);
+            if (comparison == 0)
+            {
+                return (beforeCount, !excluded);
+            }
+
+            if (comparison > 0)
+            {
+                break;
+            }
+
+            beforeCount++;
+        }
+
+        return (beforeCount, false);
+    }
+
+    private static void PartitionRDateLines(
+        List<string> lines,
+        CalendarEvent masterEvent,
+        DateTimeOffset occurrenceStart,
+        bool keepFuture)
+    {
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index];
+            if (!line.StartsWith("RDATE", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var separatorIndex = line.IndexOf(':');
+            if (separatorIndex < 0 || separatorIndex >= line.Length - 1
+                || !(line.StartsWith("RDATE:", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("RDATE;", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException("RDATE recurrence data cannot be safely partitioned at this split point.");
+            }
+
+            var header = line[..separatorIndex];
+            var timeZoneId = TryGetPropertyParameter(header, "TZID") ?? masterEvent.StartTimeZoneId;
+            var isDateValue = string.Equals(
+                TryGetPropertyParameter(header, "VALUE"), "DATE", StringComparison.OrdinalIgnoreCase);
+            var values = line[(separatorIndex + 1)..]
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (values.Length == 0)
+            {
+                throw new InvalidDataException("RDATE recurrence data cannot be safely partitioned at this split point.");
+            }
+
+            var retainedValues = new List<string>(values.Length);
+            foreach (var value in values)
+            {
+                if (isDateValue)
+                {
+                    if (!DateOnly.TryParseExact(value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var recurrenceDateOnly))
+                    {
+                        throw new InvalidDataException("RDATE recurrence data contains an unsupported value and cannot be safely split.");
+                    }
+
+                    var splitDate = DateOnly.FromDateTime(occurrenceStart.Date);
+                    if (keepFuture ? recurrenceDateOnly > splitDate : recurrenceDateOnly < splitDate)
+                    {
+                        retainedValues.Add(value);
+                    }
+
+                    continue;
+                }
+
+                if (!TryParseRecurrenceDate(value, masterEvent.Start.Offset, timeZoneId, out var recurrenceDate))
+                {
+                    throw new InvalidDataException("RDATE recurrence data contains an unsupported value and cannot be safely split.");
+                }
+
+                if (keepFuture ? recurrenceDate > occurrenceStart : recurrenceDate < occurrenceStart)
+                {
+                    retainedValues.Add(value);
+                }
+            }
+
+            if (retainedValues.Count == 0)
+            {
+                lines.RemoveAt(index--);
+            }
+            else if (retainedValues.Count != values.Length)
+            {
+                lines[index] = $"{header}:{string.Join(",", retainedValues)}";
+            }
+        }
     }
 
     private static int? GetPositiveIntRulePart(string ruleLine, string key)
@@ -410,35 +539,6 @@ internal static class RecurrenceRuleHelper
 
         lines.Add(isAllDay ? $"EXDATE;VALUE=DATE:{exDateValue}" : $"EXDATE:{exDateValue}");
         return SerializeLines(lines);
-    }
-
-    private static int CountOccurrencesBefore(CalendarEvent masterEvent, DateTimeOffset occurrenceStart)
-    {
-        if (occurrenceStart <= masterEvent.Start)
-        {
-            return 0;
-        }
-
-        var ruleLine = ParseLines(masterEvent.RecurrenceJson)
-            .FirstOrDefault(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase));
-        if (ruleLine is null)
-        {
-            return 0;
-        }
-
-        var recurrenceEvent = new IcalCalendarEvent
-        {
-            DtStart = ToCalDateTime(masterEvent.Start, masterEvent.IsAllDay, masterEvent.StartTimeZoneId),
-            RecurrenceRule = new RecurrenceRule(ruleLine[6..])
-        };
-
-        // COUNT applies to the RRULE-generated set before EXDATE exclusions are removed.
-        // Splitting a finite series therefore has to count excluded occurrences too.
-        return recurrenceEvent
-            .GetOccurrences()
-            .Select(item => FromCalDateTime(item.Period.StartTime, masterEvent.Start.Offset))
-            .TakeWhile(candidate => candidate < occurrenceStart)
-            .Count();
     }
 
     private static IEnumerable<DateTimeOffset> ExpandDaily(

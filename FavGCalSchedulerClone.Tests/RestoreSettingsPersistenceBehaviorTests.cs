@@ -4,13 +4,16 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class RestoreSettingsPersistenceBehaviorTests
+public sealed class RestoreSettingsPersistenceBehaviorTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-restore-settings");
+
+    public void Dispose() => _tempFiles.Dispose();
+
     [Fact]
     public async Task Restore_DrainsCapturedDisplayMonthSaveBeforeSwapAndAllowsPostRestoreSettingsSave()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"restore-settings-race-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
+        var directory = _tempFiles.RootPath;
         var sourcePath = Path.Combine(directory, "source.db");
         var targetPath = Path.Combine(directory, "target.db");
         var backupPath = Path.Combine(directory, "backup.zip");
@@ -49,11 +52,21 @@ public sealed class RestoreSettingsPersistenceBehaviorTests
             await releaseStaleSave.Task.ConfigureAwait(false);
         };
 
+        var restoreMaintenanceStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(viewModel.IsDatabaseMaintenanceInProgress)
+                && viewModel.IsDatabaseMaintenanceInProgress)
+            {
+                restoreMaintenanceStarted.TrySetResult();
+            }
+        };
+
         viewModel.NextMonthCommand.Execute(null);
         await staleSaveCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         var restoreTask = viewModel.RestoreAllCalendarsAsync(backupPath);
-        await Task.Delay(100);
+        await restoreMaintenanceStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(restoreTask.IsCompleted);
 
         releaseStaleSave.TrySetResult();

@@ -16,10 +16,10 @@ internal static class DialogAsyncGuard
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"{operation}: {ex}");
+            Debug.WriteLine($"Dialog action failed ({ex.GetType().Name}).");
             MessageBox.Show(
                 owner,
-                ex.Message,
+                "操作に失敗しました。入力内容や接続状態を確認して、もう一度お試しください。",
                 $"{operation}エラー",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);

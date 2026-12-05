@@ -134,7 +134,8 @@ public sealed class MonthViewFastPathSourceTests
         Assert.Contains("DragDrop.DoDragDrop(layer, segment, DragDropEffects.Move)", source);
         Assert.Contains("ShowCalendarContextMenu(layer)", source);
         Assert.Contains("await OpenSelectedEventEditorAsync()", source);
-        Assert.Contains("ReferenceEquals(layer.HitTestSegment(e.GetPosition(layer)), segment)", source);
+        Assert.Contains("MinimumVerticalDragDistance", source);
+        Assert.DoesNotContain("ReferenceEquals(layer.HitTestSegment(e.GetPosition(layer)), segment)", source);
     }
 
     private static string GetMonthRegion(string xaml)

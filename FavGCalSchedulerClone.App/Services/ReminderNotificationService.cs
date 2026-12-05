@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.Application.Services;
@@ -45,6 +46,9 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
     public event Func<ReminderNotification, Task>? ReminderTriggered;
     public bool IsRunning => _isRunning;
     public ReminderMonitoringSnapshot CurrentDiagnostics => _diagnostics;
+
+    // Internal deterministic observation point for cancellation tests; production leaves it unset.
+    internal Action? OnRecurrenceOccurrenceExpanded { get; set; }
 
     public void SetNotifier(IReminderNotifier notifier)
     {
@@ -300,6 +304,31 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     attempts.Remove(key);
                     attemptsChanged = true;
                 }
+
+                if (attempts.TryGetValue(key, out var retryAttempt)
+                    && retryAttempt.State == ReminderDeliveryAttemptState.RetryScheduled)
+                {
+                    var retryDeadline = GetEffectiveRetryDeadline(retryAttempt, snoozed, key);
+                    if (retryDeadline is null)
+                    {
+                        // A RetryScheduled attempt must never become an automatic send
+                        // merely because its separately persisted snooze map was lost.
+                        attempts[key] = retryAttempt with
+                        {
+                            State = ReminderDeliveryAttemptState.OutcomeUnknown,
+                            RetryScheduledUntil = null,
+                            UpdatedAt = current,
+                            LastError = "スヌーズ期限を確認できないため、自動再通知を保留しました。通知履歴から明示的に再通知してください。"
+                        };
+                        attemptsChanged = true;
+                    }
+                    else if (retryAttempt.RetryScheduledUntil != retryDeadline)
+                    {
+                        // Backfill the deadline for older records whose snooze map is intact.
+                        attempts[key] = retryAttempt with { RetryScheduledUntil = retryDeadline };
+                        attemptsChanged = true;
+                    }
+                }
             }
 
             PruneFiredState(fired, current);
@@ -310,7 +339,8 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             var windowStart = current.AddDays(-1);
             var windowEnd = current.AddDays(30);
             var storedEvents = await _repository.LoadEventsAsync(windowStart, windowEnd, includeDeleted: true, cancellationToken: cancellationToken);
-            var expandedEvents = RecurrenceExpansionService.ExpandForRange(storedEvents, windowStart, windowEnd, cancellationToken);
+            var expandedEvents = RecurrenceExpansionService.ExpandForRange(
+                storedEvents, windowStart, windowEnd, cancellationToken, OnRecurrenceOccurrenceExpanded);
             var candidateDiagnostics = new List<ReminderCandidateDiagnostic>();
             var dueNotifications = new List<ReminderNotification>();
             var reminderConfiguredCount = 0;
@@ -326,7 +356,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     reminderConfiguredCount++;
                     var todoNotification = CreateTodoReminderNotification(calendarEvent);
                     var todoIsFired = fired.ContainsKey(todoNotification.OccurrenceKey);
-                    var todoSnoozedUntil = TryGetSnoozedUntil(snoozed, todoNotification.OccurrenceKey);
+                    var todoSnoozedUntil = GetSnoozedUntil(todoNotification.OccurrenceKey, snoozed, attempts);
                     var todoIsDue = todoNotification.RemindAt <= current;
                     string todoReason;
                     if (calendarEvent.IsTodoDone)
@@ -398,7 +428,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                         }
 
                         var expandedIsFired = fired.ContainsKey(expandedNotification.OccurrenceKey);
-                        var expandedSnoozedUntil = TryGetSnoozedUntil(snoozed, expandedNotification.OccurrenceKey);
+                        var expandedSnoozedUntil = GetSnoozedUntil(expandedNotification.OccurrenceKey, snoozed, attempts);
                         var expandedIsDue = expandedNotification.RemindAt <= current;
                         string expandedReason;
                         if (calendarEvent.IsTodoDone)
@@ -480,7 +510,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                 }
 
                 var isFired = fired.ContainsKey(notification.OccurrenceKey);
-                var snoozedUntil = TryGetSnoozedUntil(snoozed, notification.OccurrenceKey);
+                var snoozedUntil = GetSnoozedUntil(notification.OccurrenceKey, snoozed, attempts);
                 var isDue = notification.RemindAt <= current;
                 string reason;
                 if (calendarEvent.IsTodoDone)
@@ -697,13 +727,15 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             };
             var attempts = await LoadDeliveryAttemptsAsync();
             if (attempts.TryGetValue(occurrenceKey, out var attempt)
-                && attempt.State is ReminderDeliveryAttemptState.Delivered or ReminderDeliveryAttemptState.OutcomeUnknown or ReminderDeliveryAttemptState.Failed)
+                && attempt.State is ReminderDeliveryAttemptState.Delivered or ReminderDeliveryAttemptState.OutcomeUnknown
+                    or ReminderDeliveryAttemptState.Failed or ReminderDeliveryAttemptState.RetryScheduled)
             {
                 attempts[occurrenceKey] = attempt with
                 {
                     State = ReminderDeliveryAttemptState.RetryScheduled,
                     UpdatedAt = current,
-                    LastError = null
+                    LastError = null,
+                    RetryScheduledUntil = snoozeUntil
                 };
                 updates[ReminderAttemptsKey] = attempts.Count == 0 ? null : JsonSerializer.Serialize(attempts);
             }
@@ -816,7 +848,8 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                 State = ReminderDeliveryAttemptState.InFlight,
                 AttemptCount = attempt.AttemptCount + 1,
                 UpdatedAt = current,
-                LastError = null
+                LastError = null,
+                RetryScheduledUntil = null
             };
             attempts[occurrenceKey] = sending;
             await SaveDeliveryAttemptsAsync(attempts);
@@ -1035,7 +1068,34 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
 
     private static DateTimeOffset? TryGetSnoozedUntil(IReadOnlyDictionary<string, string> snoozed, string occurrenceKey)
     {
-        return snoozed.TryGetValue(occurrenceKey, out var value) && DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
+        return snoozed.TryGetValue(occurrenceKey, out var value)
+               && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+               && parsed != default
+            ? parsed
+            : null;
+    }
+
+    private static DateTimeOffset? GetSnoozedUntil(
+        string occurrenceKey,
+        IReadOnlyDictionary<string, string> snoozed,
+        IReadOnlyDictionary<string, ReminderDeliveryAttempt> attempts)
+    {
+        return attempts.TryGetValue(occurrenceKey, out var attempt)
+               && attempt.State == ReminderDeliveryAttemptState.RetryScheduled
+            ? GetEffectiveRetryDeadline(attempt, snoozed, occurrenceKey)
+            : TryGetSnoozedUntil(snoozed, occurrenceKey);
+    }
+
+    private static DateTimeOffset? GetEffectiveRetryDeadline(
+        ReminderDeliveryAttempt attempt,
+        IReadOnlyDictionary<string, string> snoozed,
+        string occurrenceKey)
+    {
+        var persistedDeadline = attempt.RetryScheduledUntil is { } value && value != default ? value : (DateTimeOffset?)null;
+        var mappedDeadline = TryGetSnoozedUntil(snoozed, occurrenceKey);
+        if (persistedDeadline is null) return mappedDeadline;
+        if (mappedDeadline is null) return persistedDeadline;
+        return persistedDeadline.Value >= mappedDeadline.Value ? persistedDeadline : mappedDeadline;
     }
 
     private static ReminderCandidateDiagnostic CreateCandidateDiagnostic(

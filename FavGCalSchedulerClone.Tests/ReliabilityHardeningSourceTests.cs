@@ -61,14 +61,19 @@ public sealed class ReliabilityHardeningSourceTests
         Assert.Contains("DialogAsyncGuard.Run", eventList);
         Assert.Contains("DialogAsyncGuard.Run", reminderHistory);
         Assert.Contains("DialogAsyncGuard.Run", settings);
+        Assert.Contains("ex.GetType().Name", guard);
+        Assert.DoesNotContain("ex.Message", guard);
+        Assert.DoesNotContain("{ex}", guard);
     }
 
     [Fact]
-    public async Task MonthDrag_RequiresThePointerToRemainOnThePressedSegment()
+    public async Task MonthDrag_ContinuesFromThePressedSegmentAfterPointerLeavesItsHitArea()
     {
         var source = await ReadAppFileAsync("MainWindow.MonthEventLayer.cs");
 
-        Assert.Contains("ReferenceEquals(layer.HitTestSegment(e.GetPosition(layer)), segment)", source);
+        Assert.Contains("_dragSegment is not { Event: not null } segment", source);
+        Assert.Contains("MinimumVerticalDragDistance", source);
+        Assert.DoesNotContain("ReferenceEquals(layer.HitTestSegment(e.GetPosition(layer)), segment)", source);
     }
 
     [Fact]

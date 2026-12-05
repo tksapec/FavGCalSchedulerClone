@@ -12,7 +12,15 @@ public static class RecurrenceExpansionService
         DateTimeOffset rangeStart,
         DateTimeOffset rangeEnd,
         CancellationToken cancellationToken = default) =>
-        ExpandForRangeDetailed(storedEvents, rangeStart, rangeEnd, int.MaxValue, cancellationToken).Events;
+        ExpandForRangeDetailed(storedEvents, rangeStart, rangeEnd, int.MaxValue, cancellationToken, null).Events;
+
+    internal static IReadOnlyList<CalendarEvent> ExpandForRange(
+        IEnumerable<CalendarEvent> storedEvents,
+        DateTimeOffset rangeStart,
+        DateTimeOffset rangeEnd,
+        CancellationToken cancellationToken,
+        Action? onOccurrenceExpanded) =>
+        ExpandForRangeDetailed(storedEvents, rangeStart, rangeEnd, int.MaxValue, cancellationToken, null, onOccurrenceExpanded).Events;
 
     public static RecurrenceExpansionResult ExpandForRangeDetailed(
         IEnumerable<CalendarEvent> storedEvents,
@@ -20,7 +28,17 @@ public static class RecurrenceExpansionService
         DateTimeOffset rangeEnd,
         int occurrenceBudget,
         CancellationToken cancellationToken = default,
-        Func<CalendarEvent, bool>? includeEvent = null)
+        Func<CalendarEvent, bool>? includeEvent = null) =>
+        ExpandForRangeDetailed(storedEvents, rangeStart, rangeEnd, occurrenceBudget, cancellationToken, includeEvent, null);
+
+    internal static RecurrenceExpansionResult ExpandForRangeDetailed(
+        IEnumerable<CalendarEvent> storedEvents,
+        DateTimeOffset rangeStart,
+        DateTimeOffset rangeEnd,
+        int occurrenceBudget,
+        CancellationToken cancellationToken,
+        Func<CalendarEvent, bool>? includeEvent,
+        Action? onOccurrenceExpanded)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(occurrenceBudget);
         cancellationToken.ThrowIfCancellationRequested();
@@ -58,7 +76,7 @@ public static class RecurrenceExpansionService
             try
             {
                 occurrenceStarts = RecurrenceSetExpander.ExpandOccurrences(
-                    master, rangeStart, rangeEnd, out var masterWorkCount, cancellationToken, remainingBudget);
+                    master, rangeStart, rangeEnd, out var masterWorkCount, cancellationToken, remainingBudget, onOccurrenceExpanded);
                 remainingBudget = Math.Max(0, remainingBudget - masterWorkCount);
             }
             catch (RecurrenceExpansionLimitException)

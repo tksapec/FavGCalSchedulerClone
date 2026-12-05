@@ -13,7 +13,8 @@ internal static class RecurrenceSetExpander
         DateTimeOffset rangeEnd,
         out int workCount,
         CancellationToken cancellationToken = default,
-        int maxOccurrenceCount = int.MaxValue)
+        int maxOccurrenceCount = int.MaxValue,
+        Action? onOccurrenceExpanded = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxOccurrenceCount);
         cancellationToken.ThrowIfCancellationRequested();
@@ -35,7 +36,7 @@ internal static class RecurrenceSetExpander
         foreach (var ruleLine in inclusionRules)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken))
+            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken, onOccurrenceExpanded))
             {
                 ConsumeWork(ref workCount, maxOccurrenceCount);
                 included.Add(occurrence);
@@ -60,7 +61,7 @@ internal static class RecurrenceSetExpander
         foreach (var ruleLine in exclusionRules)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken))
+            foreach (var occurrence in ExpandRule(masterEvent, ruleLine, occurrenceSearchStart, rangeEnd, cancellationToken, null))
             {
                 ConsumeWork(ref workCount, maxOccurrenceCount);
                 excluded.Add(occurrence);
@@ -109,7 +110,8 @@ internal static class RecurrenceSetExpander
         string ruleLine,
         DateTimeOffset rangeStart,
         DateTimeOffset rangeEnd,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action? onOccurrenceExpanded)
     {
         var separatorIndex = ruleLine.IndexOf(':');
         if (separatorIndex < 0 || separatorIndex >= ruleLine.Length - 1)
@@ -137,6 +139,7 @@ internal static class RecurrenceSetExpander
             var candidate = FromCalDateTime(occurrence.Period.StartTime, masterEvent.Start.Offset);
             if (candidate < rangeEnd && AddDurationSafely(candidate, masterEvent.End - masterEvent.Start) > rangeStart)
             {
+                onOccurrenceExpanded?.Invoke();
                 yield return candidate;
             }
         }

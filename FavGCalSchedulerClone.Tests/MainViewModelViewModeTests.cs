@@ -5,8 +5,12 @@ using FavGCalSchedulerClone.App.Views.Dialogs;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class MainViewModelViewModeTests
+public sealed class MainViewModelViewModeTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-view-mode");
+
+    public void Dispose() => _tempFiles.Dispose();
+
     [Fact]
     public async Task ViewModeSwitch_ChangesVisibleCalendarDayCount()
     {
@@ -61,7 +65,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task GoToTodayAsync_InWeekViewWithMondayStart_UsesWeekContainingToday()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings { WeekStartsOnMonday = true });
@@ -97,18 +101,17 @@ public sealed class MainViewModelViewModeTests
         var viewModel = await CreateViewModelAsync();
         var baseline = new DateTime(2026, 5, 15);
 
-        viewModel.CurrentMonth = baseline;
-        await Task.Delay(50);
+        await viewModel.NavigateToDateAsync(baseline);
         viewModel.SelectedDay = viewModel.CalendarDays.First(day => day.Date == baseline);
 
         viewModel.CurrentViewMode = CalendarViewMode.Week;
         viewModel.PreviousMonthCommand.Execute(null);
-        await Task.Delay(50);
+        await WaitUntilAsync(() => viewModel.SelectedDay?.Date == baseline.AddDays(-7));
         Assert.Equal(baseline.AddDays(-7), viewModel.SelectedDay?.Date);
 
         viewModel.CurrentViewMode = CalendarViewMode.Day;
         viewModel.NextMonthCommand.Execute(null);
-        await Task.Delay(50);
+        await WaitUntilAsync(() => viewModel.SelectedDay?.Date == baseline.AddDays(-6));
         Assert.Equal(baseline.AddDays(-6), viewModel.SelectedDay?.Date);
     }
 
@@ -162,7 +165,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task NavigationCommands_DebounceDisplayMonthPersistenceToLatestMonth()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -186,7 +189,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task DisplayMonthPersistence_DoesNotLetCapturedDelayedSnapshotOverwriteNewerInteractiveSave()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -218,7 +221,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task DisplayMonthPersistence_SnapshotsMutableSettingListsBeforeBackgroundSave()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -252,7 +255,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task SaveApplicationSettingsAsync_DoesNotRetainCallerOwnedMutableSettings()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -348,10 +351,8 @@ public sealed class MainViewModelViewModeTests
     {
         var viewModel = await CreateViewModelAsync();
         var baseline = new DateTime(2026, 5, 15);
+        await viewModel.NavigateToDateAsync(baseline);
         viewModel.NavigationRefreshDelay = TimeSpan.FromMilliseconds(200);
-
-        viewModel.CurrentMonth = baseline;
-        await Task.Delay(50);
         viewModel.SelectedDay = viewModel.CalendarDays.First(day => day.Date == baseline);
 
         viewModel.CurrentViewMode = CalendarViewMode.Week;
@@ -504,7 +505,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task Navigation_ReturningToCachedMonthResumesInterruptedSnapshotPrefetchWithoutRebuildingWindow()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
@@ -646,7 +647,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task Prefetch_BuildsTwentyFourMonthsInDistanceOrderAfterTheCurrentMonth()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -667,7 +668,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task Prefetch_ProcessesMonthsInDistanceOrderWhenPreviousMonthIsBlocked()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -888,7 +889,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task ApplyCalendarSelection_InvalidatesCalendarCache()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings { VisibleCalendarIds = ["primary", "team"] });
@@ -1228,7 +1229,7 @@ public sealed class MainViewModelViewModeTests
     [Fact]
     public async Task InitializeAsync_AppliesDisplaySettingsAndMondayStart()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings
@@ -1254,14 +1255,14 @@ public sealed class MainViewModelViewModeTests
         Assert.Equal(128 / 255.0, viewModel.WindowOpacity);
     }
 
-    private static async Task<MainViewModel> CreateViewModelAsync()
+    private Task<MainViewModel> CreateViewModelAsync()
     {
-        return await CreateViewModelAsync([]);
+        return CreateViewModelAsync([]);
     }
 
-    private static async Task<MainViewModel> CreateViewModelAsync(IEnumerable<CalendarEvent> events)
+    private async Task<MainViewModel> CreateViewModelAsync(IEnumerable<CalendarEvent> events)
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         foreach (var calendarEvent in events)
@@ -1271,8 +1272,7 @@ public sealed class MainViewModelViewModeTests
 
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
-        viewModel.CurrentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-        await Task.Delay(50);
+        await viewModel.NavigateToDateAsync(DateTime.Today);
         return viewModel;
     }
 

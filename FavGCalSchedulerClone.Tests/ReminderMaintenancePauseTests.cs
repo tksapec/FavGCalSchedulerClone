@@ -3,8 +3,12 @@ using FavGCalSchedulerClone.App.Services;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class ReminderMaintenancePauseTests
+public sealed class ReminderMaintenancePauseTests : IDisposable
 {
+    private readonly TestTempDirectory _tempFiles = new("renewal-reminder-maintenance");
+
+    public void Dispose() => _tempFiles.Dispose();
+
     [Fact]
     public async Task PauseForMaintenanceAsync_WaitsForInFlightReminderCheck()
     {
@@ -26,7 +30,6 @@ public sealed class ReminderMaintenancePauseTests
         await notifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         var pauseTask = service.PauseForMaintenanceAsync();
-        await Task.Delay(50);
         Assert.False(pauseTask.IsCompleted);
 
         notifier.Release();
@@ -57,9 +60,9 @@ public sealed class ReminderMaintenancePauseTests
         service.Stop();
     }
 
-    private static async Task<CalendarRepository> CreateRepositoryAsync()
+    private async Task<CalendarRepository> CreateRepositoryAsync()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         return repository;
     }

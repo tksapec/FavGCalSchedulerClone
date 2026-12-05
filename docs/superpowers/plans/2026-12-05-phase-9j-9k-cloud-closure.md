@@ -65,21 +65,21 @@
 
 **Files:** existing search benchmarks, `CalendarRepository.SearchEventsPageAsync`, `CalendarRepositoryAtomicWriter`, leases/open path and Core benchmarks/tests.
 
-- [ ] Benchmark exact current HEAD and candidate on isolated equivalent 1k/10k/100k search datasets, first/next pages, recurrence, DB open/lease and 1k/10k/25k atomic event/intent writes. Record warmup, repetitions, median/spread, allocation, dataset, environment and generation time separately.
-- [ ] Assert exact result IDs/order/snapshot/filter, culture, edit-between-pages, cancellation/generation and CAS/dirty/intent semantics.
-- [ ] Apply only measured, safe optimization; no arbitrary target or cache. Commit `[skip ci]`.
+- [x] Benchmark exact current HEAD and candidate on isolated equivalent 1k/10k/100k search datasets, first/next pages, recurrence, DB open/lease and 1k/10k/25k atomic event/intent writes. Record warmup, repetitions, median/spread, allocation, dataset, environment and generation time separately.
+- [x] Assert exact result IDs/order/snapshot/filter, culture, edit-between-pages, cancellation/generation and CAS/dirty/intent semantics.
+- [x] Apply only measured, safe optimization; no arbitrary target or cache. Commit `[skip ci]`.
 
 ### J6: OAuth, sync, lifecycle and legacy regression integration
 
 **Files:** identity binding, sync paths, import, restore, search, notification, startup/shutdown and associated tests.
 
-- [ ] Trace client ID vs token issuer proof and same-primary/missing/unknown ID behavior; keep safe holds and current OAuth compatibility.
-- [ ] Re-run targeted 9I/H regressions for import, OAuth, restore, CTS, failure classification, diagnostics privacy, quick search and shutdown; review compatibility to previous main by feature.
-- [ ] Fix only proven in-scope regressions; commit `[skip ci]`.
+- [x] Trace client ID vs token issuer proof and same-primary/missing/unknown ID behavior; keep safe holds and current OAuth compatibility.
+- [x] Re-run targeted 9I/H regressions for import, OAuth, restore, CTS, failure classification, diagnostics privacy, quick search and shutdown; review compatibility to previous main by feature.
+- [x] Fix only proven in-scope regressions; commit `[skip ci]`.
 
 ### J7: Mid-gate
 
-- [ ] Update `PHASE_9J_RESULTS.md`, `PROJECT_STATUS.md`, issue/audit/test records; run Core suite, Release Windows cross-build/test compile and diff check. Preserve remaining work and proceed to K without user wait.
+- [x] Update `PHASE_9J_RESULTS.md`, `PROJECT_STATUS.md`, issue/audit/test records; run Core suite, Release Windows cross-build/test compile and diff check. Preserve remaining work and proceed to K without user wait.
 
 ### K1: Independent review and coverage
 

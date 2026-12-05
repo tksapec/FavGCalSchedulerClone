@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Diagnostics;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
@@ -257,6 +258,151 @@ public sealed class ProductionReminderServiceTests
             await service.CheckDueRemindersAsync(now.AddMinutes(11));
             Assert.Equal(3, notifier.Count);
             Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{invalid snooze JSON")]
+    public async Task ProductionService_CorruptOrMissingSnoozeMapDoesNotRetryBeforePersistedDeadline(string? corruptSnoozeState)
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now.AddMinutes(30), reminderMinutesBeforeStart: 60);
+            var notifier = new FailOnceNotifier();
+            var occurrenceKey = string.Empty;
+            await using (var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await service.CheckDueRemindersAsync(now);
+                var failedAttempt = await LoadSingleAttemptAsync(repository);
+                occurrenceKey = failedAttempt.OccurrenceKey;
+                Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, failedAttempt.State);
+
+                await service.SnoozeAsync(occurrenceKey, 10, now);
+                Assert.Equal(ReminderDeliveryAttemptState.RetryScheduled, (await LoadSingleAttemptAsync(repository)).State);
+            }
+
+            await repository.SaveSettingValueAsync("reminder:snoozed", corruptSnoozeState);
+            await using (var restartedService = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(5));
+
+                Assert.Equal(1, notifier.Count);
+                var heldAttempt = await LoadSingleAttemptAsync(repository);
+                Assert.Equal(ReminderDeliveryAttemptState.RetryScheduled, heldAttempt.State);
+                Assert.Contains(restartedService.CurrentDiagnostics.Candidates,
+                    candidate => candidate.OccurrenceKey == occurrenceKey && candidate.Reason == "スヌーズ中");
+
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(11));
+                Assert.Equal(2, notifier.Count);
+                Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            }
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Theory]
+    [InlineData("todo")]
+    [InlineData("multiple-reminders")]
+    public async Task ProductionService_TodoAndMultipleReminderPathsHonorPersistedSnoozeDeadline(string eventKind)
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            var calendarEvent = eventKind switch
+            {
+                "todo" => new CalendarEvent
+                {
+                    Id = "snooze-todo",
+                    CalendarId = "primary",
+                    Title = "Synthetic todo",
+                    Description = "#todoA0%",
+                    IsTodoLike = true,
+                    IsAllDay = true,
+                    Start = now.Date,
+                    End = now.Date.AddDays(1)
+                },
+                "multiple-reminders" => new CalendarEvent
+                {
+                    Id = "snooze-multiple",
+                    CalendarId = "primary",
+                    Title = "Synthetic multiple reminders",
+                    Start = now.AddHours(1),
+                    End = now.AddHours(2),
+                    AppReminderMinutesBeforeStart = [60, 30],
+                    IsAppReminderEnabled = true
+                },
+                _ => throw new ArgumentOutOfRangeException(nameof(eventKind))
+            };
+            await repository.SaveEventAsync(calendarEvent);
+
+            var notifier = new FailOnceNotifier();
+            string occurrenceKey;
+            await using (var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await service.CheckDueRemindersAsync(now);
+                occurrenceKey = (await LoadSingleAttemptAsync(repository)).OccurrenceKey;
+                await service.SnoozeAsync(occurrenceKey, 10, now);
+                await service.CheckDueRemindersAsync(now.AddMinutes(5));
+                Assert.Equal(1, notifier.Count);
+            }
+
+            await repository.SaveSettingValueAsync("reminder:snoozed", "{corrupt");
+            await using (var restartedService = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(5));
+
+                Assert.Equal(1, notifier.Count);
+                Assert.Equal(ReminderDeliveryAttemptState.RetryScheduled, (await LoadSingleAttemptAsync(repository)).State);
+                Assert.Contains(restartedService.CurrentDiagnostics.Candidates,
+                    candidate => candidate.OccurrenceKey == occurrenceKey && candidate.Reason == "スヌーズ中");
+
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(11));
+                Assert.Equal(2, notifier.Count);
+                Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            }
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
+    public async Task ProductionService_LegacyRetryScheduledAttemptWithoutDeadlineIsHeldForExplicitUserAction()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now.AddMinutes(30), reminderMinutesBeforeStart: 60);
+            var notifier = new FailOnceNotifier();
+            var occurrenceKey = string.Empty;
+            await using (var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await service.CheckDueRemindersAsync(now);
+                occurrenceKey = (await LoadSingleAttemptAsync(repository)).OccurrenceKey;
+                await service.SnoozeAsync(occurrenceKey, 10, now);
+                await service.CheckDueRemindersAsync(now.AddMinutes(5));
+                Assert.Equal(1, notifier.Count);
+            }
+
+            var attempts = JsonNode.Parse((await repository.LoadSettingValueAsync("reminder:attempts"))!)!.AsObject();
+            attempts[occurrenceKey]!.AsObject().Remove(nameof(ReminderDeliveryAttempt.RetryScheduledUntil));
+            await repository.SaveSettingValueAsync("reminder:attempts", attempts.ToJsonString());
+            await repository.SaveSettingValueAsync("reminder:snoozed", "{corrupt");
+
+            await using (var restartedService = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now)))
+            {
+                await restartedService.CheckDueRemindersAsync(now.AddMinutes(5));
+
+                Assert.Equal(1, notifier.Count);
+                var heldAttempt = await LoadSingleAttemptAsync(repository);
+                Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, heldAttempt.State);
+                Assert.True(heldAttempt.RequiresUserAction);
+                Assert.Contains("自動再通知を保留", heldAttempt.LastError, StringComparison.Ordinal);
+            }
         }
         finally { await DisposeRepositoryAsync(directory); }
     }

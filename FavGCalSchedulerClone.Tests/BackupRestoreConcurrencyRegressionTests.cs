@@ -13,18 +13,37 @@ public sealed class BackupRestoreConcurrencyRegressionTests
     [Fact]
     public async Task RestoreAllCalendarsAsync_RejectsRestoreWhileGoogleSyncIsRunning()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
-        await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
-        await viewModel.InitializeAsync();
-        var syncField = typeof(MainViewModel).GetField("_syncInProgress", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(syncField);
-        syncField!.SetValue(viewModel, 1);
+        var directory = Path.Combine(Path.GetTempPath(), $"restore-sync-active-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        CalendarRepository? repository = null;
+        try
+        {
+            repository = new CalendarRepository(Path.Combine(directory, "calendar.db"));
+            await repository.InitializeAsync();
+            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            await viewModel.InitializeAsync();
+            var syncField = typeof(MainViewModel).GetField("_syncInProgress", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(syncField);
+            syncField!.SetValue(viewModel, 1);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            viewModel.RestoreAllCalendarsAsync(Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.zip")));
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                viewModel.RestoreAllCalendarsAsync(Path.Combine(directory, "missing.zip")));
 
-        Assert.Contains("同期", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("同期", exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (repository is not null)
+            {
+                await repository.BeginMaintenanceAsync();
+            }
+
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
 
     [Fact]

@@ -34,13 +34,34 @@ public sealed class ReminderScalePerformanceTests(ITestOutputHelper output)
             var notifier = new CountingNotifier();
             await using var service = new ReminderNotificationService(repositoryWithSyntheticSeries, notifier);
             using var cancellation = new CancellationTokenSource();
+            using var allowExpansionToContinue = new ManualResetEventSlim();
+            var firstOccurrenceExpanded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pausedAtFirstOccurrence = 0;
+            service.OnRecurrenceOccurrenceExpanded = () =>
+            {
+                if (Interlocked.Exchange(ref pausedAtFirstOccurrence, 1) == 0)
+                {
+                    firstOccurrenceExpanded.TrySetResult();
+                    if (!allowExpansionToContinue.Wait(TimeSpan.FromSeconds(5)))
+                    {
+                        throw new TimeoutException("The test did not release the recurrence expansion barrier.");
+                    }
+                }
+            };
 
             var check = Task.Run(() => service.CheckDueRemindersAsync(start, cancellation.Token));
             await repositoryWithSyntheticSeries.EventsReturned.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.Delay(10);
-            Assert.False(check.IsCompleted, "The synthetic recurrence workload must still be expanding before cancellation.");
-            cancellation.Cancel();
-            await check;
+            try
+            {
+                await firstOccurrenceExpanded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(check.IsCompleted, "The first synthetic recurrence occurrence must be held inside expansion.");
+                cancellation.Cancel();
+            }
+            finally
+            {
+                allowExpansionToContinue.Set();
+            }
+            await check.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.Equal(0, notifier.Count);
             Assert.Null(await repository.LoadSettingValueAsync("reminder:attempts"));

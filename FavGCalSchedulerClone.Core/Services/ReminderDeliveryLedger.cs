@@ -27,6 +27,12 @@ public sealed record ReminderDeliveryAttempt(
     DateTimeOffset UpdatedAt,
     string? LastError)
 {
+    /// <summary>
+    /// Durable retry deadline for a snoozed delivery attempt. Older records may not
+    /// contain this value; they can be recovered from the snooze settings or held.
+    /// </summary>
+    public DateTimeOffset? RetryScheduledUntil { get; init; }
+
     public string StateText => State switch
     {
         ReminderDeliveryAttemptState.InFlight => "処理中断・結果要確認",
@@ -57,6 +63,7 @@ public static class ReminderDeliveryLedger
                 || attempt.EventStart == default
                 || attempt.OccurrenceStart == default
                 || attempt.UpdatedAt == default
+                || attempt.RetryScheduledUntil is { } retryScheduledUntil && retryScheduledUntil == default
                 || !Enum.IsDefined(attempt.State))
             {
                 throw new InvalidDataException("通知送達台帳に不正な識別子、時刻、試行回数または状態があります。");
