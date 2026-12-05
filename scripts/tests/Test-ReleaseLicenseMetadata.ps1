@@ -58,6 +58,20 @@ try {
     $expectedScdRuntimePacks = @('Microsoft.NETCore.App.Host.win-x64', 'Microsoft.NETCore.App.Runtime.win-x64', 'Microsoft.WindowsDesktop.App.Runtime.win-x64') | Sort-Object
     if (($scdRuntimePacks -join '|') -ne ($expectedScdRuntimePacks -join '|')) { throw "SCD must include its apphost and configured framework packs: $($scdRuntimePacks -join ', ')" }
 
+    $knownAppHostPacks = @(
+        [pscustomobject]@{ TargetFramework = 'net10.0'; AppHostPackNamePattern = 'Microsoft.NETCore.App.Host.**RID**'; AppHostPackVersion = '10.0.15'; AppHostRuntimeIdentifiers = 'win-x64;linux-x64' },
+        [pscustomobject]@{ TargetFramework = 'net9.0'; AppHostPackNamePattern = 'Microsoft.NETCore.App.Host.**RID**'; AppHostPackVersion = '9.0.23'; AppHostRuntimeIdentifiers = 'win-x64;linux-x64' }
+    )
+    $localAppHostVersion = Get-ReleaseAppHostPackVersion -KnownAppHostPacks $knownAppHostPacks -TargetFramework 'net10.0-windows10.0.17763.0' -RuntimeIdentifier 'win-x64'
+    if ($localAppHostVersion -ne '10.0.15') { throw "Windows SDK bundled apphost pack version was not resolved: $localAppHostVersion" }
+    $downloadProject = New-ReleaseRuntimePackDownloadProject -PackageId 'Microsoft.NETCore.App.Host.win-x64' -Version $localAppHostVersion
+    [xml]$downloadXml = $downloadProject
+    $packageDownload = $downloadXml.Project.ItemGroup.PackageDownload
+    if ($packageDownload.Include -ne 'Microsoft.NETCore.App.Host.win-x64' -or $packageDownload.Version -ne '[10.0.15]') { throw 'Apphost package restore must use an exact PackageDownload version' }
+    $invalidPackageIdRejected = $false
+    try { [void](New-ReleaseRuntimePackDownloadProject -PackageId '../unsafe' -Version '10.0.15') } catch { $invalidPackageIdRejected = $true }
+    if (-not $invalidPackageIdRejected) { throw 'Runtime pack project accepted an unsafe package ID' }
+
     $nodaPath = Write-Nuspec $rootA 'nodatime/3.2.2' '<package><metadata><id>NodaTime</id><version>3.2.2</version><authors>Jon Skeet</authors><license type="expression">Apache-2.0</license></metadata></package>'
     $nodaAssets = ('{"packageFolders":{"' + $rootA.Replace('\', '\\') + '/":{}},"libraries":{"NodaTime/3.2.2":{"type":"package","path":"nodatime/3.2.2"}}}') | ConvertFrom-Json
     $nodaMetadata = Resolve-NuGetLicenseMetadata $nodaAssets 'NodaTime/3.2.2' $nodaAssets.libraries.'NodaTime/3.2.2'

@@ -128,6 +128,63 @@ function Get-ReleaseRuntimePackIds {
     return @($packageIds | Select-Object -Unique)
 }
 
+function Get-ReleaseAppHostPackVersion {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [object[]] $KnownAppHostPacks,
+        [Parameter(Mandatory)] [string] $TargetFramework,
+        [Parameter(Mandatory)] [string] $RuntimeIdentifier,
+        [string] $PackageId = 'Microsoft.NETCore.App.Host.win-x64'
+    )
+
+    $frameworkMatch = [regex]::Match($TargetFramework, '^(net\d+\.\d+)')
+    if (-not $frameworkMatch.Success) { throw "Could not resolve the .NET target framework moniker from '$TargetFramework'." }
+
+    $matches = @(
+        foreach ($pack in $KnownAppHostPacks) {
+            $packName = ([string]$pack.AppHostPackNamePattern).Replace('**RID**', $RuntimeIdentifier)
+            $runtimeIdentifiers = @(([string]$pack.AppHostRuntimeIdentifiers).Split(';', [StringSplitOptions]::RemoveEmptyEntries))
+            if (
+                [string]::Equals([string]$pack.TargetFramework, $frameworkMatch.Groups[1].Value, [StringComparison]::OrdinalIgnoreCase) -and
+                [string]::Equals($packName, $PackageId, [StringComparison]::OrdinalIgnoreCase) -and
+                $runtimeIdentifiers -contains $RuntimeIdentifier -and
+                -not [string]::IsNullOrWhiteSpace([string]$pack.AppHostPackVersion)
+            ) {
+                $pack
+            }
+        }
+    )
+    if ($matches.Count -ne 1) { throw "Expected one SDK apphost pack entry for $($frameworkMatch.Groups[1].Value)/$RuntimeIdentifier/$PackageId; found $($matches.Count)." }
+
+    $version = [string]$matches[0].AppHostPackVersion
+    if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw "SDK apphost pack version is not exact: '$version'." }
+    return $version
+}
+
+function New-ReleaseRuntimePackDownloadProject {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $PackageId,
+        [Parameter(Mandatory)] [string] $Version,
+        [string] $TargetFramework = 'net10.0'
+    )
+
+    if ($PackageId -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw "Runtime pack package ID is invalid: '$PackageId'." }
+    if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw "Runtime pack package version is not exact: '$Version'." }
+    if ($TargetFramework -notmatch '^net\d+\.\d+$') { throw "Runtime pack download target framework is invalid: '$TargetFramework'." }
+
+    return @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$TargetFramework</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="$PackageId" Version="[$Version]" />
+  </ItemGroup>
+</Project>
+"@
+}
+
 function Copy-ReleasePackageLicenseDocuments {
     [CmdletBinding()]
     param(

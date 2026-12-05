@@ -140,16 +140,52 @@ try
     $runtimeLicenses = @()
     $runtimePackIds = @(Get-ReleaseRuntimePackIds -FrameworkNames $runtimeFrameworks -SelfContained:$SelfContained)
     $downloadDependencies = @($assets.project.frameworks.PSObject.Properties | ForEach-Object { $_.Value.downloadDependencies } | Where-Object { $_ })
+    $appHostPackRestore = $null
     foreach ($packageId in $runtimePackIds)
     {
         $download = $downloadDependencies | Where-Object { $_.name -eq $packageId } | Select-Object -First 1
+        $runtimeMetadataAssets = $assets
+        if (-not $download -and $packageId -eq 'Microsoft.NETCore.App.Host.win-x64')
+        {
+            # Windows SDKs bundle the apphost pack locally, so the application
+            # restore assets may omit the NuGet download entry. Restore that
+            # exact SDK-selected package as a PackageDownload to obtain its
+            # official nuspec/license/notice files for release attribution.
+            $knownAppHostPackJson = & dotnet msbuild $projectPath -getItem:KnownAppHostPack
+            if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the SDK apphost pack metadata.' }
+            try { $knownAppHostPacks = ($knownAppHostPackJson -join "`n" | ConvertFrom-Json).Items.KnownAppHostPack }
+            catch { throw 'The SDK apphost pack metadata was not valid JSON.' }
+            $targetFramework = [string]($assets.project.frameworks.PSObject.Properties.Name | Select-Object -First 1)
+            $appHostPackVersion = Get-ReleaseAppHostPackVersion -KnownAppHostPacks $knownAppHostPacks -TargetFramework $targetFramework -RuntimeIdentifier 'win-x64' -PackageId $packageId
+            $appHostPack = $knownAppHostPacks | Where-Object {
+                $_.TargetFramework -eq ([regex]::Match($targetFramework, '^(net\d+\.\d+)').Groups[1].Value) -and
+                ([string]$_.AppHostPackNamePattern).Replace('**RID**', 'win-x64') -eq $packageId -and
+                $_.AppHostPackVersion -eq $appHostPackVersion
+            } | Select-Object -First 1
+            if (-not $appHostPack) { throw "SDK did not report the exact apphost pack metadata for $packageId/$appHostPackVersion." }
+
+            $appHostPackRestore = Join-Path $intermediateDirectory 'apphost-pack-license-restore'
+            New-Item -ItemType Directory -Path $appHostPackRestore -Force | Out-Null
+            $appHostPackProject = Join-Path $appHostPackRestore 'AppHostPackLicenseRestore.csproj'
+            New-ReleaseRuntimePackDownloadProject -PackageId $packageId -Version $appHostPackVersion -TargetFramework ([string]$appHostPack.TargetFramework) |
+                Set-Content -LiteralPath $appHostPackProject -Encoding utf8
+            dotnet restore $appHostPackProject --verbosity minimal
+            if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed for the SDK apphost attribution package $packageId/$appHostPackVersion." }
+
+            $appHostPackAssetsPath = Join-Path $appHostPackRestore 'obj\project.assets.json'
+            if (-not (Test-Path -LiteralPath $appHostPackAssetsPath -PathType Leaf)) { throw 'The apphost package restore did not produce assets metadata.' }
+            $runtimeMetadataAssets = Get-Content -LiteralPath $appHostPackAssetsPath -Raw | ConvertFrom-Json
+            $download = @($runtimeMetadataAssets.project.frameworks.PSObject.Properties | ForEach-Object { $_.Value.downloadDependencies } | Where-Object { $_ } | ForEach-Object { $_ } |
+                Where-Object { $_.name -eq $packageId -and $_.version -eq "[$appHostPackVersion, $appHostPackVersion]" } | Select-Object -First 1)
+            if (-not $download) { throw "NuGet assets did not lock the exact apphost package $packageId/$appHostPackVersion." }
+        }
         if (-not $download) { throw "Required runtime package was not restored for the selected deployment: $packageId" }
         $versionMatch = [regex]::Match([string]$download.version, '^\[(?<minimum>[^,\]]+),\s*(?<maximum>[^\]]+)\]$')
         if (-not $versionMatch.Success -or $versionMatch.Groups['minimum'].Value -ne $versionMatch.Groups['maximum'].Value) { throw "Runtime package version was not an exact assets lock: $packageId ($($download.version))" }
         $version = $versionMatch.Groups['minimum'].Value
         $packagePath = $packageId.ToLowerInvariant() + '/' + $version.ToLowerInvariant()
         $runtimeLibrary = [pscustomobject]@{ type = 'package'; path = $packagePath }
-        $runtimeMetadata = Resolve-NuGetLicenseMetadata -Assets $assets -LibraryName "$packageId/$version" -Library $runtimeLibrary
+        $runtimeMetadata = Resolve-NuGetLicenseMetadata -Assets $runtimeMetadataAssets -LibraryName "$packageId/$version" -Library $runtimeLibrary
         if ($runtimeMetadata.licenseType -eq 'unknown') { throw "Could not resolve runtime license metadata for $packageId/$version ($($runtimeMetadata.resolutionReason))." }
         $documents = Copy-ReleasePackageLicenseDocuments -PackageId $packageId -Version $version -LicenseMetadata $runtimeMetadata -DestinationRoot $stagingPublishDirectory -SpdxDirectory (Join-Path $repositoryRoot 'docs\third-party-licenses') -DocumentCategory runtime
         $runtimeLicenses += [pscustomobject]@{
