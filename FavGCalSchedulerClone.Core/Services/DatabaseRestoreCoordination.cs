@@ -254,7 +254,10 @@ public sealed class DatabaseRestoreExclusiveLease : IDisposable
     {
         using (DatabaseRestoreCoordination.EnterGateForLease(_gateName))
         {
-            Interlocked.Exchange(ref _stream, null)?.Dispose();
+            var stream = Interlocked.Exchange(ref _stream, null);
+            if (stream is null) return;
+
+            stream.Dispose();
             try { File.Delete(_path); }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }

@@ -7,6 +7,73 @@ namespace FavGCalSchedulerClone.Core.Tests;
 public sealed class DatabaseRestoreCoordinationTests
 {
     [Fact]
+    public async Task ExclusiveLease_DoubleDisposeDoesNotDeleteNextOwnersIntent()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"restore-intent-ownership-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "calendar.db");
+        try
+        {
+            var ownerA = await DatabaseRestoreCoordination.EnterRestoreAsync(databasePath);
+            ownerA.Dispose();
+
+            using var ownerB = await DatabaseRestoreCoordination.EnterRestoreAsync(databasePath);
+            ownerA.Dispose();
+
+            Assert.Throws<DatabaseRestoreInProgressException>(() => DatabaseRestoreCoordination.EnterConnection(databasePath));
+            ownerB.Dispose();
+
+            using var connection = DatabaseRestoreCoordination.EnterConnection(databasePath);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OpenConnectionSetupFailureClosesSqliteHandleBeforeReleasingLease()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"restore-open-cleanup-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var databasePath = Path.Combine(directory, "calendar.db");
+        using var allowCloseToFinish = new ManualResetEventSlim();
+        var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var repository = new CalendarRepository(databasePath)
+            {
+                ConnectionOpenedForTest = () => throw new InvalidOperationException("synthetic collation setup failure"),
+                ConnectionClosedForTest = () =>
+                {
+                    closeEntered.TrySetResult();
+                    if (!allowCloseToFinish.Wait(TimeSpan.FromSeconds(10)))
+                        throw new TimeoutException("test did not release connection cleanup barrier");
+                }
+            };
+
+            var open = Task.Run(() => Assert.Throws<InvalidOperationException>(() => repository.OpenConnection()));
+            await closeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150)))
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    DatabaseRestoreCoordination.EnterRestoreAsync(databasePath, cancellation.Token));
+            }
+
+            allowCloseToFinish.Set();
+            Assert.Equal("synthetic collation setup failure", (await open).Message);
+            repository.ConnectionOpenedForTest = null;
+            repository.ConnectionClosedForTest = null;
+            using var restore = await DatabaseRestoreCoordination.EnterRestoreAsync(databasePath);
+        }
+        finally
+        {
+            allowCloseToFinish.Set();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RestoreWaitsForRepositoryConnectionInAnotherProcessAndBlocksNewRepositories()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"restore-coordination-{Guid.NewGuid():N}");

@@ -41,9 +41,9 @@
 
 **Files:** `DatabaseRestoreCoordination.cs`, `CalendarRepository.cs`, `BackupService.cs`, restore probe/tests.
 
-- [ ] Add a deterministic two-owner lease test where A disposes twice after B acquires; prove B's restore intent still blocks new open. Add failure-after-open test proving SQLite native handle is closed before releasing its coordination lease.
-- [ ] Review mutex thread ownership, lock order, cancel, stale lease, alias assumptions, session/ACL boundaries and all SQLite direct opens. Change only evidenced defects; preserve fail-closed recovery.
-- [ ] Execute restore/cross-process Debug and Release tests and commit `[skip ci]`.
+- [x] Reproduced that owner A's second Dispose deleted owner B's intent; added a two-owner regression test. Fixed disposal so intent deletion occurs only for the lease stream that was actually released.
+- [x] Reproduced successful SQLite open followed by injected setup failure. A blocked close-state test proves a restore remains blocked until the native connection reaches Closed and its lease is released. Failure cleanup now disposes before release and keeps coordination fail-closed if the handle does not reach Closed. Mutex acquire/release remains same-thread per synchronous critical section; existing timeout/cancel/stale lease behavior retained.
+- [x] Release Core suite 504/504; restore coordination/crash tests Release 5/5 and Debug 5/5. Commit recorded separately.
 
 ### J3: Recurrence exactness and performance
 

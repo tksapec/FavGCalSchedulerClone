@@ -21,6 +21,8 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
     private readonly AsyncLocal<MaintenanceAccessToken?> _maintenanceAccess = new();
     private readonly SemaphoreSlim _eventMutationGate = new(1, 1);
     internal Action? EventMutationWaitQueuedForTest { get; set; }
+    internal Action? ConnectionOpenedForTest { get; set; }
+    internal Action? ConnectionClosedForTest { get; set; }
     private bool _databaseMaintenanceRequested;
     private int _activeConnectionCount;
     private TaskCompletionSource<bool>? _connectionsDrained;
@@ -2234,13 +2236,15 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
             }.ToString());
             connection.StateChange += (_, args) =>
             {
-                if (args.CurrentState is ConnectionState.Closed or ConnectionState.Broken)
+                if (args.CurrentState == ConnectionState.Closed)
                 {
-                    ReleaseConnection();
+                    try { ConnectionClosedForTest?.Invoke(); }
+                    finally { ReleaseConnection(); }
                 }
             };
 
             connection.Open();
+            ConnectionOpenedForTest?.Invoke();
             connection.CreateCollation("CURRENT_CULTURE_IGNORE_CASE", (left, right) =>
                 string.Compare(left, right, ignoreCase: true, CultureInfo.CurrentCulture));
             connection.CreateCollation("ORDINAL", StringComparer.Ordinal.Compare);
@@ -2248,8 +2252,18 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         }
         catch
         {
-            ReleaseConnection();
-            connection?.Dispose();
+            try { connection?.Dispose(); }
+            finally
+            {
+                // A failed close must not allow restore to swap the file under a possibly live
+                // native handle. The Closed event normally releases this; this also covers
+                // failures before the connection reached Open.
+                if (connection is null || connection.State == ConnectionState.Closed)
+                {
+                    ReleaseConnection();
+                }
+            }
+
             throw;
         }
     }
