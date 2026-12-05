@@ -18,3 +18,11 @@
 - Open後の設定失敗を注入し、SQLite Closed通知中にbarrierを置いたままrestoreが待機することを確認。native connectionがClosedになる前にleaseを解放しないようfailure cleanupを順序化。Close自体が不完全ならconnection leaseを残し、restoreをfail closedにする。
 - 合成DBのJ2追加Core全体 **504 passed / 0 failed / 0 skipped**。restore/child-process tests Release **5/5**、Debug **5/5**。Cloud Linuxのprocess/file-lock試験であり、Windows ACL/share-mode実機の保証ではない。
 - 対象差分: `DatabaseRestoreCoordination.cs`, `CalendarRepository.cs`, `DatabaseRestoreCoordinationTests.cs`。
+
+## J3 — 繰り返し予定例外検索と割当
+
+- `RecurrenceExpansionService` は各masterごとに全exceptionを再走査し、さらにGroupBy/OrderByでoriginalStartごとのwinnerを作っていた。calendar IDとlocal/remote parent keyからsource indexを作り、系列該当exceptionだけを元のsource順で統合する。winner辞書は1回走査し、`UpdatedAt`が同値なら従来の安定sortと同様に先頭recordを維持する。
+- 正確性: local ID、remote ID、同一calendar内のsource key重複、同一UpdatedAt tie、別calendarのremote ID衝突、削除/moved/orphan例外、malformed rule fallback、date/DST、出力順、検索結果、キャンセル、共有work budgetの既存回帰を確認。J3のequal-UpdatedAt duplicate winner testと両parent keyが同じmalformed fallback重複testを追加。独立レビューで同一keyの二重index問題が指摘され、修正前testが2件のexceptionを検出、重複index防止後にpass。
+- 比較条件: Linux x86_64 Cloud、Release、3,000 daily series + 6,000 synthetic exceptions (9,000 source rows)、9,000 output events、2 warm-up、5計測反復。同じデータ生成コード/SDK/runtime、test hostで修正前後を測定。修正前 `min/median/max=147.50/184.98/279.51ms`, median managed allocation `96,333,520 bytes`。修正後は独立5反復runが `99.81/116.84/153.09ms`, `95,790,960 bytes` および `104.18/125.48/130.38ms`, `95,737,360 bytes`。run中央値は約32–37%低下し、割当は約0.56–0.62%低下。合成入力/共有Cloud hostに限る結果であり実負荷の保証ではない。
+- Core **506 passed / 0 failed / 0 skipped**、Release Windows-target solution/test cross-build **0 warning / 0 error**。本番コードのWPF実行はWindows実機受入に残す。
+- 対象差分: `RecurrenceExpansionService.cs`、linked recurrence test群、および `RecurrenceExpansionPerformanceTests.cs`。

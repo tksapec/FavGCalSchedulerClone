@@ -26,9 +26,7 @@ public static class RecurrenceExpansionService
         cancellationToken.ThrowIfCancellationRequested();
         var source = storedEvents.ToArray();
         var recurringMasters = source.Where(item => item.IsRecurringMaster && !item.IsDeleted).ToArray();
-        var recurrenceExceptions = source
-            .Where(item => item.IsRecurrenceException)
-            .ToArray();
+        var exceptionIndicesByMasterKey = IndexExceptionsByMasterKey(source);
 
         var results = new List<CalendarEvent>();
         var wasTruncated = false;
@@ -48,9 +46,7 @@ public static class RecurrenceExpansionService
         {
             cancellationToken.ThrowIfCancellationRequested();
             var includeGeneratedOccurrences = includeEvent is null || includeEvent(master);
-            var seriesExceptions = recurrenceExceptions
-                .Where(item => BelongsToMaster(item, master))
-                .ToArray();
+            var seriesExceptions = FindSeriesExceptions(source, exceptionIndicesByMasterKey, master);
             var exceptionsByOriginalStart = IndexExceptionsByOriginalStart(seriesExceptions, master.IsAllDay);
             IReadOnlyList<DateTimeOffset>? occurrenceStarts;
             if (remainingBudget <= 0)
@@ -167,20 +163,111 @@ public static class RecurrenceExpansionService
         return new RecurrenceExpansionResult(events, wasTruncated);
     }
 
-    private static bool BelongsToMaster(CalendarEvent exception, CalendarEvent master)
+    private static Dictionary<(string CalendarId, string MasterKey), List<int>> IndexExceptionsByMasterKey(
+        IReadOnlyList<CalendarEvent> source)
     {
-        return string.Equals(exception.CalendarId, master.CalendarId, StringComparison.Ordinal)
-            && (MatchesKey(exception.RecurringParentId, master.Id)
-            || MatchesKey(exception.RecurringParentId, master.GoogleEventId)
-            || MatchesKey(exception.RecurringEventId, master.Id)
-            || MatchesKey(exception.RecurringEventId, master.GoogleEventId));
+        var index = new Dictionary<(string CalendarId, string MasterKey), List<int>>();
+        for (var sourceIndex = 0; sourceIndex < source.Count; sourceIndex++)
+        {
+            var exception = source[sourceIndex];
+            if (!exception.IsRecurrenceException) continue;
+            Add(exception.RecurringParentId);
+            if (!string.Equals(exception.RecurringParentId, exception.RecurringEventId, StringComparison.Ordinal))
+            {
+                Add(exception.RecurringEventId);
+            }
+
+            void Add(string? masterKey)
+            {
+                if (string.IsNullOrWhiteSpace(masterKey)) return;
+                var key = (exception.CalendarId, masterKey);
+                if (!index.TryGetValue(key, out var sourceIndices))
+                {
+                    sourceIndices = [];
+                    index.Add(key, sourceIndices);
+                }
+
+                sourceIndices.Add(sourceIndex);
+            }
+        }
+
+        return index;
     }
 
-    private static bool MatchesKey(string? left, string? right)
+    private static CalendarEvent[] FindSeriesExceptions(
+        IReadOnlyList<CalendarEvent> source,
+        IReadOnlyDictionary<(string CalendarId, string MasterKey), List<int>> index,
+        CalendarEvent master)
     {
-        return !string.IsNullOrWhiteSpace(left)
-            && !string.IsNullOrWhiteSpace(right)
-            && string.Equals(left, right, StringComparison.Ordinal);
+        List<int>? localIndices = null;
+        List<int>? remoteIndices = null;
+        var hasLocal = !string.IsNullOrWhiteSpace(master.Id)
+            && index.TryGetValue((master.CalendarId, master.Id), out localIndices);
+        var hasRemote = !string.IsNullOrWhiteSpace(master.GoogleEventId)
+            && index.TryGetValue((master.CalendarId, master.GoogleEventId!), out remoteIndices);
+        if (!hasLocal && !hasRemote) return [];
+        if (!hasRemote || hasLocal && ReferenceEquals(localIndices, remoteIndices))
+        {
+            return Materialize(source, hasLocal ? localIndices! : remoteIndices!);
+        }
+        if (!hasLocal) return Materialize(source, remoteIndices!);
+
+        var local = localIndices!;
+        var remote = remoteIndices!;
+        var uniqueCount = CountUniqueIndices(local, remote);
+        var result = new CalendarEvent[uniqueCount];
+        MergeIndices(source, local, remote, result);
+        return result;
+    }
+
+    private static CalendarEvent[] Materialize(IReadOnlyList<CalendarEvent> source, IReadOnlyList<int> sourceIndices)
+    {
+        var result = new CalendarEvent[sourceIndices.Count];
+        for (var index = 0; index < sourceIndices.Count; index++)
+        {
+            result[index] = source[sourceIndices[index]];
+        }
+
+        return result;
+    }
+
+    private static int CountUniqueIndices(IReadOnlyList<int> left, IReadOnlyList<int> right)
+    {
+        var leftIndex = 0;
+        var rightIndex = 0;
+        var count = 0;
+        while (leftIndex < left.Count && rightIndex < right.Count)
+        {
+            var leftValue = left[leftIndex];
+            var rightValue = right[rightIndex];
+            count++;
+            if (leftValue <= rightValue) leftIndex++;
+            if (rightValue <= leftValue) rightIndex++;
+        }
+
+        return count + left.Count - leftIndex + right.Count - rightIndex;
+    }
+
+    private static void MergeIndices(
+        IReadOnlyList<CalendarEvent> source,
+        IReadOnlyList<int> left,
+        IReadOnlyList<int> right,
+        CalendarEvent[] result)
+    {
+        var leftIndex = 0;
+        var rightIndex = 0;
+        var resultIndex = 0;
+        while (leftIndex < left.Count && rightIndex < right.Count)
+        {
+            var leftValue = left[leftIndex];
+            var rightValue = right[rightIndex];
+            result[resultIndex++] = source[leftValue <= rightValue ? leftValue : rightValue];
+            if (leftValue <= rightValue) leftIndex++;
+            if (rightValue <= leftValue) rightIndex++;
+        }
+
+        while (leftIndex < left.Count) result[resultIndex++] = source[left[leftIndex++]];
+        while (rightIndex < right.Count) result[resultIndex++] = source[right[rightIndex++]];
     }
 
     private static CalendarEvent Clone(CalendarEvent source)
@@ -224,10 +311,23 @@ public static class RecurrenceExpansionService
 
     private static Dictionary<long, CalendarEvent> IndexExceptionsByOriginalStart(
         IEnumerable<CalendarEvent> exceptions,
-        bool isAllDay) => exceptions
-            .Where(item => item.OriginalStart is not null)
-            .GroupBy(item => OriginalStartKey(item.OriginalStart!.Value, isAllDay))
-            .ToDictionary(group => group.Key, group => group.OrderByDescending(item => item.UpdatedAt).First());
+        bool isAllDay)
+    {
+        var index = new Dictionary<long, CalendarEvent>();
+        foreach (var exception in exceptions)
+        {
+            if (exception.OriginalStart is not { } originalStart) continue;
+            var key = OriginalStartKey(originalStart, isAllDay);
+            if (!index.TryGetValue(key, out var current)
+                || exception.UpdatedAt > current.UpdatedAt)
+            {
+                // The previous stable descending sort picked the first source record on ties.
+                index[key] = exception;
+            }
+        }
+
+        return index;
+    }
 
     private static long OriginalStartKey(DateTimeOffset value, bool isAllDay) =>
         isAllDay ? value.Date.Ticks : value.UtcTicks;

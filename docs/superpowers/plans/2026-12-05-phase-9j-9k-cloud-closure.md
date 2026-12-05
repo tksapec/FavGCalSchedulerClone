@@ -49,9 +49,9 @@
 
 **Files:** recurrence expander/service, production search/display/reminder callsites and Core tests/benchmark.
 
-- [ ] Capture same-seed production output and baseline elapsed/allocation for representative and worst-case series×exception distributions.
-- [ ] Test calendar/local+remote parent IDs, duplicate keys, UpdatedAt tie precedence, malformed rules, moved/deleted/orphan exceptions, dates/DST, ordering, cancellation and budget parity.
-- [ ] Index exceptions only if parity is exact; report real before/after median and spread. Commit `[skip ci]`.
+- [x] Captured same-process Release baseline and candidate using identical deterministic 3,000-series/9,000-source/9,000-output data, 2 warmups and 5 measured iterations.
+- [x] Verified local/remote keys, duplicate-source-index de-duplication, equal UpdatedAt stable precedence, calendar isolation, malformed rules, moved/deleted/orphan exceptions, date/time-zone recurrence, ordering, cancellation and shared-budget parity in regression tests. Independent J1–J3 review found an equal local/remote key double-index edge; reproduced red and fixed by indexing one source row once per unique key.
+- [x] Indexed exception links and replaced per-series GroupBy/OrderBy winner selection with a stable one-pass winner map. Exactness tests pass. Baseline median elapsed 184.98ms (147.50/184.98/279.51ms min/median/max), 96,333,520 allocated bytes. Two candidate runs: 116.84ms (99.81/116.84/153.09), 95,790,960 bytes; 125.48ms (104.18/125.48/130.38), 95,737,360 bytes. Synthetic benchmark only; performance varies by host. Commit recorded separately.
 
 ### J4: Reminder load, candidate indexing and stop behavior
 

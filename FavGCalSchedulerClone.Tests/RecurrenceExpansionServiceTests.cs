@@ -304,6 +304,87 @@ public sealed class RecurrenceExpansionServiceTests
     }
 
     [Fact]
+    public void ExpandForRange_EqualUpdatedAtDuplicateExceptionKeyKeepsFirstSourceRecord()
+    {
+        var start = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var master = new CalendarEvent
+        {
+            Id = "tie-master-local",
+            GoogleEventId = "tie-master-remote",
+            CalendarId = "primary",
+            Title = "Daily",
+            Start = start,
+            End = start.AddHours(1),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=2\"]"
+        };
+        var updatedAt = start.AddDays(-2);
+        var first = new CalendarEvent
+        {
+            Id = "tie-first",
+            CalendarId = "primary",
+            RecurringParentId = master.Id,
+            OriginalStart = start.AddDays(1),
+            Start = start.AddDays(1).AddHours(2),
+            End = start.AddDays(1).AddHours(3),
+            UpdatedAt = updatedAt,
+            IsRecurrenceException = true,
+            Title = "first source record"
+        };
+        var second = new CalendarEvent
+        {
+            Id = "tie-second",
+            CalendarId = "primary",
+            RecurringEventId = master.GoogleEventId,
+            OriginalStart = first.OriginalStart,
+            Start = first.OriginalStart!.Value,
+            End = first.OriginalStart.Value.AddHours(1),
+            UpdatedAt = updatedAt,
+            IsRecurrenceException = true,
+            IsDeleted = true,
+            Title = "later deleted duplicate"
+        };
+
+        var expanded = RecurrenceExpansionService.ExpandForRange(
+            [master, first, second], start.Date, start.Date.AddDays(3));
+
+        Assert.Contains(expanded, item => item.Id == first.Id && item.Title == first.Title);
+        Assert.DoesNotContain(expanded, item => item.Id == second.Id);
+        Assert.DoesNotContain(expanded, item => item.IsGeneratedOccurrence && item.Start == first.OriginalStart);
+    }
+
+    [Fact]
+    public void ExpandForRange_DoesNotDuplicateExceptionWhenBothParentKeysAreEqual()
+    {
+        var start = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var master = new CalendarEvent
+        {
+            Id = "same-parent-key",
+            CalendarId = "primary",
+            Title = "Malformed series",
+            Start = start,
+            End = start.AddHours(1),
+            RecurrenceJson = "not valid recurrence"
+        };
+        var exception = new CalendarEvent
+        {
+            Id = "same-parent-exception",
+            CalendarId = "primary",
+            Title = "Moved exception",
+            Start = start.AddDays(1),
+            End = start.AddDays(1).AddHours(1),
+            OriginalStart = start,
+            RecurringParentId = master.Id,
+            RecurringEventId = master.Id,
+            IsRecurrenceException = true
+        };
+
+        var expanded = RecurrenceExpansionService.ExpandForRange(
+            [master, exception], start.Date, start.Date.AddDays(3));
+
+        Assert.Single(expanded, item => item.Id == exception.Id);
+    }
+
+    [Fact]
     public void ExpandForRange_HonorsTimedExDateOnMaster()
     {
         var master = new CalendarEvent
