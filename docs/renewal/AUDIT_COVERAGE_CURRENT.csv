@@ -396,5 +396,5 @@ FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe/Program.cs,監査完了,P
 docs/renewal/AUDIT_COVERAGE_CURRENT.csv,監査完了,Phase 9I,"Phase 9I: reconciled the manifest against current tracked files; duplicate, stale, missing, partial and uninspected counts are zero after this ledger entry is added."
 docs/renewal/FINAL_INDEPENDENT_REVIEW.md,監査完了,Phase 9I,Phase 9I changed-scope review checked existing review findings against updated call paths; no unrelated full-code re-audit claimed.
 docs/renewal/FINAL_REVIEW_REMEDIATION.md,監査完了,Phase 9I,Phase 9I changed-scope review checked affected remediation references and preserved unresolved Windows/runtime and account-subject limitations.
-docs/renewal/PHASE_9I_RESULTS.md,監査完了,Phase 9I,"Phase 9I results document reviewed against seven slice commits, current test/build evidence and stated environmental limits."
+docs/renewal/PHASE_9I_RESULTS.md,監査完了,Phase 9I,"Phase 9I results reconciled against seven slice commits, 500-test/build evidence and independent final review. The Pull/source-change race ruling and the cost if wrong are recorded; Windows/runtime constraints remain separate."
 docs/superpowers/plans/2026-12-04-phase-9i-data-safety-sync-reliability.md,監査完了,Phase 9I,Phase 9I task plan and completion evidence reviewed; each I9 slice references its separate commit and tested boundaries.

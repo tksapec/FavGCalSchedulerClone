@@ -25,6 +25,11 @@
 
 ## 監査・意思決定
 
-変更差分は各個別commit後に確認した。最終独立レビューではI9-07 formatterがApp型を参照するとの指摘があったが、`IReminderNotifier.cs` はApplication projectへCompile Linkされており循環参照ではないことをcsprojとRelease buildで確認した。その他、I9-07の永続化/legacy read privacyに具体的な欠陥指摘なし。Superpowersのusing-superpowers、systematic-debugging、test-driven-development、executing-plans、verification-before-completion、requesting-code-reviewを使用。review指摘の再評価後、差分修正は不要と判断した。
+変更差分は各個別commit後に確認した。I9-07独立レビューではformatterがApp型を参照するとの指摘があったが、`IReminderNotifier.cs` はApplication projectへCompile Linkされており循環参照ではないことをcsprojとRelease buildで確認した。Phase 9I全体の独立レビューでは次の境界が指摘された。
+
+- **Ruling — validation後の同期中に入力ファイルが変化する競合窓**: preflightのhash/file-set validationはGoogle Pullへ入る前に完了する。ユーザーが明示した既存予定照合Pullの実行中に外部ファイルが変われば、その後の保存直前検証でimportは中止される一方、Pullによる既存Google予定のローカル同期は既に完了している可能性がある。このPullはデータ移行とは独立した明示選択の同期処理で、同期を戻す安全なrollbackはできない。現在のcatchは`GoogleCalendarVerificationCompleted`を設定し、MainWindowは「照合済みで既存予定が更新された可能性がある」と通知する。指示の「前段validation＋後段検出＋後段変更時の副作用通知」に沿うため、無理に同期engineとimport transactionを統合せず、この挙動を保つ。誤判断時のコストは、importが中止されてもPullの既存予定/同期tokenがローカルDBに反映されること。実装箇所は`MainViewModel.ImportExport.cs`、`FavGCalSchedulerImportService.cs`、`MainWindow.xaml.cs`。
+- **未判定の設定sidecar**: `schedule.ini`はcalendar file path setを再解決して比較し、importは利用者が承認した`FavGCalImportAnalysis`の順序/解析payloadを使用する。optional `FavGCalScheduler.ini`設定取込は`ImportSettings`選択時の別副作用で、calendar event previewには設定値を表示しない。最終レビューでは具体的な不正動作を再現していないため新規欠陥とは断定せず、設定sidecar自体をimmutable event snapshotの一部とする変更もしなかった。
+
+上記以外に、I9-04 lock/lease、I9-05 CTS、I9-03 identity binding、I9-06 cancellation/retry、I9-07 privacyについて具体的な問題指摘なし。レビュー担当はruntime/WPF/実外部連携を再実行していない。Superpowersのusing-superpowers、systematic-debugging、test-driven-development、executing-plans、verification-before-completion、requesting-code-reviewを使用。指摘を指示書の境界に照らして評価し、コード修正は不要と判断した。
 
 Phase 9IはCloudで許可された7 sliceとCore/クロスビルドゲートを完了。静的差分レビュー100%はWindows実機検証・全体独立レビュー完了を意味しない。local Codexへ移行せず、ここで停止してChatGPT再レビュー待ちとする。
