@@ -79,14 +79,14 @@ K2後の独立再レビューは変更箇所と影響経路のみ。同期/デ�
 
 ### 依存脆弱性照合
 
-- NuGet CLI: `EnableWindowsTargeting=true DOTNET_ROOT=/home/agent/.dotnet PATH=/home/agent/.dotnet:$PATH dotnet list FavGCalScheduler.sln package --vulnerable --include-transitive` — 6 projects、検出脆弱パッケージなし、exit 0。`EnableWindowsTargeting`なしの先行実行はWindows targetのNETSDK1100で失敗したため、脆弱性確認成功には数えていない。
+- NuGet CLI: prior report recorded the non-existent solution name `FavGCalScheduler.sln`; the committed repository contains `FavGCalSchedulerClone.sln`, and committed command history does not establish which name was executed at that time. At Phase 9L base, reran `EnableWindowsTargeting=true DOTNET_ROOT=/workspace/.dotnet PATH=/workspace/.dotnet:$PATH /workspace/.dotnet/dotnet list FavGCalSchedulerClone.sln package --vulnerable --include-transitive --no-restore` using SDK 10.0.404 and NuGet.org; all 6 solution projects reported no vulnerable packages, exit 0. This is a point-in-time result for current sources, not a vulnerability-free guarantee.
 - 公式NuGet advisory feed: `https://api.nuget.org/v3/vulnerabilities/index.json`、確認時点のindex更新 `2026-12-04T23:44:34.922811Z`。6 restored project assetsの一意32 packageと照合。advisory対象と交差した `Newtonsoft.Json 13.0.4` はGHSA-5crp-9r3c-p9vrの影響範囲 `(, 13.0.1)` 外。その他の一致なし。
 - Microsoft official release metadata: `https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json`。確認時最新 .NET 10 runtime/pack 10.0.15、SDK 10.0.404、release date 2026-11-10、security release表示true。SCD runtime packsは10.0.15。
 - これは確認時点のfeed/metadataとrestore済みassetに対する照合で、将来のadvisoryを保証しない。依存更新は行っていない。
 
 ## K4 — ローカル受入れ準備と引継ぎ条件
 
-ローカル受入れ資料は [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md)。最新のこの文書でなく製品コードSHA `0ab15deabcfb641bf8aefff590fca508a1203bb2` をcheckoutし、まず `scripts/cloud-env.sh check`, `restore`, `core-test`, `build` を実行する。Windows実機では合成profile/SQLite/API fixtureを使い、UIA/month keyboard, drag, DST, toast/audio, tray/IPC, DPAPI CurrentUser, Windows mutex/file sharing/ACL, process crash/restore restart, PowerShell配布物のFDD/SCD起動を段階受入する。各項目の期待結果/停止条件は受入表に記載。全受入で実Calendar/OAuth/user DBを使わない。
+ローカル受入れ資料は [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTANCE.md)。Cloud Linuxの検証は `scripts/cloud-env.sh` を使うが、Windows受入でこのLinux専用スクリプトは不要。Windows実機では指定されたrenewal/develop SHAをcheckoutし、Windows上の.NET SDKで `dotnet --info`、`dotnet restore FavGCalSchedulerClone.sln`、`dotnet build FavGCalSchedulerClone.sln --configuration Release`、`dotnet test FavGCalSchedulerClone.sln --configuration Release` を実行する。その後、合成profile/SQLite/API fixtureを使い、UIA/month keyboard, drag, DST, toast/audio, tray/IPC, DPAPI CurrentUser, Windows mutex/file sharing/ACL, process crash/restore restart, PowerShell配布物のFDD/SCD起動を段階受入する。各項目の期待結果/停止条件は受入表に記載。全受入で実Calendar/OAuth/user DBを使わない。
 
 テスト不一致、restore marker/journal不整合、曖昧な同期write outcome、既存profileが見える場合は、同期・通常起動・restore再試行を止め、合成DB snapshotを保全してから原因を切り分ける。ユーザーデータへ進む前に実DBの別backupを確認し、移行は別途明示許可が必要。
 

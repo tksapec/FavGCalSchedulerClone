@@ -4,7 +4,7 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 
 ## 実施前提
 
-- 最新の `renewal/develop` を取得し、`scripts/cloud-env.sh build` が成功したコミットを使う。実施結果にはそのSHAを記録する。
+- 最新の `renewal/develop` を取得し、Windows PowerShellで `dotnet --info`、`dotnet restore FavGCalSchedulerClone.sln`、`dotnet build FavGCalSchedulerClone.sln --configuration Release` が成功したコミットを使う。実施結果にはそのSHAを記録する。`scripts/cloud-env.sh` はLinux Cloud用であり、Windows手順の要件ではない。
 - 専用のWindowsテスト端末または破棄可能なVM、合成SQLite DB、架空カレンダー/API fixtureを用意する。DPAPI、通知音、トレイ、IPCは実Windowsで別々に確認する。
 - 破棄可能なWindows user profile/VMを使い、既存ユーザーのAppData、実database、token directoryをアプリへ接続しない。既存database/tokenをtest directoryへコピーして流用しない。app data rootをfixture前に確認し、合成DBと合成OAuth/client fixture以外がないことを確認する。
 - `client_secret.json` とOAuth tokenは実資格情報を受入れ成果物やログへコピーしない。認証方式の試験は合成fixtureまたは別途承認されたテストアカウントに限定する。
@@ -83,4 +83,4 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 | restore child process | Linux Debug/Release各4件成功 | 未実施: Windows file share/mutex/ACLと再起動後fail-closedを合成DBで確認。power loss保証は別途 |
 | runtime/deployment | FDD/SCD manifest/hash/license文書をCloud検証 | 未実施: 合成profileのWindows隔離VMで起動。アプリLICENSE未宣言のため公開/配布しない |
 
-K1全体独立レビューとI-043対応も未完了のため、Windows受入れ着手前にChatGPTレビューとユーザー承認を待つ。
+Phase 9Lの非自己参照パスに対する独立レビューとI-043対応は完了。ここに列挙したWindows実機受入は未実施であり、Cloudクロスビルドやテスト成功と区別する。Windows受入の着手はChatGPT最終レビューとユーザー承認を待つ。

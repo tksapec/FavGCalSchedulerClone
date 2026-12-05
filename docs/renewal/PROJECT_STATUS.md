@@ -1,4 +1,12 @@
-# Phase 9J–9K — Cloud最終ゲート（K1独立レビュー未完了）
+# Phase 9L independent review closure (2026-12-05)
+
+- Base: `renewal/develop` @ `0d9c647086ada74c18434be49cedd765913ec328`. On resume, the worktree already contained ongoing Phase 9L code, test, and documentation edits; all were preserved. Instruction commit `renewal/instructions` @ `8195123a3c0c995a02411753589ebef83406bf4a` was read only.
+- K1 started at 403 paths (56 full, 31 partial, 316 unconfirmed). Current independent-review inventory is 411 paths (405 tracked at the base HEAD plus 6 Phase 9L additions); review status is 409 complete, 0 partial, 0 unconfirmed, plus 2 explicit self-reference exclusions. All six Phase 9L additions are included. Static audit is separately 411/411 complete. Independent review is complete for all non-excluded paths.
+- I-043 raw-exception UI/status/diagnostic flows were replaced with allowlisted fixed guidance. Binding issue, sync timeout/write-unknown, cancellation, restore recovery marker/rollback, source-changed-after-Google-verification, and operation-completed/refresh-failed states retain dedicated guidance. Synthetic formatter tests pass; actual WPF display is Windows-only and unverified.
+- Final Cloud evidence for the reviewed change set: Core Release suite 544/544, 0 failed, 0 skipped; Windows-target Release solution cross-build 0 warnings/0 errors. FDD/SCD isolation publish is recorded in PHASE_9L_RESULTS.md. Corrected NuGet CLI invocation at SDK 10.0.404/NuGet.org reported no vulnerable packages in six solution projects (point-in-time only). FDD/SCD isolation publish was regenerated and hash/license manifests were validated; artifacts remain unpublished.
+- I-044 remains a non-reproduced import-order candidate; I-045 gate-selection coverage is fixed. I-043–I-059 current dispositions are in ISSUE_REGISTER.csv; I-052 remains a low-priority bootstrap integrity improvement, while I-056–I-059 are fixed and reviewed. Windows runtime acceptance is still unperformed. Cloud required work is complete; I-044 is a non-reproduced candidate and I-052 is a low-priority bootstrap pinning improvement. Local handoff is a candidate after ChatGPT final review and user approval; this Cloud task stops before local migration.
+
+## Historical: Phase 9J–9K — Cloud最終ゲート（K1独立レビュー未完了）
 
 製品コード検証対象: `renewal/develop` @ `0ab15deabcfb641bf8aefff590fca508a1203bb2`。指示書: `renewal/instructions` @ `99de55ebeecb968cefad7627f4b9f74ac9ed4180`（参照のみ）。J1–J7、K2のCloud修正、K3隔離品質/配布検証を実施。Core 518/518、Windows Release cross-build 0 warning/0 error、FDD/SCD manifest・全hash照合成功、確認時のNuGet/.NET advisory対象に該当なし。
 

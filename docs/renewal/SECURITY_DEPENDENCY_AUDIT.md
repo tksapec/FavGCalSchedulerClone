@@ -78,7 +78,7 @@ Restore後の全7 project assetsを再集計し、`DEPENDENCY_INVENTORY.csv`を2
 
 ## Phase 8E dependency inventory reconciliation (2026-12-02)
 
-`DEPENDENCY_INVENTORY.csv` has 121 project/package-target rows across 7 named projects. The current solution contains 6 projects; the additional inventory project is `FavGCalSchedulerClone.Core.Tests`, which is intentionally executed via its dedicated Linux command and is outside the solution. The 7-vs-6 count is therefore explained, not a missing project row. No package references were changed. The NuGet vulnerability-list command is not re-run in this slice; prior SDK CLI failure remains a limitation and no “vulnerability-free” claim is made here.
+`DEPENDENCY_INVENTORY.csv` has 121 project/package-target rows across 7 named projects. The solution contains 6 projects, including `FavGCalSchedulerClone.Core.Tests`; the standalone seventh inventory project is `FavGCalSchedulerClone.SearchBenchmarks`. The earlier statement that Core.Tests was outside the solution was incorrect. This count correction was verified against the solution and project files at both the Phase 8E revision and the Phase 9L base. No package references were changed in Phase 8E.
 
 ## Phase 8K official .NET runtime advisory review (2026-12-02)
 
