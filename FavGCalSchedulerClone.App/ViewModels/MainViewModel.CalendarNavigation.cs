@@ -221,7 +221,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            Debug.WriteLine(ex);
+            Debug.WriteLine(ex.GetType().FullName);
             Status = "カレンダー表示の更新に失敗しました。";
         }
     }

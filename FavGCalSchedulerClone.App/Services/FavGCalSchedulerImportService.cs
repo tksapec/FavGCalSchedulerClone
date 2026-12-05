@@ -55,7 +55,7 @@ public sealed class FavGCalSchedulerImportService
             catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
             {
                 parseErrors++;
-                warnings.Add($"{Path.GetFileName(sourcePath)}: {ex.Message}");
+                warnings.Add("一部の予定ファイルを読み込めませんでした。該当件数と移行元ファイルを確認してください。詳細なファイルパスや例外情報は表示しません。");
             }
         }
 

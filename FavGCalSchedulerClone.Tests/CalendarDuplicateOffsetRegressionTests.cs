@@ -3,12 +3,14 @@ using FavGCalSchedulerClone.App.Services;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class CalendarDuplicateOffsetRegressionTests
+public sealed class CalendarDuplicateOffsetRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-calendar-duplicate-offset");
+
     [Fact]
     public async Task FindDuplicateEventAsync_MatchesSameTimedInstantWithDifferentOffsets()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, "calendar.db"));
         await repository.InitializeAsync();
         var stored = new CalendarEvent
         {
@@ -34,4 +36,6 @@ public sealed class CalendarDuplicateOffsetRegressionTests
         Assert.NotNull(duplicate);
         Assert.Equal(stored.Id, duplicate!.Id);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

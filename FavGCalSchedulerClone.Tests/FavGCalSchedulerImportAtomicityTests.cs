@@ -18,7 +18,7 @@ public sealed class FavGCalSchedulerImportAtomicityTests
             var service = new FavGCalSchedulerImportService(repository);
             var missingComparisonZip = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.zip");
 
-            await Assert.ThrowsAnyAsync<Exception>(() => service.ImportAsync(new FavGCalImportOptions(
+            await Assert.ThrowsAsync<FileNotFoundException>(() => service.ImportAsync(new FavGCalImportOptions(
                 sourceFolder,
                 new Dictionary<string, string> { ["user@example.com"] = "primary" },
                 ComparisonZipPath: missingComparisonZip)));

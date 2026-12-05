@@ -6,8 +6,12 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class FavGCalSchedulerImportServiceTests
+public sealed class FavGCalSchedulerImportServiceTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-fav-import-service");
+
+    public void Dispose() => _temporaryFiles.Dispose();
+
     [Fact]
     public void ExtractCalendarIdFromFeedUrl_DecodesLegacyGoogleFeedUrl()
     {
@@ -33,7 +37,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task AnalyzeAsync_ReadsScheduleIniAndFavCalEvents()
     {
         var sourceFolder = CreateLegacyFolder();
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -56,7 +60,7 @@ public sealed class FavGCalSchedulerImportServiceTests
         BitConverter.GetBytes(32769).CopyTo(broken, recordStart + 38 + titleLength * 2 + 2);
         await File.WriteAllBytesAsync(secondPath, broken);
         await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "item1=.\\FavSchedule2.favcal" + Environment.NewLine);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -78,7 +82,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_RejectsFilesChangedAfterConfirmedAnalysisBeforeSaving()
     {
         var sourceFolder = CreateLegacyFolder();
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
         var analysis = await service.AnalyzeAsync(sourceFolder);
@@ -99,7 +103,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_ConsumesConfirmedAnalysisOnceWithoutMutatingParsedRecords()
     {
         var sourceFolder = CreateLegacyFolder();
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
         var analysis = await service.AnalyzeAsync(sourceFolder);
@@ -128,7 +132,7 @@ public sealed class FavGCalSchedulerImportServiceTests
         await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "\n[DISP_INFO]\nDeletePopup=0\n");
         var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
         await File.WriteAllTextAsync(oauthPath, "{\"installed\":{\"client_id\":\"synthetic\"}}");
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         await viewModel.SetOAuthClientJsonPathAsync(oauthPath);
@@ -189,7 +193,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     {
         var sourceFolder = CreateLegacyFolder();
         var otherFolder = CreateLegacyFolder();
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
         var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
@@ -238,7 +242,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_PreservesLegacyFieldsAndGoogleEventId()
     {
         var sourceFolder = CreateLegacyFolder();
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
@@ -271,7 +275,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_ReadsLegacyLabelColorFromPackedField(int legacyColorIndex, string? expectedColorId)
     {
         var sourceFolder = CreateLegacyFolder(legacyColorIndex: legacyColorIndex, unrelatedValueAt8: 11);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -290,7 +294,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_ReadsLegacyTodoRecordWhenMetadataIsPresent()
     {
         var sourceFolder = CreateLegacyFolder(recordKind: 0x06);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -326,7 +330,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             title: "Legacy native todo",
             todoProgress: progress,
             todoPriorityOrdinal: priorityOrdinal);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -354,7 +358,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_ReportsLegacyTodoWithoutRecoverableMetadataInsteadOfGuessing()
     {
         var sourceFolder = CreateLegacyFolder(recordKind: 0x06, title: "Legacy local todo");
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -382,7 +386,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             title: "Invalid native todo",
             todoProgress: progress,
             todoPriorityOrdinal: priorityOrdinal);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -398,7 +402,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_LinksExistingGoogleEventWithoutDuplicating()
     {
         var sourceFolder = CreateLegacyFolder();
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
@@ -429,7 +433,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_FillsMissingColorWhenDuplicateIsSkipped()
     {
         var sourceFolder = CreateLegacyFolder(legacyColorIndex: 2);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -458,7 +462,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_DoesNotReplaceExistingColorWithoutRepairOption()
     {
         var sourceFolder = CreateLegacyFolder(legacyColorIndex: 2);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -484,7 +488,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportAsync_RepairOptionClearsIncorrectColorForWhiteLegacyLabel()
     {
         var sourceFolder = CreateLegacyFolder(legacyColorIndex: 0);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -516,7 +520,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             todoProgress: 90,
             todoPriorityOrdinal: 5,
             legacyColorIndex: 2);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -560,7 +564,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             description: body,
             todoProgress: 20,
             todoPriorityOrdinal: 0);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
 
@@ -581,7 +585,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             description: $"source line 1{Environment.NewLine}source line 2",
             todoProgress: 20,
             todoPriorityOrdinal: 0);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -616,7 +620,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             description: sourceBody,
             todoProgress: 20,
             todoPriorityOrdinal: 0);
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -669,7 +673,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             AddEditDelSync=1
             SyncIntervalMin=120
             """);
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -708,7 +712,7 @@ public sealed class FavGCalSchedulerImportServiceTests
             DeletePopup=1
             ScheduleDeaultAllDay=1
             """);
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -729,7 +733,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     public async Task ImportFavGCalSchedulerAsync_ReportsPostCommitSettingsAndRefreshFailuresAsSaved()
     {
         var sourceFolder = CreateLegacyFolder();
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
         await viewModel.InitializeAsync();
@@ -791,7 +795,7 @@ public sealed class FavGCalSchedulerImportServiceTests
     {
         var zipPath = CreateIcalZip();
         var sourceFolder = CreateLegacyFolder();
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var importService = new FavGCalSchedulerImportService(repository);
         var compareService = new GoogleCalendarExportCompareService();
@@ -813,7 +817,7 @@ public sealed class FavGCalSchedulerImportServiceTests
         Assert.Equal(0, summary.ExportOnlyCount);
     }
 
-    private static string CreateLegacyFolder(
+    private string CreateLegacyFolder(
         byte recordKind = 0x01,
         string title = "Legacy todo #todoA56%",
         string description = "Body #Holiday",
@@ -822,7 +826,7 @@ public sealed class FavGCalSchedulerImportServiceTests
         int legacyColorIndex = 5,
         int unrelatedValueAt8 = 0)
     {
-        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(_temporaryFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "schedule.ini"), """
             [VERSION]
@@ -838,9 +842,9 @@ public sealed class FavGCalSchedulerImportServiceTests
         return folder;
     }
 
-    private static string CreateIcalZip()
+    private string CreateIcalZip()
     {
-        var zipPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.zip");
+        var zipPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.zip");
         var ics = """
             BEGIN:VCALENDAR
             PRODID:-//Google Inc//Google Calendar 70.9054//EN

@@ -5,12 +5,14 @@ using Google.Apis.Calendar.v3.Data;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class CalendarMoveUndoRegressionTests
+public sealed class CalendarMoveUndoRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-calendar-move-undo");
+
     [Fact]
     public async Task CalendarMove_Sync_Undo_Sync_DoesNotLeaveDestinationRemoteEvent()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var settings = CreateSettings();
         await repository.SaveSettingsAsync(settings);
@@ -53,7 +55,7 @@ public sealed class CalendarMoveUndoRegressionTests
     [Fact]
     public async Task CutThenMoveCalendarAndSync_PasteUsesCurrentDestinationAndRemoteLink()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var settings = CreateSettings();
         await repository.SaveSettingsAsync(settings);
@@ -95,9 +97,11 @@ public sealed class CalendarMoveUndoRegressionTests
         Assert.Null(pasted.GoogleEventId);
     }
 
-    private static AppSettings CreateSettings()
+    public void Dispose() => _temporaryFiles.Dispose();
+
+    private AppSettings CreateSettings()
     {
-        var jsonPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var jsonPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.json");
         File.WriteAllText(jsonPath, "{}");
         return new AppSettings
         {

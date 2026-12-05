@@ -3,12 +3,14 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class TrayCloseNotificationSettingsTests
+public sealed class TrayCloseNotificationSettingsTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-tray-close-notification");
+
     [Fact]
     public async Task FirstCloseNoticeSetting_PersistsAndPreventsRepeatNotice()
     {
-        var databasePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var databasePath = Path.Combine(_temporaryFiles.RootPath, "calendar.db");
         var repository = new CalendarRepository(databasePath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -26,4 +28,6 @@ public sealed class TrayCloseNotificationSettingsTests
         await reloadedViewModel.InitializeAsync();
         Assert.True(reloadedViewModel.HasShownTrayCloseNotification);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

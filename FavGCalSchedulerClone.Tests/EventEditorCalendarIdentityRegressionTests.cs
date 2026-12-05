@@ -4,12 +4,14 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class EventEditorCalendarIdentityRegressionTests
+public sealed class EventEditorCalendarIdentityRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-event-editor-calendar-identity");
+
     [Fact]
     public async Task SaveCurrentEventAsync_SourceCalendarMissingFromList_DoesNotSilentlyMoveEvent()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings
         {
@@ -50,7 +52,7 @@ public sealed class EventEditorCalendarIdentityRegressionTests
     [Fact]
     public async Task SaveCurrentEventAsync_PrimaryAliasEdit_PreservesCalendarAndGoogleIdentity()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings
         {
@@ -84,4 +86,6 @@ public sealed class EventEditorCalendarIdentityRegressionTests
         Assert.Equal("remote-primary-event", edited.GoogleEventId);
         Assert.Equal("Edited title", edited.Title);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

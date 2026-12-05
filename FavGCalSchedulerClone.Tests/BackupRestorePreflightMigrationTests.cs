@@ -55,7 +55,7 @@ public sealed class BackupRestorePreflightMigrationTests
             await targetRepository.InitializeAsync();
             await targetRepository.SaveSettingsAsync(new AppSettings { StartupTabIndex = 5 });
 
-            await Assert.ThrowsAnyAsync<Exception>(() => new BackupService().RestoreBackupAsync(zipPath, targetDbPath));
+            await Assert.ThrowsAsync<InvalidDataException>(() => new BackupService().RestoreBackupAsync(zipPath, targetDbPath));
 
             var settings = await new CalendarRepository(targetDbPath).LoadSettingsAsync();
             Assert.Equal(5, settings.StartupTabIndex);

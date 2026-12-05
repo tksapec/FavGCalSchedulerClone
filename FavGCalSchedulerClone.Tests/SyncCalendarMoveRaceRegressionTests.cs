@@ -6,12 +6,14 @@ using GoogleCalendarSyncService = FavGCalSchedulerClone.App.Services.GoogleCalen
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncCalendarMoveRaceRegressionTests
+public sealed class SyncCalendarMoveRaceRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-sync-calendar-move-race");
+
     [Fact]
     public async Task MarkSyncedAsync_DoesNotReattachOldRemoteIdentityAfterCalendarMove()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, "calendar.db"));
         await repository.InitializeAsync();
         var local = new CalendarEvent
         {
@@ -47,4 +49,6 @@ public sealed class SyncCalendarMoveRaceRegressionTests
         Assert.Null(stored.LastSyncedAt);
         Assert.True(stored.IsDirty);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

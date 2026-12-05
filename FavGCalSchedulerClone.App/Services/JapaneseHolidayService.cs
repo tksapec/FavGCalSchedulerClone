@@ -55,7 +55,7 @@ public static class JapaneseHolidayService
             }
             catch (Exception ex)
             {
-                errors.Add($"{candidate.Item2}: {ex.Message}");
+                errors.Add($"{candidate.Item2}: holiday data could not be read; details are omitted.");
                 logger?.LogError(ex, $"Failed to load {candidate.Item2} Japanese holiday data.");
             }
         }

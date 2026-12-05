@@ -2,11 +2,13 @@ using System.Text.Json;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class ReturnToTodaySettingTests
+public sealed class ReturnToTodaySettingTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-return-to-today");
     private static readonly string Root = Path.GetFullPath(Path.Combine(
         AppContext.BaseDirectory,
         "..", "..", "..", ".."));
@@ -33,7 +35,7 @@ public sealed class ReturnToTodaySettingTests
     [Fact]
     public async Task Setting_PersistsThroughRepository()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, "setting-persistence.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
 
@@ -50,7 +52,7 @@ public sealed class ReturnToTodaySettingTests
     [Fact]
     public async Task QuickToggle_PersistsBothDirections()
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, "quick-toggle.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -72,23 +74,14 @@ public sealed class ReturnToTodaySettingTests
     [Fact]
     public async Task QuickToggle_WhenPersistenceFails_RestoresPreviousValue()
     {
-        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var repository = new CalendarRepository(directory);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var repository = new CalendarRepository(_temporaryFiles.RootPath);
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
 
-            Assert.True(viewModel.ReturnToTodayWhenDeactivated);
+        Assert.True(viewModel.ReturnToTodayWhenDeactivated);
 
-            await Assert.ThrowsAnyAsync<Exception>(() => viewModel.ToggleReturnToTodayWhenDeactivatedAsync());
+        await Assert.ThrowsAsync<SqliteException>(() => viewModel.ToggleReturnToTodayWhenDeactivatedAsync());
 
-            Assert.True(viewModel.ReturnToTodayWhenDeactivated);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        Assert.True(viewModel.ReturnToTodayWhenDeactivated);
     }
 
     [Fact]
@@ -128,4 +121,6 @@ public sealed class ReturnToTodaySettingTests
             Path.Combine);
         return File.ReadAllTextAsync(path);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

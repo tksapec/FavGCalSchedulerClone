@@ -54,7 +54,7 @@ internal static class CalendarTagAtomicWriter
         }
         catch (Exception rollbackException)
         {
-            System.Diagnostics.Debug.WriteLine(rollbackException);
+            System.Diagnostics.Debug.WriteLine(rollbackException.GetType().FullName);
         }
     }
 }

@@ -397,7 +397,7 @@ internal static class CalendarRepositoryAtomicWriter
         }
         catch (Exception rollbackException)
         {
-            System.Diagnostics.Debug.WriteLine(rollbackException);
+            System.Diagnostics.Debug.WriteLine(rollbackException.GetType().FullName);
         }
     }
 

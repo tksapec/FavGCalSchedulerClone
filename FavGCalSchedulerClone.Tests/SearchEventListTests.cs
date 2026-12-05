@@ -5,12 +5,14 @@ using FavGCalSchedulerClone.App.Views.Dialogs;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SearchEventListTests
+public sealed class SearchEventListTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-search-event-list");
+
     [Fact]
     public async Task SearchEventsAsync_FiltersSchedulesAndTodos()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("schedule", isTodo: false));
         await repository.SaveEventAsync(Event("todo", isTodo: true));
@@ -30,7 +32,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task SearchEventsAsync_YearRangeKeepsExistingListScope()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("this year", isTodo: false, start: new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero)));
         await repository.SaveEventAsync(Event("next year", isTodo: false, start: new DateTimeOffset(2027, 5, 1, 9, 0, 0, TimeSpan.Zero)));
@@ -45,7 +47,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task SearchEventsAsync_CustomRangeUsesSelectedStartAndEndDates()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("inside", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
         await repository.SaveEventAsync(Event("outside", isTodo: false, start: new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero)));
@@ -66,7 +68,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task SearchEventsAsync_DeletedRecurrenceExceptionSuppressesGeneratedOccurrence()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(new CalendarEvent
         {
@@ -105,7 +107,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task ClearCurrentYearSearch_PreservesSelectionWhenNoSearchResultWasSelected()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         var preselected = Event("preselected", isTodo: false, start: new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero));
         await repository.SaveEventAsync(preselected);
@@ -126,7 +128,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task ClearCurrentYearSearch_ClearsSelectedEventFromHiddenResult()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("target", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -147,7 +149,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task RunCurrentYearSearchAsync_ReplacingResultsClearsSelectedEventFromOldResult()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("target", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
@@ -169,7 +171,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task RunCurrentYearSearchAsync_AfterManualViewChange_RestoresTheMostRecentSearchView()
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = CreateRepository();
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
         {
@@ -187,7 +189,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task RunCurrentYearSearchAsync_WhenSearchFails_PreservesTheCurrentView()
     {
-        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(_temporaryFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
@@ -211,7 +213,7 @@ public sealed class SearchEventListTests
     [Fact]
     public async Task RunCurrentYearSearchAsync_WhenVisibleSearchFails_PreservesDisplayedScopeYear()
     {
-        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(_temporaryFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var databasePath = Path.Combine(directory, "calendar.db");
         CalendarRepository? repository = null;
@@ -277,4 +279,9 @@ public sealed class SearchEventListTests
             IsAllDay = false
         };
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
+
+    private CalendarRepository CreateRepository() =>
+        new(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
 }

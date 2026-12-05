@@ -18,6 +18,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Core\FavGCalSchedulerClone.Core.csproj" />
+    <ProjectReference Include="..\FavGCalSchedulerClone.Application\FavGCalSchedulerClone.Application.csproj" />
     <ProjectReference Include="..\FavGCalSchedulerClone.Infrastructure\FavGCalSchedulerClone.Infrastructure.csproj" />
     <ProjectReference Include="..\FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe\FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="..\FavGCalSchedulerClone.Tests\CalendarWeekNumberTests.cs" Link="CalendarWeekNumberTests.cs" />

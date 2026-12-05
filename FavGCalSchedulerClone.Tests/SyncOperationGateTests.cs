@@ -2,11 +2,14 @@ using System.Reflection;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
+using Google.Apis.Calendar.v3.Data;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncOperationGateTests
+public sealed class SyncOperationGateTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-sync-operation-gate");
+
     [Fact]
     public async Task ClearSyncDiagnosticsAsync_WaitsForExistingSyncDataOperation()
     {
@@ -30,41 +33,49 @@ public sealed class SyncOperationGateTests
     [Fact]
     public async Task SynchronizeDirtyOnlyAsync_WaitsBeforeSelectingDirtyTargets()
     {
-        var viewModel = await CreateViewModelAsync();
+        var googleApi = new BoundGoogleCalendarApi();
+        var (viewModel, repository) = await CreateBoundViewModelAsync(googleApi);
         var gate = GetSyncDataOperationGate(viewModel);
         await gate.WaitAsync();
-        Task syncTask;
+        Task<SyncResult> syncTask;
         try
         {
             syncTask = viewModel.SynchronizeDirtyOnlyAsync();
             Assert.False(syncTask.IsCompleted);
+            await repository.SaveEventAsync(CreateDirtyEvent("added-while-sync-waits"));
         }
         finally
         {
             gate.Release();
         }
 
-        await syncTask;
+        var result = await syncTask;
+        Assert.Equal(1, result.Failed);
+        Assert.True(googleApi.ListCalendarsCallCount > 0);
     }
 
     [Fact]
     public async Task ResyncFailedItemsAsync_WaitsBeforeFilteringCurrentDirtyTargets()
     {
-        var viewModel = await CreateViewModelAsync();
+        var googleApi = new BoundGoogleCalendarApi();
+        var (viewModel, repository) = await CreateBoundViewModelAsync(googleApi);
         var gate = GetSyncDataOperationGate(viewModel);
         await gate.WaitAsync();
-        Task retryTask;
+        Task<SyncResult> retryTask;
         try
         {
-            retryTask = viewModel.ResyncFailedItemsAsync(["missing-id"]);
+            retryTask = viewModel.ResyncFailedItemsAsync(["added-while-retry-waits"]);
             Assert.False(retryTask.IsCompleted);
+            await repository.SaveEventAsync(CreateDirtyEvent("added-while-retry-waits"));
         }
         finally
         {
             gate.Release();
         }
 
-        await retryTask;
+        var result = await retryTask;
+        Assert.Equal(1, result.Failed);
+        Assert.True(googleApi.ListCalendarsCallCount > 0);
     }
 
     [Fact]
@@ -175,7 +186,7 @@ public sealed class SyncOperationGateTests
     [Fact]
     public async Task RestoreAllCalendarsAsync_ReinitializesWithoutReenteringTheOwnedSyncGate()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"restore-sync-gate-{Guid.NewGuid():N}");
+        var directory = Path.Combine(_temporaryFiles.RootPath, "restore");
         Directory.CreateDirectory(directory);
         var sourcePath = Path.Combine(directory, "source.db");
         var targetPath = Path.Combine(directory, "target.db");
@@ -220,9 +231,9 @@ public sealed class SyncOperationGateTests
         }
     }
 
-    private static async Task<MainViewModel> CreateViewModelAsync(IGoogleCalendarApi? googleApi = null)
+    private async Task<MainViewModel> CreateViewModelAsync(IGoogleCalendarApi? googleApi = null)
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         var syncService = googleApi is null
@@ -232,6 +243,49 @@ public sealed class SyncOperationGateTests
         await viewModel.InitializeAsync();
         return viewModel;
     }
+
+    private async Task<(MainViewModel ViewModel, CalendarRepository Repository)> CreateBoundViewModelAsync(
+        BoundGoogleCalendarApi googleApi)
+    {
+        var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
+        var repository = new CalendarRepository(dbPath);
+        await repository.InitializeAsync();
+        var clientJsonPath = Path.Combine(_temporaryFiles.RootPath, "synthetic-client.json");
+        await File.WriteAllTextAsync(clientJsonPath, "{}");
+        await repository.SaveSettingsAsync(new AppSettings
+        {
+            OAuthClientJsonPath = clientJsonPath,
+            GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(
+                "synthetic-binding", "primary", DateTimeOffset.UtcNow, RequiresConfirmation: false)
+            {
+                OAuthClientId = "synthetic-client-id"
+            },
+            ActiveCalendarId = "primary",
+            VisibleCalendarIds = ["primary"]
+        });
+
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, googleApi));
+        await viewModel.InitializeAsync();
+        return (viewModel, repository);
+    }
+
+    private static CalendarEvent CreateDirtyEvent(string id)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return new CalendarEvent
+        {
+            Id = id,
+            CalendarId = "primary",
+            Title = "Synthetic dirty event",
+            Start = now.AddDays(1),
+            End = now.AddDays(1).AddHours(1),
+            UpdatedAt = now,
+            IsDirty = true,
+            DirtyFields = "Title"
+        };
+    }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 
     private static SemaphoreSlim GetSyncDataOperationGate(MainViewModel viewModel)
     {
@@ -266,6 +320,66 @@ public sealed class SyncOperationGateTests
         {
             ClearTokensCallCount++;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class BoundGoogleCalendarApi : IGoogleCalendarApi
+    {
+        private readonly BoundGoogleCalendarClient _client;
+
+        public BoundGoogleCalendarApi() => _client = new BoundGoogleCalendarClient(this);
+
+        public int ListCalendarsCallCount { get; private set; }
+
+        public Task<IGoogleCalendarClient> CreateClientAsync(string clientJsonPath, CancellationToken cancellationToken = default)
+            => Task.FromResult<IGoogleCalendarClient>(_client);
+
+        public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(
+                new Dictionary<string, EventDisplayColors>(StringComparer.Ordinal));
+
+        public Task ClearTokensAsync() => Task.CompletedTask;
+
+        private sealed class BoundGoogleCalendarClient(BoundGoogleCalendarApi owner) : IGoogleCalendarClient
+        {
+            public string? OAuthClientId => "synthetic-client-id";
+
+            public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
+                => Task.FromResult(new GoogleCalendarInfo("primary", "Synthetic primary", IsPrimary: true));
+
+            public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default)
+            {
+                owner.ListCalendarsCallCount++;
+                IReadOnlyList<GoogleCalendarInfo> calendars = [
+                    new GoogleCalendarInfo("primary", "Synthetic primary", IsPrimary: true)
+                ];
+                return Task.FromResult(calendars);
+            }
+
+            public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
+                => Task.FromResult(new Event { Id = googleEvent.Id, ETag = "synthetic-etag" });
+
+            public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken = default)
+                => Task.FromResult(new Event { Id = eventId, ETag = "synthetic-etag" });
+
+            public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
+                => Task.CompletedTask;
+
+            public Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
+                => Task.FromResult(new Event { Id = eventId, ETag = "synthetic-etag" });
+
+            public Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default)
+                => Task.FromResult(new GoogleEventPage([], null, "synthetic-sync-token"));
+
+            public Task<IReadOnlyList<Event>> ListInstancesAsync(
+                string calendarId,
+                string recurringEventId,
+                DateTimeOffset timeMin,
+                DateTimeOffset timeMax,
+                bool showDeleted,
+                int maxResults,
+                CancellationToken cancellationToken = default)
+                => Task.FromResult<IReadOnlyList<Event>>([]);
         }
     }
 }

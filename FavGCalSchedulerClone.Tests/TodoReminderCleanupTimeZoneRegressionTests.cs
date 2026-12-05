@@ -3,14 +3,15 @@ using FavGCalSchedulerClone.App.Services;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class TodoReminderCleanupTimeZoneRegressionTests
+public sealed class TodoReminderCleanupTimeZoneRegressionTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-todo-reminder-cleanup");
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ApplyTodoReminderCleanupStateAsync_PreservesPersistedTimeZonesWhileClearingGoogleReminders(bool preserveDirtyState)
     {
-        var repository = new CalendarRepository(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db"));
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, "calendar.db"));
         await repository.InitializeAsync();
         var calendarEvent = new CalendarEvent
         {
@@ -55,4 +56,6 @@ public sealed class TodoReminderCleanupTimeZoneRegressionTests
             preserveDirtyState ? "etag-before-cleanup" : "etag-after-cleanup",
             reloaded.LastSyncedGoogleEtag);
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 }

@@ -3,12 +3,14 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class CalendarNavigationLoggingTests
+public sealed class CalendarNavigationLoggingTests : IDisposable
 {
+    private readonly TestTempDirectory _temporaryFiles = new("renewal-calendar-navigation-logging");
+
     [Fact]
     public async Task Initialize_LogsCalendarNavigationTimings()
     {
-        var databasePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        var databasePath = Path.Combine(_temporaryFiles.RootPath, "calendar.db");
         var repository = new CalendarRepository(databasePath);
         await repository.InitializeAsync();
         var logger = new CapturingLogger();
@@ -27,6 +29,8 @@ public sealed class CalendarNavigationLoggingTests
             && message.Contains("cacheHit=", StringComparison.Ordinal)
             && message.Contains("applyUi=", StringComparison.Ordinal));
     }
+
+    public void Dispose() => _temporaryFiles.Dispose();
 
     private sealed class CapturingLogger : IAppLogger
     {
