@@ -83,7 +83,7 @@
 
 ### K1: Independent review and coverage
 
-- [ ] Freeze J result SHA and enumerate every current `git ls-files -z` path plus SHA/blob. Create a separate coverage CSV with path, hash, type, reviewer, status, scope, evidence, finding IDs.
+- [x] Freeze J result SHA and enumerate every target `git ls-files -z` path plus blob SHA. Create a separate coverage CSV; current K1 snapshot 403 paths, of which 56 complete, 31 partial, 316 unconfirmed.
 - [ ] Reuse only verified same-blob/scope evidence from 9F; otherwise review independently by source/test/config/script/docs domains. Separate binary/generated/history exclusions with reason. Compare old main feature surfaces and bindings.
 - [ ] Register deduplicated P0–P3 findings with evidence/trigger/impact/fix status; no completion claim while any file is unreviewed.
 
@@ -93,12 +93,12 @@
 
 ### K3: Final Cloud quality and distribution gate
 
-- [ ] In a new isolated worktree at final product-code SHA, reproduce documented environment and run Core suite, Windows-target Release solution/test compile, restore Debug/Release child-process crash suites, diff checks; record command, SHA, exit code and counts.
-- [ ] From final code, create isolated win-x64 FDD/SCD outputs with production script. Verify PowerShell 7 provenance/hash, fixtures, every manifest/SHA256SUMS file, runtime pack versions, dependencies/licenses/notices, output contents and absence of credentials/user data. Do not publish/sign/commit artifacts.
-- [ ] Inventory all restored direct/transitive NuGet/runtime packs and consult official advisory and .NET security release sources with date, URL, versions and evidence. Report failed fetch as unknown; do not update dependencies without authorization.
+- [x] In a new isolated worktree at final product-code SHA, reproduce environment and run Core suite, Windows-target Release solution/test compile, restore Debug/Release child-process crash suites and diff checks; evidence in PHASE_9K_FINAL_CLOUD_REVIEW.md.
+- [x] From final code, create isolated win-x64 FDD/SCD outputs with production script. Verify PowerShell provenance/hash, fixtures, manifest/SHA256SUMS, runtime/license inventory and synthetic/no-credential contents. No public release/signature/commit.
+- [x] Inventory restored direct/transitive NuGet/runtime packs and consult official NuGet advisory/.NET security release sources; date, URL, versions and evidence recorded. No dependency updates.
 
 ### K4: Handoff package and stop
 
-- [ ] Create `PHASE_9K_FINAL_CLOUD_REVIEW.md`, independent coverage, issue/audit/project/test/Windows acceptance updates and concrete local acceptance instructions. State which Cloud requirements remain and which checks require Windows or explicit approval.
-- [ ] Commit/push each completed slice `[skip ci]`; verify final remote branch SHA, main/instructions/candidate unchanged, no workflow run and clean tree.
-- [ ] Stop for ChatGPT final review and user approval; no local migration.
+- [x] Create `PHASE_9K_FINAL_CLOUD_REVIEW.md`, independent coverage and update issue/audit/project/test/Windows acceptance plus concrete staged Windows acceptance notes. State remaining Cloud/Windows boundaries.
+- [ ] Commit/push completed documentation `[skip ci]`; verify final remote branch SHA, main/instructions/candidate unchanged, no workflow run and clean tree.
+- [x] Stop for ChatGPT final review and user approval; no local migration.

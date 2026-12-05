@@ -1,8 +1,10 @@
-# Phase 9I — Cloud data safety/sync reliability gate (2026-12-04)
+# Phase 9J–9K — Cloud最終ゲート（K1独立レビュー未完了）
 
-## Phase 9J–9K — Cloud closure (in progress)
+製品コード検証対象: `renewal/develop` @ `0ab15deabcfb641bf8aefff590fca508a1203bb2`。指示書: `renewal/instructions` @ `99de55ebeecb968cefad7627f4b9f74ac9ed4180`（参照のみ）。J1–J7、K2のCloud修正、K3隔離品質/配布検証を実施。Core 518/518、Windows Release cross-build 0 warning/0 error、FDD/SCD manifest・全hash照合成功、確認時のNuGet/.NET advisory対象に該当なし。
 
-開始 `24da3da9d011b57ef2671910fa616c5d90a03b20`、指示書 `99de55ebeecb968cefad7627f4b9f74ac9ed4180`。J1–J7中間ゲートまで完了。J5でSQLite atomic writerのexpected-new冗長SELECTをtransaction preflightの後に省略。J5後Core full suite 513/513。J1–J5対象の独立レビューは完了し、J3/J5指摘を修正・再レビュー済み。Windows Release cross-build/Windows test assembly compile 0 warning/0 error、diff check成功。K1全体独立レビュー/K2、K3最終隔離品質・配布ゲート、K4最終台帳/引継ぎは未完了。詳細は `PHASE_9J_RESULTS.md`。
+**K1独立レビュー未完了**: 403対象パス中、全文確認56、部分調査31、未確認316。根拠は `INDEPENDENT_REVIEW_COVERAGE.csv`。静的監査台帳は新規2文書込み405/405件。DialogAsyncGuard外のraw exception-message表示リスクI-043は未修正。Windows runtime/WPF/UIA/DPAPI/ACL/通知/トレイ/IPCは未実施。全体の引継ぎ判定は保留。詳細は `PHASE_9K_FINAL_CLOUD_REVIEW.md` と `PHASE_9J_RESULTS.md`。ローカルCodexへ移行せずChatGPTレビューとユーザー承認を待つ。
+
+## Phase 9I — Cloud data safety/sync reliability gate (2026-12-04)
 
 Phase 9I対象は `renewal/develop` @ `ea1c4834260e0bbf94bf98ce3f372c1f5e413c33`、指示書SHA `0e1fe577f17110950e5a16cf7720d05ee0433a31`。指示書branchは参照のみ。I9-01〜07をそれぞれ独立commitで修正/検証/Push済み: `2638c0d`, `975e6e2`, `bb26ae6`, `6ae6e3b`, `514b91a`, `6d29c09` (+ `39aaf7c`検証記録), `36862fe`。全commit `[skip ci]`、main・指示書branch変更なし。
 

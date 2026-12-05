@@ -398,3 +398,9 @@ docs/renewal/FINAL_INDEPENDENT_REVIEW.md,監査完了,Phase 9I,Phase 9I changed-
 docs/renewal/FINAL_REVIEW_REMEDIATION.md,監査完了,Phase 9I,Phase 9I changed-scope review checked affected remediation references and preserved unresolved Windows/runtime and account-subject limitations.
 docs/renewal/PHASE_9I_RESULTS.md,監査完了,Phase 9I,"Phase 9I results reconciled against seven slice commits, 500-test/build evidence and independent final review. The Pull/source-change race ruling and the cost if wrong are recorded; Windows/runtime constraints remain separate."
 docs/superpowers/plans/2026-12-04-phase-9i-data-safety-sync-reliability.md,監査完了,Phase 9I,Phase 9I task plan and completion evidence reviewed; each I9 slice references its separate commit and tested boundaries.
+FavGCalSchedulerClone.Core.Tests/RecurrenceExpansionPerformanceTests.cs,監査完了,Phase 9J/K,全98行の性能test/fixture/正確性assertを確認。Core full suiteの一部として最終コードSHA 0ab15deで実行済み。
+FavGCalSchedulerClone.Core.Tests/ReminderScalePerformanceTests.cs,監査完了,Phase 9J/K,"全221行を読み、15,000系列cancel testの10ms raceを確認。実occurrence barrierへ変更し、final Core suiteで実行。"
+docs/renewal/PHASE_9J_RESULTS.md,監査完了,Phase 9J/K,既存J1-J7結果/検証境界にK1-K4結果を追記。最終検証証拠・残存事項を基準SHAと照合。
+docs/superpowers/plans/2026-12-05-phase-9j-9k-cloud-closure.md,監査完了,Phase 9J/K,Phase 9J-K task planと実作業状態を照合。K1全体reviewとK2の未解決項目は未完了のまま記録。
+docs/renewal/PHASE_9K_FINAL_CLOUD_REVIEW.md,監査完了,Phase 9J/K,Phase 9K最終報告を指示・実検証・K1残存件数・I-043とWindows未実施に照合。独立レビュー未完とhandoff保留を明記。
+docs/renewal/INDEPENDENT_REVIEW_COVERAGE.csv,監査完了,Phase 9J/K,403 path/blob SHAを独立レビュー台帳として照合。完了/部分/未確認を根拠付きで区別し、分母と各状態の合計を検算。

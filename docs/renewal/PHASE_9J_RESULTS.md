@@ -61,3 +61,38 @@
 - `DOTNET_ROOT=/home/agent/.dotnet /home/agent/.dotnet/dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj -c Release --no-restore`: **513 passed / 0 failed / 0 skipped**, exit 0, J5後の製品/benchmarkコードSHA `271ba419e27a1a67af13bffa2a845b77eef3fefd`。Windows test runtimeは未実行。
 - `DOTNET_ROOT=/home/agent/.dotnet ./scripts/cloud-env.sh build`: Windows-targeted Release solution + Windows test assembly compile **succeeded, 0 warning / 0 error**, exit 0; SDK `10.0.404`, `EnableWindowsTargeting=true`, no restore, Debian 13 x86_64。buildは後続K2のWindows-test source-only assertion強化も含む現working treeで実行した。Windows runtime/UIA/DPAPI/toast実機動作を証明しない。
 - `git diff --check`: exit 0。K2独立レビュー/追加修正、K1全tracked-fileレビューは引き続き実施中。J7は最終受入ではない。
+
+## K1 — 独立レビュー網羅率（未完了）
+
+- K1基準の製品コードSHAは `0ab15deabcfb641bf8aefff590fca508a1203bb2`。同SHAの追跡ファイル403件をpath/blob SHA付きで `INDEPENDENT_REVIEW_COVERAGE.csv` に棚卸しした。
+- 全文確認56件、部分調査31件、未確認316件。全体独立レビュー完了とは扱わない。既存の静的監査済み状態は独立レビューの代わりにしていない。K1の変更があるファイルの一部はK2差分を独立reviewerが限定再確認した。
+- guard外の画面catchでraw exception messageを表示する潜在リスクはI-043として記録。実漏えいは未確認。
+
+## K2 — snooze耐久性、recurrence split、操作/テスト修正
+
+- I-038: `RetryScheduledUntil`をattemptにも永続化。単一/ToDo/複数候補の期限前送信を抑止し、期限情報を両方失った旧状態はOutcomeUnknownに保持。missing/corrupt map、期限前後、旧形式、明示retryを合成SQLiteで検証。
+- I-039: This-and-following recurrence splitでRDATE parameterとTZID/VALUEを維持、分割occurrenceは未来系列のDTSTARTに委ね、RRULE外RDATE・未対応形式は保存前に拒否。製品helper/expander harnessおよびregression matrixを実行。
+- I-040: 月表示dragはcaptureしたsegmentを継続利用し、予定hit領域外へ移動してもthreshold到達時にdragを開始。source-level regressionとcross-buildのみ。Windows pointer runtimeは未実施。
+- I-041: DialogAsyncGuard経由の例外本文/stack表示を固定一般文面に変更し、Debugには例外型名のみ。I-043のguard外直接catchは未修正。
+- I-042: recurrence cancellation testの固定10ms待機を実occurrence展開barrierへ置換。置換前suiteで1 flaky failure、隔離rerun 1/1 pass。barrier後focused testと最終suiteで成功。
+- K2後差分は `/root/review_j123` と `/root/review_remaining_views` が対象箇所を静的再確認。barrier testの対象経路は `/root/review_remaining_tests` が静的再確認。実テストは最終コードK3のCore suiteで実行。
+
+## K3 — isolated final validation/distribution
+
+最終製品コードSHA `0ab15deabcfb641bf8aefff590fca508a1203bb2` を新規cleanroom worktreeで検証。Debian 13 x64、SDK 10.0.404、runtime 10.0.15。
+
+- `./scripts/cloud-env.sh check`, `restore`: 成功。
+- `./scripts/cloud-env.sh core-test`: 518 passed / 0 failed / 0 skipped、exit 0、Release。
+- `./scripts/cloud-env.sh build`: Windows Release solution/test assembly cross-build成功、0 warning/0 error。
+- `dotnet test ... -c Debug --no-restore --filter 'FullyQualifiedName~RestoreCrashInChildProcess_LeavesJournalAndBlocksFreshRepository'`: 4/4 pass。Releaseでも4/4 pass。Linux child process/kill testでありWindows ACL/power lossではない。
+- `/tmp/recurrence-split-check` production recurrence helper/expander harness pass。
+- `git diff --check` pass。
+- PowerShell 7.5.4公式archive hash照合、`Test-ReleaseLicenseMetadata.ps1` pass。FDD 65 payload/66 checksum entries、SCD 522/523。各manifest/checksumと全実ファイルを独立照合、NuGet 18件UNKNOWN 0、package文書34件、FDD apphost文書2件、SCD runtime/apphost文書5件。発行物は隔離 `/tmp/phase9k-release-artifacts` に置き、公開・署名・commitなし。アプリLICENSE未宣言は権利者判断待ち。
+- `dotnet list ... --vulnerable --include-transitive` はWindows targeting有効時成功、6 projects脆弱性なし。公式NuGet vulnerability feedと32 unique restored packages、公式.NET 10 release metadataを追加照合。Newtonsoft.Json 13.0.4は該当GHSAの影響範囲外。確認時刻/出典/制約は `PHASE_9K_FINAL_CLOUD_REVIEW.md`。
+
+最終製品コード検証と最終管理文書のcommit SHAは分けて記録する。Windows runtimeは未検証。
+
+## K4 — 記録・停止条件
+
+- `PHASE_9K_FINAL_CLOUD_REVIEW.md`, `INDEPENDENT_REVIEW_COVERAGE.csv`, `ISSUE_REGISTER.csv`, `AUDIT_COVERAGE_CURRENT.csv`, `TEST_CLASSIFICATION.csv`, `PROJECT_STATUS.md`, `WINDOWS_ACCEPTANCE.md`, Superpowers planを最終状態へ整合する。
+- 全体独立reviewの未確認316件、I-043、Windows実機試験が残るため、handoff gateは保留。最終commit/push後にChatGPTレビュー・ユーザー承認を待ち、ローカルCodexへは移行しない。

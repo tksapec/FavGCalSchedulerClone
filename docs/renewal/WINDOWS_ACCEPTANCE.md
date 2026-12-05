@@ -69,3 +69,18 @@ Cloudの合成テスト・クロスビルドとWindows実機で確認する操�
 | Quick Search query変更 | 201件超のA→B page invalidation regressionを追加しWindows-target compile済み | 未実施: 検索欄/page controls/selectionの実UI stateを操作確認 |
 | Startup/shutdown source contract | stale token/order assertionsを現行実装に整合、Release cross-build成功 | 未実施: startup中終了、owned-task drain、IPC/UI lifetimeのWindows runtime確認。構造testを動作試験とみなさない |
 | Restore crash configuration | 同一test assembly child probeをDebug/Release各5件、Linuxで成功 | Windows OS固有のpower loss/ACLは未実施。Linux process-kill試験と同等扱いしない |
+
+## Phase 9K追加受入れ結果（Cloud検証と分離）
+
+コードSHA `0ab15deabcfb641bf8aefff590fca508a1203bb2` のCore合成試験とWindows-target cross-buildは成功したが、以下のWindows実機項目は**未実施**。Cloud成功を実機合格に読み替えない。
+
+| 項目 | Cloud結果 | Windows実機状態 |
+|---|---|---|
+| snooze期限後の再送 | synthetic SQLiteで単一/ToDo/複数候補、欠落・破損期限を含むCore test | 未実施: 合成profileでスヌーズ保存後、再起動・期限前/後・保存失敗をUI/通知で確認 |
+| recurrence split | production helper/expander合成harness成功。RRULE/RDATE/DATE/TZID fail-closedを確認 | 未実施: WPFでsplit scope確認、編集後表示/通知/同期を確認。Google接続は禁止 |
+| 月表示drag/keyboard/UIA | Release Windows test assembly compile。drag state source tests | 未実施: capture後pointer hit area外drag、keyboard focus、UI Automation peerを確認 |
+| Dialog error privacy | guard経路のsource regression test | 未実施: 合成 sentinel exceptionを設定/同期/診断画面へ投入。直接catchを通るpathでは再現データを外部共有しない |
+| restore child process | Linux Debug/Release各4件成功 | 未実施: Windows file share/mutex/ACLと再起動後fail-closedを合成DBで確認。power loss保証は別途 |
+| runtime/deployment | FDD/SCD manifest/hash/license文書をCloud検証 | 未実施: 合成profileのWindows隔離VMで起動。アプリLICENSE未宣言のため公開/配布しない |
+
+K1全体独立レビューとI-043対応も未完了のため、Windows受入れ着手前にChatGPTレビューとユーザー承認を待つ。
