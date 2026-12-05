@@ -515,18 +515,33 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
             }
 
             dueNotifications = dueNotifications.OrderBy(item => item.RemindAt).ThenBy(item => item.EventStart).ToList();
-            foreach (var notification in dueNotifications.ToArray())
+            var diagnosticIndexByOccurrenceKey = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (dueNotifications.Count > 0)
             {
-                if (!attempts.TryGetValue(notification.OccurrenceKey, out var previousAttempt)
-                    || previousAttempt.State == ReminderDeliveryAttemptState.RetryScheduled
-                    || !ReminderDeliveryLedger.BlocksAutomaticDelivery(previousAttempt))
+                for (var index = 0; index < candidateDiagnostics.Count; index++)
                 {
-                    continue;
+                    var occurrenceKey = candidateDiagnostics[index].OccurrenceKey;
+                    if (!string.IsNullOrEmpty(occurrenceKey))
+                    {
+                        diagnosticIndexByOccurrenceKey.TryAdd(occurrenceKey, index);
+                    }
                 }
+            }
 
-                dueNotifications.Remove(notification);
-                var diagnosticIndex = candidateDiagnostics.FindIndex(item => item.OccurrenceKey == notification.OccurrenceKey);
-                if (diagnosticIndex >= 0)
+            var blockedAttempts = new Dictionary<string, ReminderDeliveryAttempt>(StringComparer.Ordinal);
+            foreach (var notification in dueNotifications)
+            {
+                if (attempts.TryGetValue(notification.OccurrenceKey, out var previousAttempt)
+                    && previousAttempt.State != ReminderDeliveryAttemptState.RetryScheduled
+                    && ReminderDeliveryLedger.BlocksAutomaticDelivery(previousAttempt))
+                {
+                    blockedAttempts.TryAdd(notification.OccurrenceKey, previousAttempt);
+                }
+            }
+
+            foreach (var (occurrenceKey, previousAttempt) in blockedAttempts)
+            {
+                if (diagnosticIndexByOccurrenceKey.TryGetValue(occurrenceKey, out var diagnosticIndex))
                 {
                     candidateDiagnostics[diagnosticIndex] = candidateDiagnostics[diagnosticIndex] with
                     {
@@ -535,20 +550,51 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                     };
                 }
             }
+
+            if (blockedAttempts.Count > 0)
+            {
+                var writeIndex = 0;
+                for (var readIndex = 0; readIndex < dueNotifications.Count; readIndex++)
+                {
+                    var notification = dueNotifications[readIndex];
+                    if (blockedAttempts.ContainsKey(notification.OccurrenceKey)) continue;
+                    dueNotifications[writeIndex++] = notification;
+                }
+
+                dueNotifications.RemoveRange(writeIndex, dueNotifications.Count - writeIndex);
+            }
+
+            var sourceEventById = new Dictionary<string, CalendarEvent>(StringComparer.Ordinal);
+            if (dueNotifications.Count > 0)
+            {
+                foreach (var calendarEvent in expandedEvents)
+                {
+                    sourceEventById.TryAdd(calendarEvent.Id, calendarEvent);
+                }
+            }
+
             var succeededCount = 0;
             var failedCount = 0;
 
             foreach (var notification in dueNotifications)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var sourceEvent = expandedEvents.First(item => string.Equals(item.Id, notification.EventId, StringComparison.Ordinal));
+                var sourceEvent = sourceEventById[notification.EventId];
+                var hadPriorAttempt = attempts.TryGetValue(notification.OccurrenceKey, out var priorAttempt);
                 var attempt = CreateDeliveryAttempt(sourceEvent, notification, current) with
                 {
                     State = ReminderDeliveryAttemptState.InFlight,
-                    AttemptCount = attempts.TryGetValue(notification.OccurrenceKey, out var prior) ? prior.AttemptCount + 1 : 1
+                    AttemptCount = hadPriorAttempt ? priorAttempt!.AttemptCount + 1 : 1
                 };
                 attempts[notification.OccurrenceKey] = attempt;
                 await SaveDeliveryAttemptsAsync(attempts);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    if (hadPriorAttempt) attempts[notification.OccurrenceKey] = priorAttempt!;
+                    else attempts.Remove(notification.OccurrenceKey);
+                    await SaveDeliveryAttemptsAsync(attempts);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
 
                 var result = await TryDispatchNotificationAsync(notification, cancellationToken);
                 if (result.Succeeded)
@@ -577,8 +623,7 @@ public sealed class ReminderNotificationService : IDisposable, IAsyncDisposable
                         LastError = result.ErrorMessage
                     };
                     await SaveDeliveryAttemptsAsync(attempts);
-                    var diagnosticIndex = candidateDiagnostics.FindIndex(item => item.OccurrenceKey == notification.OccurrenceKey);
-                    if (diagnosticIndex >= 0)
+                    if (diagnosticIndexByOccurrenceKey.TryGetValue(notification.OccurrenceKey, out var diagnosticIndex))
                     {
                         candidateDiagnostics[diagnosticIndex] = candidateDiagnostics[diagnosticIndex] with
                         {

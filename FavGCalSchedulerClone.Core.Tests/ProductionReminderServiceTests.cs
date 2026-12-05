@@ -1,14 +1,20 @@
 using System.Text.Json;
+using System.Diagnostics;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.Core.Services;
 using Microsoft.Data.Sqlite;
+using Xunit.Abstractions;
 
 namespace FavGCalSchedulerClone.Core.Tests;
 
 public sealed class ProductionReminderServiceTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public ProductionReminderServiceTests(ITestOutputHelper output) => _output = output;
+
     [Fact]
     public async Task ProductionService_DeliversOnceAndPersistsDeliveredLedger()
     {
@@ -51,6 +57,58 @@ public sealed class ProductionReminderServiceTests
             Assert.Equal(0, notifier.Count);
 
             await service.CheckDueRemindersAsync(now.AddSeconds(1));
+            Assert.Equal(1, notifier.Count);
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
+    public async Task ProductionService_CancellationDuringSendLeavesOutcomeUnknownWithoutAutomaticResend()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            var notifier = new BlockingNotifier();
+            await using var service = new ReminderNotificationService(repository, notifier);
+            using var cancellation = new CancellationTokenSource();
+
+            var cancelledCheck = service.CheckDueRemindersAsync(now, cancellation.Token);
+            await notifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.Cancel();
+            await cancelledCheck;
+
+            var interrupted = await LoadSingleAttemptAsync(repository);
+            Assert.Equal(ReminderDeliveryAttemptState.InFlight, interrupted.State);
+            await service.CheckDueRemindersAsync(now.AddSeconds(5));
+            var recovered = await LoadSingleAttemptAsync(repository);
+            Assert.Equal(ReminderDeliveryAttemptState.OutcomeUnknown, recovered.State);
+            Assert.Equal(1, notifier.Count);
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
+    public async Task ProductionService_CancellationAfterInFlightPersistRestoresPendingAttemptBeforeDispatch()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            using var cancellation = new CancellationTokenSource();
+            var cancellingRepository = new CancelAfterInFlightAttemptSaved(repository, cancellation);
+            var notifier = new RecordingNotifier();
+            await using var service = new ReminderNotificationService(cancellingRepository, notifier);
+
+            await service.CheckDueRemindersAsync(now, cancellation.Token);
+
+            Assert.True(cancellation.IsCancellationRequested);
+            Assert.Equal(0, notifier.Count);
+            Assert.Null(await repository.LoadSettingValueAsync("reminder:attempts"));
+            await service.CheckDueRemindersAsync(now);
             Assert.Equal(1, notifier.Count);
             Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
         }
@@ -251,10 +309,41 @@ public sealed class ProductionReminderServiceTests
             var stop = service.StopAsync();
             Assert.False(stop.IsCompleted);
             notifier.Release.TrySetResult();
+            var drainTimer = Stopwatch.StartNew();
             await Task.WhenAll(check, stop);
+            drainTimer.Stop();
 
             Assert.Equal(1, notifier.Count);
             Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            _output.WriteLine($"stop_after_notifier_release_ms={drainTimer.Elapsed.TotalMilliseconds:F2}; in_flight=1; delivery_state=Delivered");
+            await service.DisposeAsync();
+        }
+        finally { await DisposeRepositoryAsync(directory); }
+    }
+
+    [Fact]
+    public async Task ProductionService_CancelledStopWaitDoesNotDisposeOrAbandonInFlightDelivery()
+    {
+        var (directory, repository) = await CreateRepositoryAsync();
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero);
+            await SaveDueEventAsync(repository, now);
+            var notifier = new BlockingNotifier();
+            var service = new ReminderNotificationService(repository, notifier, new FixedTimeProvider(now));
+            var check = service.CheckDueRemindersAsync(now);
+            await notifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StopAsync(cancellation.Token));
+            }
+
+            Assert.False(check.IsCompleted);
+            notifier.Release.TrySetResult();
+            await check;
+            Assert.Equal(ReminderDeliveryAttemptState.Delivered, (await LoadSingleAttemptAsync(repository)).State);
+            await service.StopAsync();
             await service.DisposeAsync();
         }
         finally { await DisposeRepositoryAsync(directory); }
@@ -345,6 +434,29 @@ public sealed class ProductionReminderServiceTests
         public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
         public Task SaveSettingValueAsync(string key, string? value) => inner.SaveSettingValueAsync(key, value);
         public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
+    }
+
+    private sealed class CancelAfterInFlightAttemptSaved(IReminderRepository inner, CancellationTokenSource cancellation) : IReminderRepository
+    {
+        private int _cancelled;
+        public Task<IReadOnlyList<CalendarEvent>> LoadEventsAsync(DateTimeOffset start, DateTimeOffset end,
+            bool includeDeleted = false, CancellationToken cancellationToken = default,
+            IReadOnlyCollection<string>? calendarIds = null) =>
+            inner.LoadEventsAsync(start, end, includeDeleted, cancellationToken, calendarIds);
+        public Task<CalendarEvent?> FindEventByIdAsync(string? id) => inner.FindEventByIdAsync(id);
+        public Task<string?> LoadSettingValueAsync(string key) => inner.LoadSettingValueAsync(key);
+        public Task SaveSettingValuesAsync(IReadOnlyDictionary<string, string?> values) => inner.SaveSettingValuesAsync(values);
+        public async Task SaveSettingValueAsync(string key, string? value)
+        {
+            await inner.SaveSettingValueAsync(key, value);
+            if (key == "reminder:attempts" && value is not null && Volatile.Read(ref _cancelled) == 0
+                && JsonSerializer.Deserialize<Dictionary<string, ReminderDeliveryAttempt>>(value)?.Values
+                    .Any(attempt => attempt.State == ReminderDeliveryAttemptState.InFlight) == true
+                && Interlocked.Exchange(ref _cancelled, 1) == 0)
+            {
+                cancellation.Cancel();
+            }
+        }
     }
 
     private sealed class FailAttemptLedgerWrite(IReminderRepository inner) : IReminderRepository

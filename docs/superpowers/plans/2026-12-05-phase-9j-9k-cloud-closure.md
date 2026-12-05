@@ -57,9 +57,9 @@
 
 **Files:** `ReminderNotificationService.cs`, reminder model/ledger and Core tests.
 
-- [ ] Use synthetic clock/SQLite/notifier to exercise high recurrence volume, duplicate occurrence keys, snooze/retry/restart, DB faults, blocking/failing notifier, cancel during load/expand/send/persist/stop and overlapping timer tick.
-- [ ] Measure representative load and stop latency. Optimize repeated candidate lookup with parity tests; preserve delivered/fired/unknown states, fairness and explicit continuation diagnostics.
-- [ ] Execute Core regression tests and commit `[skip ci]`.
+- [x] Synthetic SQLite tests cover 3,000 held due attempts, duplicate occurrence keys, 15,000 recurrence masters cancelled while expansion is in progress, cancellation before dispatch after in-flight persist, cancellation during send, cancellation while Stop waits, notifier blocking/failure, attempt/fired/snooze/history persistence faults, restart recovery, snooze and retry. Existing timer callback's single-owned-task guard was statically reviewed; 30-second overlapping timer tick was not waited out in a timed test.
+- [x] Measured blocked-candidate pipeline before/after: same 3,000 due rows/unknown attempts, 2 warm-ups and 5 Release samples. Baseline min/median/max 168.91/224.09/327.80 ms. Candidate runs 85.83/108.33/195.20 ms and 106.92/112.68/122.97 ms. All 3,000 holds remain user-action-required and no notifier is called. Stop drain after releasing one blocked notifier measured 36.29 ms and 66.77 ms in two runs; this is post-release drain/persistence only, and an uncooperative notifier can keep graceful stop waiting.
+- [x] Replaced repeated `List.Remove`/`FindIndex` and per-notification event scan with occurrence-key and event-ID indexes plus stable in-place filtering. Cancellation after the durable InFlight save restores the previous state or removes the new attempt before any notifier call; cancelled send remains InFlight then recovers to OutcomeUnknown without automatic resend. Core suite 513/513 and Windows Release cross-build 0 warnings/errors. Commit recorded separately.
 
 ### J5: Search, SQLite open and atomic writer measurements
 
