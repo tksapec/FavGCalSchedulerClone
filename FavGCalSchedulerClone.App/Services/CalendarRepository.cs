@@ -858,7 +858,7 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
 
     public Task<CalendarEvent?> FindEventByIdAsync(string? id) => FindMasterByIdAsync(id);
 
-    public async Task<IReadOnlyList<CalendarEvent>> LoadSeriesEventsAsync(string? recurringParentId, string? recurringEventId)
+    public async Task<IReadOnlyList<CalendarEvent>> LoadSeriesEventsAsync(string? recurringParentId, string? recurringEventId, string? calendarId = null)
     {
         await using var connection = OpenConnection();
         await using var command = connection.CreateCommand();
@@ -867,12 +867,14 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                    calendar_id, title, description, location, start, end, is_all_day,
                    color_id, reminder_minutes_before_start, app_reminder_enabled, google_email_reminder_enabled, recurrence_json, is_deleted, updated_at, last_synced_at, is_dirty, is_todo_like, dirty_fields, google_reminder_metadata_json, app_reminder_minutes_json, google_email_reminder_minutes_json, last_synced_google_etag
             FROM events
-            WHERE ($recurring_parent_id IS NOT NULL AND recurring_parent_id = $recurring_parent_id)
-               OR ($recurring_event_id IS NOT NULL AND recurring_event_id = $recurring_event_id)
+            WHERE (($recurring_parent_id IS NOT NULL AND recurring_parent_id = $recurring_parent_id)
+               OR ($recurring_event_id IS NOT NULL AND recurring_event_id = $recurring_event_id))
+              AND ($calendar_id IS NULL OR calendar_id = $calendar_id)
             ORDER BY original_start_utc_ticks, start_utc_ticks
             """;
         command.Parameters.AddWithValue("$recurring_parent_id", (object?)recurringParentId ?? DBNull.Value);
         command.Parameters.AddWithValue("$recurring_event_id", (object?)recurringEventId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$calendar_id", (object?)calendarId ?? DBNull.Value);
         return await ReadEventsAsync(command);
     }
 

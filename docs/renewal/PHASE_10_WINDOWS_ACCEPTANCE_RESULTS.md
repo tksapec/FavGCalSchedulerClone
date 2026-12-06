@@ -1,5 +1,35 @@
 # Phase 10 Windows受入結果・ローカル引継ぎ
 
+## Phase 10D — 繰り返しシリーズのカレンダー間移動・最終重点レビュー (2026-12-06)
+
+- 指示書 `renewal/instructions` @ `18c98b7c7ecaf1de76eed517e4357b81f7d0f722` を参照専用で確認。作業開始時 `renewal/develop` / remote `fb5115949897d6623a7b41f52a270b4363cba061`、同一Windowsアカウント/worktreeを継続。GUI、Computer Use、FDD/SCD起動、実OAuth/API、実ユーザーデータは不使用。
+- **D1修正**: 別calendarへ移動する際、移動先masterへ全active/deleted例外の元発生日をEXDATEとして追加。active exceptionはstandalone予定としてstable create intent付きで作成、deleted exceptionは作らず、source tombstoneはリモート状態に応じ同期またはローカルatomic削除。生成結果をAPI resource数だけでなくRecurrenceExpansionServiceの発生一覧 (日時/終了/題名) で比較。例外を含むanchor/timezone/date-form変更は副作用前に説明付きで拒否。
+- **Undo/再試行**: synced/unsynced masterと例外で移動後の同期状態をpreflightし、不確定なremote outcomeでは無変更のままUndo拒否。確定後のUndoはsource masterを再作成し、deleted exceptionはEXDATEで削除状態を保ち、active exceptionはsource recurring parentへリンクした例外として再作成し、再作成masterの生成occurrenceを解決・更新する。source deletionがremote master配下instanceも消した場合のexception 404は冪等完了扱い。通常予定のconditional delete 404処理は従来どおり失敗保持。
+- **calendar境界/開始前同期**: `LoadSeriesEventsAsync`へcalendar IDを渡して、local/remote parent IDの一致だけで他calendarの例外を混ぜない。local-only series moveはmasterと例外のdestination create intentを作成し、undo後のscheduleを合成同期で照合。
+- **recurrence format修正**: TZID付きEXDATE一覧へ例外日時を加えるとき、そのTZIDの壁時計時刻として追加し、既存UTC/浮動/DATE形式を尊重。既存EXDATE各行を横断して重複を避ける。DST、DATE、既存COUNT/UNTIL/RDATE/EXDATEの保持とactual expansionをテスト。
+- **不具合/テスト経過**: 初回重点7件中6成功、local-only Undoの同期確定判定1件失敗。原因は未同期exceptionがatomic hard-deleteされるケースを、synced tombstone必須と誤判定していたこと。状態別preflight/再構成を修正。テスト失敗から、同クラスのsynthetic DB lease drain漏れ、通常予定404処理への過剰拡張、TZID/RDATEの誤った期待も検出。fixture drainを追加、通常予定404の変更を撤回、fake/期待値を対象API意味に合わせた。全suite ReleaseではSearchEventListTestsのcleanupでlease raceを2件再現したため、当該fixtureもMainViewModelを追跡してdrain後に一時ディレクトリを削除するよう修正。未確定移動のUndo拒否は意図したfail-closed挙動を無変更assertで確認。
+- **独立レビュー**: GPT-6 Luna Low。11コード/テストファイルの変更行と同期/undo/recurrence call pathを独立確認。旧High指摘 (削除済み発生はUndoで復活すべきという見立て) は仕様誤読として撤回。Undoのexception create-intent制約違反Highを除去し、親master後のPushRecurrenceException経路を確認。最終レビュー完了: 対象変更行と関連経路を独立確認し、最終High/Medium指摘なし。
+- **D2受入mode spot-review**: AppPaths/起動引数/通常・受入mutex/pipe/DI/read-only wrapper/合成testを確認。通常modeのprofile path/scope/mutexは保持、受入modeは新規かつ現在ユーザーtemp直下・ID結合のrootだけを許し、既存root・alias/reparseを拒否。書込APIはfakeでfail-closed。これは同一Windowsユーザー内のデータ保存先分離であり、別ユーザー相当のOS security sandbox/ACL境界ではない。実ネット/GUIは未確認・対象外。
+- **最終検証結果**: .NET SDK 10.0.404 / Windows x64。Windows Debug 1037/1037、Windows Release 1037/1037、Core Debug 555/555、Core Release 555/555 (全て0 failed/0 skipped)。Release solution build成功 (0 errors; NU1510 ProtectedData warning 1件)。`Test-ReleaseLicenseMetadata.ps1` pass。FDD/SCDを最終製品コードから再生成し、manifest SHA256とSHA256SUMS各行をpayload全件で照合: FDD 65 payload/66 checksum records、manifest `40CD72EA4174C7F50C5455727310FB13A02494985B1FD8C9B575D30BEE63DCE1`、SHA256SUMS `5C53A50C65BDE0BEFB7249AB163E958D396E7686708F9C3D65010A7D478FDDD4`; SCD 522 payload/523 checksum records、manifest `DAA038A600BFCC4976707ACB8A7CD288A3B092DBC4DD3FCFF15C605E027C749E`、SHA256SUMS `A73CA6A47BA43A470DFDDC61E4FB9D492A4C56AE0D9DA41CD648DD5B29F2D45E`。unknown license metadataは両方0。App licenseは未宣言。FDD runtime frameworkは`Microsoft.NETCore.App`/`Microsoft.WindowsDesktop.App` external、SCDは両runtime bundled。artifactにcredential名のfileなし。`publish`を一時利用し、存在しなかったことを確認してから専用toolchainsへ移動。配布物は起動していない。TRXは `C:\Users\e1399\.codex\toolchains\phase10d-results\`、artifactは `C:\Users\e1399\.codex\toolchains\phase10d-artifacts\{fdd,scd}\` に隔離し、repositoryへ入れない。
+- **未実施/次段階**: GUI/画面操作、Windows Desktop実画面、DPAPI実導線、UI Automation、通知/tray/DPI/IME/high-contrast、配布exe起動、実OAuth/Googleは対象外。GUI受入は以下の手順を別承認後に実施し、本Phaseでは開始しない。
+
+### GUI受入を再開する際の実行準備 (今回は実行禁止)
+
+1. 実行対象は専用profileではなく今回のユーザーアカウントの合成acceptance mode。アプリ実行中の同名processがあれば停止/操作せず、別途安全を確認する。
+2. acceptance CLIは `FavGCalSchedulerClone.App.exe --acceptance-root=<%TEMP%直下の新規 FavGCalSchedulerClone-acceptance-{GUID:N}> --acceptance-id=<同じGUID>`。既存rootは拒否される。まず合成DBと表示を確認し、秘密/OAuth client JSONは指定しない。
+3. GUI確認順: 起動時に通常profileのDB/token/settings/holiday/window placementを読まない → 空DB画面 → 合成予定/ToDo作成・検索 → active/deleted exceptionを含むcalendar移動・Undo・再起動 → notification/tray/IPC → DPI/IME/high contrast → 終了後にacceptance rootだけを手動確認。OAuth/Google接続は読み取りscopeでも別承認まで行わない。
+4. 配布物候補はisolated FDD/SCDの `FavGCalSchedulerClone.App.exe`。GUI受入を別途承認した後に実行する正確な例 (受入root/IDは毎回新規生成):
+
+```powershell
+$acceptanceId = [guid]::NewGuid().ToString('N')
+$acceptanceRoot = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$acceptanceId"
+& 'C:\Users\e1399\.codex\toolchains\phase10d-artifacts\fdd\FavGCalSchedulerClone.App.exe' `
+  "--acceptance-root=$acceptanceRoot" `
+  "--acceptance-id=$acceptanceId"
+```
+
+   SCD候補は `C:\Users\e1399\.codex\toolchains\phase10d-artifacts\scd\FavGCalSchedulerClone.App.exe`。今回はどちらも起動せず。実OAuth/Google接続と実データ利用は別承認まで行わない。
+
 ## Phase 10C — Windows failure resolution (2026-12-06)
 
 - 指示書 `renewal/instructions` @ `df6e4efc30106de2a99f2199886815d0b9d7e219` を参照専用で確認。作業branch `renewal/develop`、開始remote基準 `144173e9626957d77731919adb8234a4451de19b`。Phase 10B未コミット変更を保全した同一worktree/Windowsアカウントを継続使用。

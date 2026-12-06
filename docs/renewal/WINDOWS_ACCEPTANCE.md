@@ -1,5 +1,12 @@
 # Windows実機受入手順
 
+## Phase 10D — targeted recurrence move and cleanup revalidation (2026-12-06)
+
+- Local Windows x64 / .NET SDK 10.0.404, same worktree/account, base `fb5115949897d6623a7b41f52a270b4363cba061`.
+- Final Windows Debug/Release suites: 1037/1037 each; Core Debug/Release: 555/555 each; 0 failed/0 skipped. One Release-suite cleanup race in `SearchEventListTests` was reproduced and fixed by draining each synthetic `MainViewModel` before deleting its lease directory; targeted Release tests 11/11 and final full suite pass.
+- Release solution build succeeded (1 existing NU1510 ProtectedData warning, 0 errors). Windows FDD/SCD republished into `C:\Users\e1399\.codex\toolchains\phase10d-artifacts\fdd` and `...\scd`; manifest and SHA256SUMS verified for all payload files (FDD 65/66, SCD 522/523), unknown NuGet license 0. Application LICENSE is not declared. No executable launched.
+- See [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md) for recurrence expansion / exception move and Undo matrix, independent review scope, exact test/artifact paths, GUI handoff command, and remaining GUI/OAuth tasks. GUI/Computer Use/real OAuth/API remain unperformed and Phase 10 remains pending ChatGPT final review.
+
 ## Phase 10C 実績と残項目 (2026-12-06)
 
 - 同一Windowsアカウント上でSDK 10.0.404を専用toolchainsから使用。テストは合成temp root/fixtureを使用し、通常AppData・既存アプリprocess・設定・OAuthを操作していない。

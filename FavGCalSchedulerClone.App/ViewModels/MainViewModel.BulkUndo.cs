@@ -154,11 +154,122 @@ public sealed partial class MainViewModel
             return false;
         }
 
+        var movedSeriesExceptions = new Dictionary<string, CalendarEvent[]>(StringComparer.Ordinal);
+        var movedSeriesExceptionParents = new Dictionary<string, string>(StringComparer.Ordinal);
+        var movedSeriesSourceTombstones = new List<string>();
+        foreach (var masterSnapshot in operation.BeforeEvents.Where(item => item.IsRecurringMaster))
+        {
+            var currentMaster = await _repository.FindMasterByIdAsync(masterSnapshot.Id);
+            if (currentMaster is null
+                || string.Equals(currentMaster.CalendarId, masterSnapshot.CalendarId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var exceptions = operation.BeforeEvents.Where(item => item.IsRecurrenceException
+                && string.Equals(item.CalendarId, masterSnapshot.CalendarId, StringComparison.Ordinal)
+                && (string.Equals(item.RecurringParentId, masterSnapshot.Id, StringComparison.Ordinal)
+                    || !string.IsNullOrWhiteSpace(masterSnapshot.GoogleEventId)
+                        && string.Equals(item.RecurringEventId, masterSnapshot.GoogleEventId, StringComparison.Ordinal)))
+                .ToArray();
+            if (exceptions.Length == 0)
+            {
+                continue;
+            }
+
+            if (currentMaster.IsDirty || string.IsNullOrWhiteSpace(currentMaster.GoogleEventId))
+            {
+                throw new InvalidOperationException("シリーズ移動の同期結果が未確定のため、例外予定を含む移動を元に戻せません。先に同期状態を解決してください。");
+            }
+
+            foreach (var exception in exceptions)
+            {
+                var currentException = await _repository.FindEventByIdAsync(exception.Id);
+                var wasRemoteException = !string.IsNullOrWhiteSpace(exception.GoogleEventId);
+                if (exception.OriginalStart is null
+                    || (wasRemoteException
+                        ? currentException is null
+                            || !currentException.IsDeleted
+                            || currentException.IsDirty
+                            || currentException.LastSyncedAt is null
+                        : currentException is not null))
+                {
+                    throw new InvalidOperationException("シリーズ移動元の例外削除が未確定です。同期状態を解決してから元に戻してください。");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(masterSnapshot.GoogleEventId))
+            {
+                var tombstoneIds = await FindUndoMoveTombstoneIdsAsync(masterSnapshot);
+                var confirmedTombstone = false;
+                foreach (var tombstoneId in tombstoneIds)
+                {
+                    var tombstone = await _repository.FindEventByIdAsync(tombstoneId);
+                    if (tombstone is { IsDeleted: true, IsDirty: false, LastSyncedAt: not null })
+                    {
+                        confirmedTombstone = true;
+                        movedSeriesSourceTombstones.Add(tombstoneId);
+                    }
+                }
+
+                if (!confirmedTombstone)
+                {
+                    throw new InvalidOperationException("シリーズ移動元の削除が未確定です。同期状態を解決してから元に戻してください。");
+                }
+            }
+
+            foreach (var createdId in operation.CreatedEventIds)
+            {
+                var movedException = await _repository.FindEventByIdAsync(createdId);
+                if (movedException?.IsRecurrenceException != false
+                    || !string.Equals(movedException.CalendarId, currentMaster.CalendarId, StringComparison.Ordinal)
+                    || movedException.IsDirty
+                    || string.IsNullOrWhiteSpace(movedException.GoogleEventId))
+                {
+                    throw new InvalidOperationException("移動先の例外作成が未確定です。同期状態を解決してから元に戻してください。");
+                }
+            }
+
+            movedSeriesExceptions.Add(masterSnapshot.Id, exceptions);
+            foreach (var exception in exceptions)
+            {
+                movedSeriesExceptionParents[exception.Id] = masterSnapshot.Id;
+            }
+        }
+
         var writes = new List<CalendarEvent>();
         var createOperations = new List<SyncCreateOperation>();
         var hardDeleteIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var snapshot in operation.BeforeEvents)
         {
+            if (snapshot.IsRecurrenceException
+                && movedSeriesExceptionParents.ContainsKey(snapshot.Id))
+            {
+                if (!string.IsNullOrWhiteSpace(snapshot.GoogleEventId))
+                {
+                    hardDeleteIds.Add(snapshot.Id);
+                }
+                if (snapshot.IsDeleted)
+                {
+                    continue;
+                }
+
+                var restoredException = UndoService.Clone(snapshot);
+                restoredException.Id = Guid.NewGuid().ToString("N");
+                restoredException.GoogleEventId = null;
+                restoredException.LastSyncedGoogleEtag = null;
+                restoredException.LastSyncedAt = null;
+                restoredException.IsRecurrenceException = true;
+                restoredException.RecurringParentId = movedSeriesExceptionParents[snapshot.Id];
+                restoredException.RecurringEventId = null;
+                restoredException.OriginalStart = snapshot.OriginalStart;
+                restoredException.RecurrenceJson = null;
+                restoredException.IsDeleted = false;
+                restoredException.IsDirty = true;
+                writes.Add(restoredException);
+                continue;
+            }
+
             var current = await _repository.FindMasterByIdAsync(snapshot.Id);
             var destinationTombstone = CreateDestinationDeleteForSyncedMove(current, snapshot);
             if (destinationTombstone is not null)
@@ -167,6 +278,19 @@ public sealed partial class MainViewModel
             }
 
             var restored = UndoService.Clone(snapshot);
+            if (movedSeriesExceptions.TryGetValue(snapshot.Id, out var seriesExceptions))
+            {
+                foreach (var exception in seriesExceptions)
+                {
+                    if (exception.IsDeleted)
+                    {
+                        restored.RecurrenceJson = RecurrenceRuleHelper.AddExDate(
+                            restored.RecurrenceJson, exception.OriginalStart!.Value, restored.IsAllDay);
+                    }
+                    hardDeleteIds.Add(exception.Id);
+                }
+            }
+
             restored.IsDirty = true;
             restored.LastSyncedAt = null;
             writes.Add(restored);
@@ -183,6 +307,8 @@ public sealed partial class MainViewModel
                 hardDeleteIds.Add(id);
             }
         }
+
+        hardDeleteIds.UnionWith(movedSeriesSourceTombstones);
 
         var createdIdSet = operation.CreatedEventIds.ToHashSet(StringComparer.Ordinal);
         // Recurrence splits record the new parent before its children. Process in reverse
@@ -211,11 +337,11 @@ public sealed partial class MainViewModel
             if (!current.IsDeleted && !string.IsNullOrWhiteSpace(current.GoogleEventId))
             {
                 var tombstone = UndoService.Clone(current);
-                tombstone.Id = Guid.NewGuid().ToString("N");
                 tombstone.IsDeleted = true;
                 tombstone.IsDirty = true;
                 tombstone.LastSyncedAt = null;
                 writes.Add(tombstone);
+                continue;
             }
 
             hardDeleteIds.Add(createdId);
@@ -348,9 +474,22 @@ public sealed partial class MainViewModel
         ICollection<SyncCreateOperation>? createOperations = null)
     {
         if (original is null
-            || string.IsNullOrWhiteSpace(original.GoogleEventId)
             || string.Equals(original.CalendarId, candidate.CalendarId, StringComparison.Ordinal))
         {
+            return [candidate];
+        }
+
+        if (string.IsNullOrWhiteSpace(original.GoogleEventId))
+        {
+            if (!candidate.IsRecurrenceException)
+            {
+                candidate.GoogleEventId = null;
+                candidate.LastSyncedGoogleEtag = null;
+                candidate.LastSyncedAt = null;
+                createOperations?.Add(SyncCreateOperation.CreatePending(
+                    candidate, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(candidate))));
+            }
+
             return [candidate];
         }
 

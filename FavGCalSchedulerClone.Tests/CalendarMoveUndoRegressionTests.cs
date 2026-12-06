@@ -162,17 +162,372 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
         {
             await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.AllEvents);
             var result = await sync.SyncAsync(settings);
-            Assert.True(result.Failed == 0, $"Synthetic series move sync failed: {result.Message}; API={string.Join(",", api.Operations)}");
+            var moveDiagnostics = await sync.LoadDiagnosticsAsync(settings);
+            Assert.True(result.Failed == 0, $"Synthetic series move sync failed: {result.Message}; API={string.Join(",", api.Operations)}; {string.Join(" | ", moveDiagnostics.Failures.Select(item => $"{item.LocalId}:{item.CalendarId}:{item.Operation}:{item.Direction}:{item.FailureCategory}:{item.Title}:{item.FailureReason}:{item.ExceptionMessage}:{item.GoogleErrorMessage}"))}");
 
             Assert.Empty(api.Events["A"]);
             var destinationEvents = api.Events["B"].Values.ToArray();
             Assert.Equal(2, destinationEvents.Length);
-            Assert.Contains(destinationEvents, item => item.Recurrence?.Count == 1);
+            Assert.Contains(destinationEvents, item => item.Recurrence?.Any(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)) == true);
             var movedException = Assert.Single(destinationEvents, item => item.Summary == "Moved occurrence");
             Assert.Null(movedException.RecurringEventId);
             Assert.Null(movedException.OriginalStartTime);
             Assert.Contains(api.Operations, item => item.StartsWith("delete-if-match:A:remote-series-exception", StringComparison.Ordinal));
             Assert.Contains(api.Operations, item => item.StartsWith("insert:B:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task MoveRecurringSeries_PreservesExceptionsAndDeletedOccurrenceAcrossRetry()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        await repository.SaveSettingsAsync(settings);
+        var api = new CalendarMoveApi();
+        var master = new CalendarEvent
+        {
+            Id = "series-with-cancelled-instance",
+            CalendarId = "A",
+            GoogleEventId = "remote-series-with-cancelled-instance",
+            LastSyncedGoogleEtag = "etag-series-with-cancelled-instance",
+            Title = "Series",
+            Start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9)),
+            End = new DateTimeOffset(2026, 8, 24, 10, 0, 0, TimeSpan.FromHours(9)),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=4\"]",
+            LastSyncedAt = DateTimeOffset.Now.AddMinutes(-5)
+        };
+        var movedException = new CalendarEvent
+        {
+            Id = "series-active-exception",
+            CalendarId = "A",
+            GoogleEventId = "remote-series-active-exception",
+            LastSyncedGoogleEtag = "etag-series-active-exception",
+            Title = "Moved occurrence",
+            Start = master.Start.AddDays(1).AddHours(1),
+            End = master.End.AddDays(1).AddHours(1),
+            RecurringParentId = master.Id,
+            RecurringEventId = master.GoogleEventId,
+            OriginalStart = master.Start.AddDays(1),
+            IsRecurrenceException = true,
+            LastSyncedAt = DateTimeOffset.Now.AddMinutes(-5)
+        };
+        var deletedException = new CalendarEvent
+        {
+            Id = "series-deleted-exception",
+            CalendarId = "A",
+            GoogleEventId = "remote-series-deleted-exception",
+            LastSyncedGoogleEtag = "etag-series-deleted-exception",
+            Title = "Cancelled occurrence",
+            Start = master.Start.AddDays(2),
+            End = master.End.AddDays(2),
+            RecurringParentId = master.Id,
+            RecurringEventId = master.GoogleEventId,
+            OriginalStart = master.Start.AddDays(2),
+            IsRecurrenceException = true,
+            IsDeleted = true,
+            LastSyncedAt = DateTimeOffset.Now.AddMinutes(-5)
+        };
+        await repository.UpsertSyncedEventAsync(master);
+        await repository.UpsertSyncedEventAsync(movedException);
+        await repository.UpsertSyncedEventAsync(deletedException);
+        var sourceRangeStart = master.Start.AddDays(-1);
+        var sourceRangeEnd = master.Start.AddDays(5);
+        var sourceExpanded = RecurrenceExpansionService.ExpandForRange(
+            [master, movedException, deletedException], sourceRangeStart, sourceRangeEnd)
+            .Select(item => (item.Start, item.End, item.Title))
+            .OrderBy(item => item.Start)
+            .ToArray();
+
+        var remoteMaster = ToGoogle(master, master.GoogleEventId!, master.LastSyncedGoogleEtag!);
+        remoteMaster.Recurrence = ["RRULE:FREQ=DAILY;COUNT=4"];
+        var remoteMovedException = ToGoogle(movedException, movedException.GoogleEventId!, movedException.LastSyncedGoogleEtag!);
+        remoteMovedException.RecurringEventId = master.GoogleEventId;
+        remoteMovedException.OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = movedException.OriginalStart };
+        var remoteDeletedException = ToGoogle(deletedException, deletedException.GoogleEventId!, deletedException.LastSyncedGoogleEtag!);
+        remoteDeletedException.RecurringEventId = master.GoogleEventId;
+        remoteDeletedException.OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = deletedException.OriginalStart };
+        api.Upsert("A", remoteMaster);
+        api.Upsert("A", remoteMovedException);
+        api.Upsert("A", remoteDeletedException);
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+        await viewModel.InitializeAsync();
+        viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id)));
+        viewModel.EditorCalendarId = "B";
+
+        try
+        {
+            await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.AllEvents);
+            api.FailInsertSummary = "Moved occurrence";
+            var interrupted = await sync.SyncAsync(settings);
+            Assert.True(interrupted.Failed > 0, "The synthetic first destination insert should fail to exercise durable retry.");
+
+            var localAfterInterruption = await repository.LoadAllEventsAsync(includeDeleted: true);
+            Assert.Contains(localAfterInterruption, item => item.CalendarId == "B" && item.IsRecurringMaster && !item.IsDeleted);
+            Assert.Contains(localAfterInterruption, item => item.CalendarId == "B" && item.Title == "Moved occurrence" && !item.IsDeleted);
+            Assert.DoesNotContain(localAfterInterruption, item => item.CalendarId == "B" && item.Title == "Cancelled occurrence" && !item.IsDeleted);
+
+            var unknownOperation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(),
+                item => item.State == SyncCreateOperationState.OutcomeUnknown);
+            var acceptedBeforeResponse = System.Text.Json.JsonSerializer.Deserialize<Event>(unknownOperation.PayloadJson,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            Assert.NotNull(acceptedBeforeResponse);
+            acceptedBeforeResponse!.Id = unknownOperation.OperationId;
+            acceptedBeforeResponse.ETag = "etag-recovered-after-lost-response";
+            api.Upsert(unknownOperation.CalendarId!, acceptedBeforeResponse);
+
+            var retry = await sync.SyncAsync(settings);
+            var retryDiagnostics = await sync.LoadDiagnosticsAsync(settings);
+            Assert.True(retry.Failed == 0,
+                $"Synthetic retry after create reconciliation failed: {retry.Message}; API={string.Join(",", api.Operations)}; {string.Join(" | ", retryDiagnostics.Failures.Select(item => $"{item.LocalId}:{item.CalendarId}:{item.Operation}:{item.Direction}:{item.FailureCategory}:{item.Title}:{item.FailureReason}:{item.ExceptionMessage}:{item.GoogleErrorMessage}"))}");
+            Assert.Empty(api.Events["A"]);
+            var destinationEvents = api.Events["B"].Values.ToArray();
+            var destinationMaster = Assert.Single(destinationEvents, item => item.Recurrence?.Any(line => line.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)) == true);
+            Assert.Contains(destinationMaster.Recurrence!, line => line.StartsWith("EXDATE", StringComparison.OrdinalIgnoreCase)
+                && line.Contains("20260825T000000Z", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(destinationMaster.Recurrence!, line => line.StartsWith("EXDATE", StringComparison.OrdinalIgnoreCase)
+                && line.Contains("20260826T000000Z", StringComparison.OrdinalIgnoreCase));
+            Assert.Single(destinationEvents, item => item.Summary == "Moved occurrence");
+            Assert.DoesNotContain(destinationEvents, item => item.Summary == "Cancelled occurrence");
+
+            var destinationLocal = await repository.LoadEventsAsync(sourceRangeStart, sourceRangeEnd,
+                calendarIds: ["B"]);
+            var destinationExpanded = RecurrenceExpansionService.ExpandForRange(
+                destinationLocal, sourceRangeStart, sourceRangeEnd)
+                .Select(item => (item.Start, item.End, item.Title))
+                .OrderBy(item => item.Start)
+                .ToArray();
+            Assert.Equal(sourceExpanded, destinationExpanded);
+
+            Assert.True(await viewModel.UndoLastChangeAsync());
+            var undoSync = await sync.SyncAsync(settings);
+            var undoDiagnostics = await sync.LoadDiagnosticsAsync(settings);
+            Assert.True(undoSync.Failed == 0,
+                $"Synthetic series move undo failed: {undoSync.Message}; API={string.Join(",", api.Operations)}; {string.Join(" | ", undoDiagnostics.Failures.Select(item => $"{item.LocalId}:{item.CalendarId}:{item.Operation}:{item.Direction}:{item.FailureCategory}:{item.Title}:{item.FailureReason}:{item.ExceptionMessage}:{item.GoogleErrorMessage}"))}");
+            Assert.Empty(api.Events["B"]);
+            Assert.Equal(2, api.Events["A"].Count);
+            var restoredSource = await repository.LoadEventsAsync(sourceRangeStart, sourceRangeEnd,
+                calendarIds: ["A"]);
+            var restoredExpanded = RecurrenceExpansionService.ExpandForRange(
+                restoredSource, sourceRangeStart, sourceRangeEnd)
+                .Select(item => (item.Start, item.End, item.Title))
+                .OrderBy(item => item.Start)
+                .ToArray();
+            Assert.Equal(sourceExpanded, restoredExpanded);
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task LoadSeriesEventsAsync_CalendarScopePreventsRemoteIdCollisionAcrossCalendars()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        await repository.SaveEventAsync(new CalendarEvent
+        {
+            Id = "local-exception-A", CalendarId = "A", RecurringParentId = "local-master-A",
+            RecurringEventId = "same-remote-id", IsRecurrenceException = true
+        });
+        await repository.SaveEventAsync(new CalendarEvent
+        {
+            Id = "local-exception-B", CalendarId = "B", RecurringParentId = "local-master-B",
+            RecurringEventId = "same-remote-id", IsRecurrenceException = true
+        });
+
+        var events = await repository.LoadSeriesEventsAsync("local-master-A", "same-remote-id", "A");
+
+        Assert.Equal(["local-exception-A"], events.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task MoveRecurringSeriesWithException_RejectsConcurrentStartChangeWithoutMutation()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        await repository.SaveSettingsAsync(settings);
+        var master = new CalendarEvent
+        {
+            Id = "series-anchor-guard", CalendarId = "A", GoogleEventId = "remote-series-anchor-guard",
+            LastSyncedGoogleEtag = "etag-anchor-guard", Title = "Anchored series",
+            Start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9)),
+            End = new DateTimeOffset(2026, 8, 24, 10, 0, 0, TimeSpan.FromHours(9)),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]",
+            LastSyncedAt = DateTimeOffset.Now.AddMinutes(-5)
+        };
+        var exception = new CalendarEvent
+        {
+            Id = "series-anchor-exception", CalendarId = "A", GoogleEventId = "remote-series-anchor-exception",
+            LastSyncedGoogleEtag = "etag-anchor-exception", Title = "Override",
+            Start = master.Start.AddDays(1).AddHours(1), End = master.End.AddDays(1).AddHours(1),
+            RecurringParentId = master.Id, RecurringEventId = master.GoogleEventId,
+            OriginalStart = master.Start.AddDays(1), IsRecurrenceException = true,
+            LastSyncedAt = DateTimeOffset.Now.AddMinutes(-5)
+        };
+        await repository.UpsertSyncedEventAsync(master);
+        await repository.UpsertSyncedEventAsync(exception);
+        var api = new CalendarMoveApi();
+        api.Upsert("A", ToGoogle(master, master.GoogleEventId!, master.LastSyncedGoogleEtag!));
+        var remoteMaster = api.Events["A"][master.GoogleEventId!];
+        remoteMaster.Recurrence = ["RRULE:FREQ=DAILY;COUNT=3"];
+        var remoteException = ToGoogle(exception, exception.GoogleEventId!, exception.LastSyncedGoogleEtag!);
+        remoteException.RecurringEventId = master.GoogleEventId;
+        remoteException.OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = exception.OriginalStart };
+        api.Upsert("A", remoteException);
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+        await viewModel.InitializeAsync();
+        viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id)));
+        viewModel.EditorCalendarId = "B";
+        viewModel.StartDate = viewModel.StartDate.AddDays(1);
+        viewModel.EndDate = viewModel.EndDate.AddDays(1);
+
+        try
+        {
+            await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.AllEvents);
+
+            Assert.Contains("元カレンダーに保存したまま", viewModel.Status, StringComparison.Ordinal);
+            Assert.Equal("A", (await repository.FindEventByIdAsync(master.Id))!.CalendarId);
+            Assert.Equal("A", (await repository.FindEventByIdAsync(exception.Id))!.CalendarId);
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync());
+            Assert.Empty(api.Events["B"]);
+            Assert.Equal(2, api.Events["A"].Count);
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public void MoveRecurringSeriesWithException_PreservesDateAndDstRecurrenceSets()
+    {
+        var allDay = new CalendarEvent
+        {
+            Id = "all-day-series", Title = "All day", IsAllDay = true,
+            Start = new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero),
+            End = new DateTimeOffset(2026, 5, 11, 0, 0, 0, TimeSpan.Zero),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=4\",\"EXDATE;VALUE=DATE:20260511\"]"
+        };
+        var allDayMoved = new CalendarEvent
+        {
+            Id = allDay.Id, Title = allDay.Title, IsAllDay = true,
+            Start = allDay.Start, End = allDay.End, RecurrenceJson = allDay.RecurrenceJson
+        };
+        allDayMoved.RecurrenceJson = RecurrenceRuleHelper.AddExDate(
+            allDayMoved.RecurrenceJson, new DateTimeOffset(2026, 5, 12, 0, 0, 0, TimeSpan.Zero), true);
+        var allDayLines = RecurrenceRuleHelper.ParseLines(allDayMoved.RecurrenceJson);
+        Assert.Contains("RRULE:FREQ=DAILY;COUNT=4", allDayLines);
+        Assert.Contains("EXDATE;VALUE=DATE:20260511,20260512", allDayLines);
+        var allDayDates = RecurrenceExpansionService.ExpandForRange([allDayMoved],
+                new DateTimeOffset(2026, 5, 9, 0, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 5, 22, 0, 0, 0, TimeSpan.Zero))
+            .Select(value => value.Start.Date).ToArray();
+        Assert.DoesNotContain(new DateTime(2026, 5, 11), allDayDates);
+        Assert.DoesNotContain(new DateTime(2026, 5, 12), allDayDates);
+
+        var dst = new CalendarEvent
+        {
+            Id = "dst-series", Title = "DST", StartTimeZoneId = "America/New_York", EndTimeZoneId = "America/New_York",
+            Start = new DateTimeOffset(2026, 3, 7, 9, 0, 0, TimeSpan.FromHours(-5)),
+            End = new DateTimeOffset(2026, 3, 7, 10, 0, 0, TimeSpan.FromHours(-5)),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;UNTIL=20260311T130000Z\",\"RDATE:20260312T130000Z\",\"EXDATE;TZID=America/New_York:20260308T090000\"]"
+        };
+        dst.RecurrenceJson = RecurrenceRuleHelper.AddExDate(dst.RecurrenceJson,
+            new DateTimeOffset(2026, 3, 9, 9, 0, 0, TimeSpan.FromHours(-4)), false);
+        var recurrenceWithExceptionDate = dst.RecurrenceJson;
+        dst.RecurrenceJson = RecurrenceRuleHelper.AddExDate(dst.RecurrenceJson,
+            new DateTimeOffset(2026, 3, 9, 9, 0, 0, TimeSpan.FromHours(-4)), false);
+        Assert.Equal(recurrenceWithExceptionDate, dst.RecurrenceJson);
+        var dstLines = RecurrenceRuleHelper.ParseLines(dst.RecurrenceJson);
+        Assert.Contains("RRULE:FREQ=DAILY;UNTIL=20260311T130000Z", dstLines);
+        Assert.Contains("RDATE:20260312T130000Z", dstLines);
+        Assert.Contains("EXDATE;TZID=America/New_York:20260308T090000,20260309T090000", dstLines);
+        var splitExDates = "[\"RRULE:FREQ=DAILY;COUNT=4\",\"EXDATE;TZID=America/New_York:20260308T090000\",\"EXDATE;TZID=America/New_York:20260309T090000\"]";
+        Assert.Equal(splitExDates, RecurrenceRuleHelper.AddExDate(splitExDates,
+            new DateTimeOffset(2026, 3, 9, 9, 0, 0, TimeSpan.FromHours(-4)), false));
+        var dstOccurrences = RecurrenceExpansionService.ExpandForRange([dst],
+                new DateTimeOffset(2026, 3, 6, 0, 0, 0, TimeSpan.FromHours(-5)),
+                new DateTimeOffset(2026, 3, 14, 0, 0, 0, TimeSpan.FromHours(-4)))
+            .ToArray();
+        Assert.DoesNotContain(dstOccurrences, value => value.Start.DateTime == new DateTime(2026, 3, 8, 9, 0, 0));
+        Assert.DoesNotContain(dstOccurrences, value => value.Start.DateTime == new DateTime(2026, 3, 9, 9, 0, 0));
+        Assert.Contains(dstOccurrences, value => value.Start.DateTime == new DateTime(2026, 3, 12, 9, 0, 0));
+    }
+
+    [Fact]
+    public async Task MoveUnsyncedRecurringSeriesWithException_CreatesDestinationMasterAndUndoRestoresSchedule()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        await repository.SaveSettingsAsync(settings);
+        var master = new CalendarEvent
+        {
+            Id = "unsynced-series-master", CalendarId = "A", Title = "Local series",
+            Start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9)),
+            End = new DateTimeOffset(2026, 8, 24, 10, 0, 0, TimeSpan.FromHours(9)),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]", IsDirty = true
+        };
+        var exception = new CalendarEvent
+        {
+            Id = "unsynced-series-exception", CalendarId = "A", Title = "Local override",
+            Start = master.Start.AddDays(1).AddHours(1), End = master.End.AddDays(1).AddHours(1),
+            RecurringParentId = master.Id, OriginalStart = master.Start.AddDays(1),
+            IsRecurrenceException = true, IsDirty = true
+        };
+        await repository.SaveEventAsync(master);
+        await repository.SaveEventAsync(exception);
+        var rangeStart = master.Start.AddDays(-1);
+        var rangeEnd = master.Start.AddDays(5);
+        var expected = RecurrenceExpansionService.ExpandForRange([master, exception], rangeStart, rangeEnd)
+            .Select(item => (item.Start, item.End, item.Title)).OrderBy(item => item.Start).ToArray();
+        var api = new CalendarMoveApi();
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+        await viewModel.InitializeAsync();
+        viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id)));
+        viewModel.EditorCalendarId = "B";
+
+        try
+        {
+            await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.AllEvents);
+            Assert.Equal(2, (await repository.LoadSyncCreateOperationsAsync()).Count);
+            var moved = await sync.SyncAsync(settings);
+            var movedDiagnostics = await sync.LoadDiagnosticsAsync(settings);
+            Assert.True(moved.Failed == 0,
+                $"Unsynced series move failed: {moved.Message}; API={string.Join(",", api.Operations)}; {string.Join(" | ", movedDiagnostics.Failures.Select(item => $"{item.LocalId}:{item.CalendarId}:{item.Operation}:{item.Direction}:{item.FailureCategory}:{item.Title}:{item.FailureReason}:{item.ExceptionMessage}:{item.GoogleErrorMessage}"))}");
+            Assert.Empty(api.Events["A"]);
+            Assert.Equal(2, api.Events["B"].Count);
+            var movedEvents = await repository.LoadEventsAsync(rangeStart, rangeEnd, calendarIds: ["B"]);
+            var actual = RecurrenceExpansionService.ExpandForRange(movedEvents, rangeStart, rangeEnd)
+                .Select(item => (item.Start, item.End, item.Title)).OrderBy(item => item.Start).ToArray();
+            Assert.Equal(expected, actual);
+
+            Assert.True(await viewModel.UndoLastChangeAsync());
+            var undo = await sync.SyncAsync(settings);
+            Assert.Equal(0, undo.Failed);
+            Assert.Empty(api.Events["B"]);
+            Assert.Equal(2, api.Events["A"].Count);
+            var restoredEvents = await repository.LoadEventsAsync(rangeStart, rangeEnd, calendarIds: ["A"]);
+            var restoredException = Assert.Single(restoredEvents, item => item.IsRecurrenceException && !item.IsDeleted);
+            Assert.Equal(master.Id, restoredException.RecurringParentId);
+            var restoredMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
+            Assert.Contains(api.Events["A"].Values, item => string.Equals(
+                item.RecurringEventId,
+                restoredMaster.GoogleEventId,
+                StringComparison.Ordinal));
+            var restored = RecurrenceExpansionService.ExpandForRange(restoredEvents, rangeStart, rangeEnd)
+                .Select(item => (item.Start, item.End, item.Title)).OrderBy(item => item.Start).ToArray();
+            Assert.Equal(expected, restored);
         }
         finally
         {
@@ -220,6 +575,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
             ["B"] = new(StringComparer.Ordinal)
         };
         public List<string> Operations { get; } = [];
+        public string? FailInsertSummary { get; set; }
 
         public void Upsert(string calendarId, Event value) => Events[calendarId][value.Id] = value;
 
@@ -241,6 +597,11 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
         {
             Operations.Add($"insert:{calendarId}:{googleEvent.Id}");
+            if (string.Equals(FailInsertSummary, googleEvent.Summary, StringComparison.Ordinal))
+            {
+                FailInsertSummary = null;
+                throw new IOException("Synthetic destination insert failure.");
+            }
             if (string.IsNullOrWhiteSpace(googleEvent.Id)) googleEvent.Id = $"created-{++_nextId}";
             else _nextId++;
             googleEvent.ETag = $"etag-{++_nextEtag}";
@@ -267,7 +628,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
         public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
         {
             Operations.Add($"delete:{calendarId}:{eventId}:{Events[calendarId].ContainsKey(eventId)}");
-            Events[calendarId].Remove(eventId);
+            DeleteRemoteEventAndInstances(calendarId, eventId);
             return Task.CompletedTask;
         }
 
@@ -278,8 +639,20 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
                 throw new KeyNotFoundException(eventId);
             if (!string.Equals(current.ETag, etag, StringComparison.Ordinal))
                 throw new InvalidOperationException("Synthetic ETag precondition failed.");
-            Events[calendarId].Remove(eventId);
+            DeleteRemoteEventAndInstances(calendarId, eventId);
             return Task.CompletedTask;
+        }
+
+        private void DeleteRemoteEventAndInstances(string calendarId, string eventId)
+        {
+            Events[calendarId].Remove(eventId);
+            foreach (var childId in Events[calendarId].Values
+                .Where(item => string.Equals(item.RecurringEventId, eventId, StringComparison.Ordinal))
+                .Select(item => item.Id)
+                .ToArray())
+            {
+                Events[calendarId].Remove(childId);
+            }
         }
 
         public Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)
@@ -305,7 +678,29 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
             DateTimeOffset timeMax,
             bool showDeleted,
             int maxResults,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<Event>>([]);
+            CancellationToken cancellationToken = default)
+        {
+            if (!Events[calendarId].TryGetValue(recurringEventId, out var remoteMaster))
+            {
+                return Task.FromResult<IReadOnlyList<Event>>([]);
+            }
+
+            var localMaster = GoogleEventMapper.FromGoogleEvent(remoteMaster, calendarId);
+            var targetOriginalStart = timeMin + TimeSpan.FromTicks((timeMax - timeMin).Ticks / 2);
+            var occurrences = RecurrenceExpansionService.ExpandForRange(
+                [localMaster], timeMin.AddDays(-1), timeMax.AddDays(1));
+            var instances = occurrences
+                .Where(item => item.Start.UtcTicks == targetOriginalStart.UtcTicks)
+                .Select(item =>
+                {
+                    var instance = ToGoogle(item, $"{recurringEventId}-instance-{item.Start.UtcTicks}", $"instance-etag-{++_nextEtag}");
+                    instance.RecurringEventId = recurringEventId;
+                    instance.OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = item.Start, TimeZone = item.StartTimeZoneId };
+                    Events[calendarId][instance.Id] = instance;
+                    return instance;
+                })
+                .ToArray();
+            return Task.FromResult<IReadOnlyList<Event>>(instances);
+        }
     }
 }

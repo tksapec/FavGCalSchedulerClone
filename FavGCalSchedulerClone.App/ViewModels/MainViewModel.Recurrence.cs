@@ -49,13 +49,22 @@ public sealed partial class MainViewModel
             recurrenceScope.Value,
             isDelete: false,
             targetCalendarId: candidate.CalendarId);
-        IReadOnlyList<string> createdEventIds = recurrenceScope.Value switch
+        IReadOnlyList<string> createdEventIds;
+        try
         {
-            RecurrenceEditScope.ThisOccurrence => await SaveSingleOccurrenceAsync(candidate),
-            RecurrenceEditScope.ThisAndFollowing => await SaveThisAndFollowingAsync(candidate),
-            RecurrenceEditScope.AllEvents => await SaveEntireSeriesAsync(candidate),
-            _ => []
-        };
+            createdEventIds = recurrenceScope.Value switch
+            {
+                RecurrenceEditScope.ThisOccurrence => await SaveSingleOccurrenceAsync(candidate),
+                RecurrenceEditScope.ThisAndFollowing => await SaveThisAndFollowingAsync(candidate),
+                RecurrenceEditScope.AllEvents => await SaveEntireSeriesAsync(candidate),
+                _ => []
+            };
+        }
+        catch (UnsupportedRecurringSeriesMoveException ex)
+        {
+            Status = ex.Message;
+            return;
+        }
         CaptureUndo("繰り返し予定編集", undoSnapshots, createdEventIds);
 
         await RefreshCalendarAsync();
@@ -169,20 +178,53 @@ public sealed partial class MainViewModel
             return [];
         }
 
+        var seriesChildren = await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId, master.CalendarId);
+        var exceptions = seriesChildren.Where(child => child.IsRecurrenceException).ToArray();
+        var recurrenceAnchorChanged = !target.Start.EqualsExact(master.Start)
+            || target.IsAllDay != master.IsAllDay
+            || !string.Equals(target.StartTimeZoneId, master.StartTimeZoneId, StringComparison.Ordinal);
+        if (exceptions.Length > 0 && recurrenceAnchorChanged)
+        {
+            throw new UnsupportedRecurringSeriesMoveException(
+                "例外予定を含む繰り返しシリーズは、開始日時・タイムゾーン・日付形式を同時に変更して別カレンダーへ移動できません。予定は元カレンダーに保存したままです。日時変更を取り消して移動してください。");
+        }
+
+        foreach (var exception in exceptions)
+        {
+            if (exception.OriginalStart is null)
+            {
+                throw new InvalidOperationException("繰り返し例外の元日時を確認できないため、シリーズを別カレンダーへ移動できません。予定を再読み込みして確認してください。");
+            }
+
+            // The destination master keeps the recurrence rule. Exclude every source
+            // exception's original slot so active exceptions do not appear twice and
+            // cancelled exceptions are not resurrected by the destination series.
+            target.RecurrenceJson = RecurrenceRuleHelper.AddExDate(
+                target.RecurrenceJson, exception.OriginalStart.Value, target.IsAllDay);
+        }
+
         var createOperations = new List<SyncCreateOperation>();
         var writes = PrepareCalendarMoveWrites(target, master, createOperations).ToList();
+        var hardDeleteIds = new List<string>();
         var createdExceptionIds = new List<string>();
-        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId))
+        foreach (var child in exceptions)
         {
-            if (!child.IsRecurrenceException)
+            if (string.IsNullOrWhiteSpace(child.GoogleEventId))
+            {
+                hardDeleteIds.Add(child.Id);
+            }
+            else
+            {
+                var oldOccurrence = CloneEventForEditing(child);
+                oldOccurrence.IsDeleted = true;
+                oldOccurrence.IsDirty = true;
+                writes.Add(oldOccurrence);
+            }
+
+            if (child.IsDeleted)
             {
                 continue;
             }
-
-            var oldOccurrence = CloneEventForEditing(child);
-            oldOccurrence.IsDeleted = true;
-            oldOccurrence.IsDirty = true;
-            writes.Add(oldOccurrence);
 
             var movedChild = CloneEventForEditing(child);
             movedChild.Id = Guid.NewGuid().ToString("N");
@@ -195,7 +237,6 @@ public sealed partial class MainViewModel
             movedChild.RecurringEventId = null;
             movedChild.OriginalStart = null;
             movedChild.RecurrenceJson = null;
-            movedChild.IsDeleted = false;
             movedChild.IsDirty = true;
             writes.Add(movedChild);
             createOperations.Add(SyncCreateOperation.CreatePending(movedChild,
@@ -203,7 +244,8 @@ public sealed partial class MainViewModel
             createdExceptionIds.Add(movedChild.Id);
         }
 
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, createOperations: createOperations);
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, hardDeleteIds,
+            createOperations: createOperations);
         SelectedEvent = target;
         return createdExceptionIds;
     }
@@ -260,7 +302,7 @@ public sealed partial class MainViewModel
         writes.Add(future);
         createdIds.Add(future.Id);
 
-        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId))
+        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId, master.CalendarId))
         {
             if (!child.IsRecurrenceException || child.OriginalStart is null || child.OriginalStart < splitStart)
             {
@@ -376,7 +418,7 @@ public sealed partial class MainViewModel
             writes.Add(deletedMaster);
         }
 
-        foreach (var child in await _repository.LoadSeriesEventsAsync(master?.Id ?? SelectedEvent.RecurringParentId, master?.GoogleEventId ?? SelectedEvent.RecurringEventId))
+        foreach (var child in await _repository.LoadSeriesEventsAsync(master?.Id ?? SelectedEvent.RecurringParentId, master?.GoogleEventId ?? SelectedEvent.RecurringEventId, master?.CalendarId ?? SelectedEvent.CalendarId))
         {
             var deletedChild = CloneEventForEditing(child);
             deletedChild.IsDeleted = true;
@@ -425,7 +467,7 @@ public sealed partial class MainViewModel
         masterWrite.IsDirty = true;
         writes.Add(masterWrite);
 
-        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId))
+        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId, master.CalendarId))
         {
             if (child.OriginalStart is not null && child.OriginalStart >= splitStart)
             {
@@ -484,7 +526,7 @@ public sealed partial class MainViewModel
         }
 
         var snapshots = new List<CalendarEvent> { UndoService.Clone(master) };
-        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId))
+        foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId, master.CalendarId))
         {
             if (movesEntireSeriesToAnotherCalendar
                 || affectsEntireSeries
@@ -513,7 +555,7 @@ public sealed partial class MainViewModel
         if (!string.IsNullOrWhiteSpace(selectedEvent.RecurringEventId))
         {
             return _storedEvents.FirstOrDefault(item => item.GoogleEventId == selectedEvent.RecurringEventId && item.IsRecurringMaster)
-                ?? (await _repository.LoadSeriesEventsAsync(null, selectedEvent.RecurringEventId)).FirstOrDefault(item => item.IsRecurringMaster);
+                ?? (await _repository.LoadSeriesEventsAsync(null, selectedEvent.RecurringEventId, selectedEvent.CalendarId)).FirstOrDefault(item => item.IsRecurringMaster);
         }
 
         return null;
@@ -603,4 +645,6 @@ public sealed partial class MainViewModel
         // silently applying the machine-local zone.
         return new DateTimeOffset(DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified), preferredOffset);
     }
+
+    private sealed class UnsupportedRecurringSeriesMoveException(string message) : Exception(message);
 }

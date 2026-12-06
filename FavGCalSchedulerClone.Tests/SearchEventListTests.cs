@@ -8,6 +8,7 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class SearchEventListTests : IDisposable
 {
     private readonly TestTempDirectory _temporaryFiles = new("renewal-search-event-list");
+    private readonly List<MainViewModel> _viewModels = [];
 
     [Fact]
     public async Task SearchEventsAsync_FiltersSchedulesAndTodos()
@@ -16,7 +17,7 @@ public sealed class SearchEventListTests : IDisposable
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("schedule", isTodo: false));
         await repository.SaveEventAsync(Event("todo", isTodo: true));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
 
         var all = await viewModel.SearchEventsAsync(new EventListFilter("", EventKindFilter.All, EventSearchRange.Year, new DateTime(2026, 1, 1)));
         var schedules = await viewModel.SearchEventsAsync(new EventListFilter("", EventKindFilter.Schedule, EventSearchRange.Year, new DateTime(2026, 1, 1)));
@@ -36,7 +37,7 @@ public sealed class SearchEventListTests : IDisposable
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("this year", isTodo: false, start: new DateTimeOffset(2026, 5, 1, 9, 0, 0, TimeSpan.Zero)));
         await repository.SaveEventAsync(Event("next year", isTodo: false, start: new DateTimeOffset(2027, 5, 1, 9, 0, 0, TimeSpan.Zero)));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
 
         var result = await viewModel.SearchEventsAsync(new EventListFilter("", EventKindFilter.All, EventSearchRange.Year, new DateTime(2026, 5, 31)));
 
@@ -51,7 +52,7 @@ public sealed class SearchEventListTests : IDisposable
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("inside", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
         await repository.SaveEventAsync(Event("outside", isTodo: false, start: new DateTimeOffset(2026, 6, 1, 9, 0, 0, TimeSpan.Zero)));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
 
         var result = await viewModel.SearchEventsAsync(new EventListFilter(
             "",
@@ -94,7 +95,7 @@ public sealed class SearchEventListTests : IDisposable
             Start = new DateTimeOffset(2026, 5, 11, 9, 0, 0, TimeSpan.Zero),
             End = new DateTimeOffset(2026, 5, 11, 10, 0, 0, TimeSpan.Zero)
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
 
         var result = await viewModel.SearchEventsAsync(new EventListFilter(
             "Series title", EventKindFilter.All, EventSearchRange.Custom, new DateTime(2026, 5, 10),
@@ -112,7 +113,7 @@ public sealed class SearchEventListTests : IDisposable
         var preselected = Event("preselected", isTodo: false, start: new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero));
         await repository.SaveEventAsync(preselected);
         await repository.SaveEventAsync(Event("other", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
         viewModel.CurrentMonth = new DateTime(2026, 5, 1);
         await viewModel.InitializeAsync();
         viewModel.SelectEvent(preselected, selectEventDay: false);
@@ -131,7 +132,7 @@ public sealed class SearchEventListTests : IDisposable
         var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("target", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
         viewModel.CurrentMonth = new DateTime(2026, 5, 1);
 
         await viewModel.RunCurrentYearSearchAsync();
@@ -152,7 +153,7 @@ public sealed class SearchEventListTests : IDisposable
         var repository = CreateRepository();
         await repository.InitializeAsync();
         await repository.SaveEventAsync(Event("target", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = CreateViewModel(repository);
         viewModel.CurrentMonth = new DateTime(2026, 5, 1);
 
         await viewModel.RunCurrentYearSearchAsync();
@@ -173,10 +174,8 @@ public sealed class SearchEventListTests : IDisposable
     {
         var repository = CreateRepository();
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
-        {
-            CurrentViewMode = CalendarViewMode.Week
-        };
+        var viewModel = CreateViewModel(repository);
+        viewModel.CurrentViewMode = CalendarViewMode.Week;
 
         await viewModel.RunCurrentYearSearchAsync();
         viewModel.CurrentViewMode = CalendarViewMode.Day;
@@ -191,13 +190,12 @@ public sealed class SearchEventListTests : IDisposable
     {
         var directory = Path.Combine(_temporaryFiles.RootPath, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(directory);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
-            {
-                CurrentViewMode = CalendarViewMode.Week
-            };
+            viewModel = CreateViewModel(repository);
+            viewModel.CurrentViewMode = CalendarViewMode.Week;
 
             await Assert.ThrowsAnyAsync<Exception>(() => viewModel.RunCurrentYearSearchAsync());
 
@@ -206,6 +204,10 @@ public sealed class SearchEventListTests : IDisposable
         }
         finally
         {
+            if (viewModel is not null)
+            {
+                await viewModel.StopAndDrainForShutdownAsync();
+            }
             Directory.Delete(directory, recursive: true);
         }
     }
@@ -217,15 +219,14 @@ public sealed class SearchEventListTests : IDisposable
         Directory.CreateDirectory(directory);
         var databasePath = Path.Combine(directory, "calendar.db");
         CalendarRepository? repository = null;
+        MainViewModel? viewModel = null;
         try
         {
             repository = new CalendarRepository(databasePath);
             await repository.InitializeAsync();
             await repository.SaveEventAsync(Event("2026 target", isTodo: false, start: new DateTimeOffset(2026, 5, 15, 9, 0, 0, TimeSpan.Zero)));
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
-            {
-                CurrentMonth = new DateTime(2026, 5, 1)
-            };
+            viewModel = CreateViewModel(repository);
+            viewModel.CurrentMonth = new DateTime(2026, 5, 1);
 
             await viewModel.RunCurrentYearSearchAsync();
             Assert.Equal("2026年の検索結果", viewModel.SearchResultsScopeText);
@@ -248,6 +249,10 @@ public sealed class SearchEventListTests : IDisposable
         }
         finally
         {
+            if (viewModel is not null)
+            {
+                await viewModel.StopAndDrainForShutdownAsync();
+            }
             if (repository is not null)
             {
                 await repository.BeginMaintenanceAsync();
@@ -280,8 +285,23 @@ public sealed class SearchEventListTests : IDisposable
         };
     }
 
-    public void Dispose() => _temporaryFiles.Dispose();
+    public void Dispose()
+    {
+        foreach (var viewModel in _viewModels)
+        {
+            viewModel.StopAndDrainForShutdownAsync().GetAwaiter().GetResult();
+        }
+
+        _temporaryFiles.Dispose();
+    }
 
     private CalendarRepository CreateRepository() =>
         new(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+
+    private MainViewModel CreateViewModel(CalendarRepository repository)
+    {
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
 }

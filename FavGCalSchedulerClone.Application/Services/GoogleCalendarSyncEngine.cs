@@ -2042,12 +2042,20 @@ public class GoogleCalendarSyncEngine
                 return SyncPushOutcome.DeletedEvent;
             }
 
-            await DeleteEventConditionallyAsync(
-                client,
-                calendarId,
-                remoteEventId,
-                plannedRemoteEvent?.ETag ?? localEvent.LastSyncedGoogleEtag,
-                cancellationToken);
+            try
+            {
+                await DeleteEventConditionallyAsync(
+                    client,
+                    calendarId,
+                    remoteEventId,
+                    plannedRemoteEvent?.ETag ?? localEvent.LastSyncedGoogleEtag,
+                    cancellationToken);
+            }
+            catch (Exception ex) when (IsNotFound(ex))
+            {
+                // Deleting a recurring master may also remove this exception remotely.
+                // The absent occurrence already satisfies the local tombstone's intent.
+            }
             await _repository.MarkSyncedAsync(localEvent, remoteEventId);
             return SyncPushOutcome.DeletedEvent;
         }

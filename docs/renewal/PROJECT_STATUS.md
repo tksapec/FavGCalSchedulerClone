@@ -1,4 +1,11 @@
-# Phase 10C Windows受入・失敗解消 (2026-12-06)
+# Phase 10D Windows受入の重点レビュー・検証 (2026-12-06)
+
+- 指示書 `renewal/instructions` @ `18c98b7c7ecaf1de76eed517e4357b81f7d0f722` を参照。作業開始基準 `renewal/develop` @ `fb5115949897d6623a7b41f52a270b4363cba061`。同一Windowsアカウント/worktreeを継続。
+- 繰り返しseries calendar移動で、削除済み発生の復活/active例外の重複、異calendar例外混入、未同期series create intent不足、部分同期後のUndo、TZID EXDATEの書式、例外cascade delete 404を修正・回帰確認。Undoは同期状態未確定時に副作用なしで拒否し、確定後はactive exceptionを元seriesへ再接続。
+- Windows Debug/Release tests各1037/1037、Core Debug/Release各555/555、全て0失敗/0skip。Release solution build成功、NU1510 warning 1件。FDD/SCDは隔離出力へ再生成、manifest/SHA256SUMS全payload検証成功、unknown NuGet license 0、application license未宣言。PowerShell license fixture成功。GUI/Computer Use/実OAuth/API/配布exe起動は未実施。
+- 結果資料と回帰・独立レビューの詳細: `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。TRX/artifactは `%USERPROFILE%\.codex\toolchains\phase10d-results` / `phase10d-artifacts` (repository外)。GitHub Actionsは起動しない。Phase 10D成果は指定branchへのcommit/push後、ChatGPT最終レビュー待ちで停止する。
+
+## Phase 10C Windows受入・失敗解消 (2026-12-06)
 
 - 作業対象: `renewal/develop` @ `144173e9626957d77731919adb8234a4451de19b` からの未コミット差分を保全して継続。成果commit `73183dc7a0509702eee56171f78be436c749898a` はpush済みで、remote SHA一致を確認。
 - 受入モードの隔離境界・通常起動/OAuth非回帰、終了時task drain、同期/Undo、UI Automation peer生成等を修正・回帰確認。初回Windows suite 999/1030 pass・31 failから原因別修正し、Windows Debug/Release suiteは各1032/1032 pass、Core Debug/Release suiteは各555/555 pass。再帰シリーズ例外予定の移動欠陥は独立レビューで発見後、修正とsynthetic sync回帰を追加。

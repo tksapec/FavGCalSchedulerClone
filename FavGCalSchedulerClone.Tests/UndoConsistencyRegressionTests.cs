@@ -205,6 +205,7 @@ public sealed class UndoConsistencyRegressionTests
     public async Task CutPaste_Undo_PreservesRemoteLinkUpdatedAfterCutSnapshot()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -214,7 +215,7 @@ public sealed class UndoConsistencyRegressionTests
             source.LastSyncedGoogleEtag = "etag-before-cut";
             source.IsDirty = false;
             await repository.UpsertSyncedEventAsync(source);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(source.Id)));
             viewModel.CutSelectedEventLabel();
@@ -238,6 +239,10 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null)
+            {
+                await viewModel.StopAndDrainForShutdownAsync();
+            }
             CleanupDatabase(dbPath);
         }
     }

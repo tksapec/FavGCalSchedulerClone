@@ -104,11 +104,10 @@ internal static class CalendarRepositoryAtomicWriter
                     await UpsertAsync(connection, transaction, calendarEvent, cancellationToken);
                     if (operationsByEventId.TryGetValue(calendarEvent.Id, out var operation))
                     {
-                        var isLinkedCalendarMove = existing is not null
-                            && !string.IsNullOrWhiteSpace(existing.GoogleEventId)
+                        var isCalendarMove = existing is not null
                             && !string.Equals(existing.CalendarId, calendarEvent.CalendarId, StringComparison.Ordinal)
                             && string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId);
-                        if (existing is not null && !isLinkedCalendarMove
+                        if (existing is not null && !isCalendarMove
                             || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
                             || calendarEvent.IsDeleted || calendarEvent.IsRecurrenceException || !calendarEvent.IsDirty
                             || operation.State != SyncCreateOperationState.PendingBinding

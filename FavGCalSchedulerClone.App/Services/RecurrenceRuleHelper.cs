@@ -521,6 +521,8 @@ internal static class RecurrenceRuleHelper
             ? originalStart.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
             : originalStart.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
 
+        var firstExDateIndex = -1;
+        string? firstExDateValue = null;
         for (var i = 0; i < lines.Count; i++)
         {
             if (!lines[i].StartsWith("EXDATE", StringComparison.OrdinalIgnoreCase))
@@ -528,17 +530,57 @@ internal static class RecurrenceRuleHelper
                 continue;
             }
 
-            if (lines[i].Contains(exDateValue, StringComparison.OrdinalIgnoreCase))
+            firstExDateIndex = firstExDateIndex < 0 ? i : firstExDateIndex;
+            var separatorIndex = lines[i].IndexOf(':');
+            var header = separatorIndex >= 0 ? lines[i][..separatorIndex] : lines[i];
+            var timeZoneId = TryGetPropertyParameter(header, "TZID");
+            var existingValue = separatorIndex >= 0 ? lines[i][(separatorIndex + 1)..] : string.Empty;
+            var usesUtcValues = string.IsNullOrWhiteSpace(timeZoneId)
+                && existingValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Any(value => value.EndsWith("Z", StringComparison.OrdinalIgnoreCase));
+            var valueToAppend = FormatExDateValue(originalStart, isAllDay, timeZoneId, usesUtcValues, exDateValue);
+            firstExDateValue ??= valueToAppend;
+
+            if (existingValue.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Contains(valueToAppend, StringComparer.OrdinalIgnoreCase))
             {
                 return SerializeLines(lines);
             }
+        }
 
-            lines[i] = $"{lines[i]},{exDateValue}";
+        if (firstExDateIndex >= 0)
+        {
+            lines[firstExDateIndex] = $"{lines[firstExDateIndex]},{firstExDateValue}";
             return SerializeLines(lines);
         }
 
         lines.Add(isAllDay ? $"EXDATE;VALUE=DATE:{exDateValue}" : $"EXDATE:{exDateValue}");
         return SerializeLines(lines);
+    }
+
+    private static string FormatExDateValue(
+        DateTimeOffset originalStart,
+        bool isAllDay,
+        string? timeZoneId,
+        bool usesUtcValues,
+        string defaultValue)
+    {
+        if (isAllDay)
+        {
+            return defaultValue;
+        }
+
+        if (!string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            var timeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            return TimeZoneInfo.ConvertTime(originalStart, timeZone)
+                .ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture);
+        }
+
+        // Preserve a floating/local EXDATE list's value convention.
+        return usesUtcValues
+            ? defaultValue
+            : originalStart.DateTime.ToString("yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture);
     }
 
     private static IEnumerable<DateTimeOffset> ExpandDaily(

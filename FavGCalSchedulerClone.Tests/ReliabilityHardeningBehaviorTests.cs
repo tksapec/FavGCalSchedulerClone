@@ -230,7 +230,7 @@ public sealed class ReliabilityHardeningBehaviorTests
     }
 
     [Fact]
-    public async Task SaveCurrentEventAsync_AllEventsCalendarMove_MovesExistingExceptionsAndUndoRestoresThem()
+    public async Task SaveCurrentEventAsync_AllEventsCalendarMove_UndoRefusesUntilTheMoveIsSynced()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
         MainViewModel? viewModel = null;
@@ -280,15 +280,14 @@ public sealed class ReliabilityHardeningBehaviorTests
             Assert.Equal(movedException.Id, movedExceptionIntent.LocalEventId);
             Assert.True(viewModel.CanUndoLastChange);
 
-            Assert.True(await viewModel.UndoLastChangeAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.UndoLastChangeAsync());
 
-            var restoredMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
-            var restoredException = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
-            Assert.Equal("primary", restoredMaster.CalendarId);
-            Assert.Equal("primary", restoredException.CalendarId);
-            Assert.False(restoredException.IsDeleted);
-            Assert.Equal(master.Id, restoredException.RecurringParentId);
-            Assert.Null(await repository.FindEventByIdAsync(movedException.Id));
+            var pendingMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
+            var pendingSourceException = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
+            Assert.Equal("destination", pendingMaster.CalendarId);
+            Assert.Equal("primary", pendingSourceException.CalendarId);
+            Assert.True(pendingSourceException.IsDeleted);
+            Assert.NotNull(await repository.FindEventByIdAsync(movedException.Id));
         }
         finally
         {

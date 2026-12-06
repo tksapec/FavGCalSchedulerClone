@@ -67,7 +67,7 @@ public interface IEventRepository
     Task<CalendarEvent?> FindEventByGoogleEventIdAsync(string calendarId, string? googleEventId);
     Task<CalendarEvent?> FindDuplicateEventAsync(CalendarEvent calendarEvent);
     Task<CalendarEvent?> FindMasterByIdAsync(string? id);
-    Task<IReadOnlyList<CalendarEvent>> LoadSeriesEventsAsync(string? recurringParentId, string? recurringEventId);
+    Task<IReadOnlyList<CalendarEvent>> LoadSeriesEventsAsync(string? recurringParentId, string? recurringEventId, string? calendarId = null);
     Task SaveEventAsync(CalendarEvent calendarEvent);
     Task UpsertSyncedEventAsync(CalendarEvent calendarEvent);
     Task MarkSyncedAsync(CalendarEvent calendarEvent, string? googleEventId = null, string? lastSyncedGoogleEtag = null);
