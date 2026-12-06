@@ -1,6 +1,6 @@
 # Phase 10C Windows受入・失敗解消 (2026-12-06)
 
-- 作業対象: `renewal/develop` @ `144173e9626957d77731919adb8234a4451de19b` からの未コミット差分を保全して継続。Phase 10C作業ツリーの最新検証SHA/commitは作業結果追記を参照。
+- 作業対象: `renewal/develop` @ `144173e9626957d77731919adb8234a4451de19b` からの未コミット差分を保全して継続。成果commit `73183dc7a0509702eee56171f78be436c749898a` はpush済みで、remote SHA一致を確認。
 - 受入モードの隔離境界・通常起動/OAuth非回帰、終了時task drain、同期/Undo、UI Automation peer生成等を修正・回帰確認。初回Windows suite 999/1030 pass・31 failから原因別修正し、Windows Debug/Release suiteは各1032/1032 pass、Core Debug/Release suiteは各555/555 pass。再帰シリーズ例外予定の移動欠陥は独立レビューで発見後、修正とsynthetic sync回帰を追加。
 - Release solution buildとWindows FDD/SCD再発行・manifest/checksum照合、PowerShell license metadata fixtureを確認。NU1510 (ProtectedData framework reference) とアプリLICENSE未宣言の警告を記録。配布物は生成・検査のみで起動していない。
 - 実クライアント秘密情報、OAuth、Google API、実ユーザーデータは未使用。Computer Use/GUI/配布物起動/実運用移行なし。実OAuthとGUI runtime受入は未実施。GitHub Actionsは起動しない。成果を `renewal/develop` へコミット・push後、ChatGPT最終レビュー待ちで停止する。

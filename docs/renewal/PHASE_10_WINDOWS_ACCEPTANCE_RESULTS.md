@@ -12,6 +12,7 @@
 - NuGet NU1510は`FavGCalSchedulerClone.App.csproj` およびWPF temporary projectで`System.Security.Cryptography.ProtectedData`について出力される。SDKがframework経由で自動参照可能と警告するが依存削除はせず、既存暗号化互換を優先して残した。Release build 0 errors。残存警告は記録して継続。
 - Windows application/test runnerはAppPaths acceptance opt-in / temp root / namespaced IPC / Google write-denial boundaryを合成テストで検証した。通常モード既存scope/pathは維持。実profileのGUI起動、DPAPIの実画面導線、Windows ACLを別ユーザーで拒否する試験、DPI/IME/high-contrast/通知/tray/UIA実画面、FDD/SCD exe起動は未実施。これらはGUIまたは実資格情報を必要とし、今回は明示対象外/別承認待ち。
 - 初回31失敗と後続fixture cleanup不具合を `PHASE_10C_FAILURE_DISPOSITION.csv` に個別記録。TRXおよびFDD/SCDは専用toolchains内に保持し、repoへ入れない。生成物と実データ/secretなし。GUI、実OAuth/API、FDD/SCD起動は未実施。Actions、PR、main、instructions branch、実運用移行なし。コミット・push後のremote SHAは本節末尾へ追記する。
+- 完了記録: 成果commit `73183dc7a0509702eee56171f78be436c749898a` を `renewal/develop` へpushし、remote SHA一致を確認。作業tree clean。push commit messageに `[skip ci]` を含め、GitHub Actions workflowは実行しない措置を取った。
 
 
 - 実施日: 2026-12-06 (Asia/Tokyo)
