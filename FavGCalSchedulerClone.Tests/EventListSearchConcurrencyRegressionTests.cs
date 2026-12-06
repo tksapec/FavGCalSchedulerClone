@@ -70,11 +70,11 @@ public sealed class EventListSearchConcurrencyRegressionTests
     public async Task EventListClose_InvalidatesPendingSearchBeforeWindowIsDisposed()
     {
         var source = await File.ReadAllTextAsync(SourcePath());
-        var callbackIndex = source.IndexOf("var invalidatePendingSearch = searchToolbarState.InvalidatePendingSearch;", StringComparison.Ordinal);
-        Assert.True(callbackIndex >= 0);
-        var afterCallback = source[callbackIndex..];
+        var closeInvalidation = source.IndexOf("window.Closing += (_, _) => invalidatePendingSearch();", StringComparison.Ordinal);
+        var disposal = source.IndexOf("window.Closed += (_, _) => searchCoordinator.Dispose();", StringComparison.Ordinal);
 
-        Assert.Contains("window.Closed += (_, _) => searchCoordinator.Dispose();", afterCallback, StringComparison.Ordinal);
+        Assert.True(closeInvalidation >= 0 && disposal >= 0,
+            "Closing must invalidate a pending search and the closed handler must dispose its request coordinator.");
     }
 
     [Fact]

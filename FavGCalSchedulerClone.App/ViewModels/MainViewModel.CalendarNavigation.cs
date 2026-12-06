@@ -206,7 +206,8 @@ public sealed partial class MainViewModel
 
     private void StartRefreshCalendar()
     {
-        _ = RefreshCalendarSafelyAsync(BeginCalendarRefresh(saveDisplayMonth: true, refreshTodos: true));
+        if (Volatile.Read(ref _shutdownRequested) != 0) return;
+        TrackCalendarBackgroundTask(RefreshCalendarSafelyAsync(BeginCalendarRefresh(saveDisplayMonth: true, refreshTodos: true)));
     }
 
     private async Task RefreshCalendarSafelyAsync(CalendarRefreshRequest request)
@@ -560,12 +561,13 @@ public sealed partial class MainViewModel
 
     private void ScheduleCalendarRefreshAfterNavigation()
     {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return;
         var refreshDelay = _navigationRefreshDelayOverride
             ?? (IsMonthView ? MonthNavigationRefreshDelay : NavigationRefreshDelay);
         CancelActiveCalendarRefresh();
         _deferredCalendarRefreshCts?.Cancel();
         _deferredCalendarRefreshCts = new CancellationTokenSource();
-        _ = RefreshCalendarAfterNavigationDelayAsync(_deferredCalendarRefreshCts.Token, refreshDelay);
+        TrackCalendarBackgroundTask(RefreshCalendarAfterNavigationDelayAsync(_deferredCalendarRefreshCts.Token, refreshDelay));
     }
 
     private async Task RefreshCalendarAfterNavigationDelayAsync(CancellationToken cancellationToken, TimeSpan delay)
@@ -774,11 +776,36 @@ public sealed partial class MainViewModel
 
     private void StartCalendarPrefetch(CalendarRefreshRequest request)
     {
+        if (Volatile.Read(ref _shutdownRequested) != 0) return;
         var replacement = CancellationTokenSource.CreateLinkedTokenSource(request.CancellationToken);
         var prior = Interlocked.Exchange(ref _calendarPrefetchCts, replacement);
         prior?.Cancel();
         prior?.Dispose();
-        _ = BuildCalendarPrefetchPipelineAsync(request, replacement.Token);
+        TrackCalendarBackgroundTask(BuildCalendarPrefetchPipelineAsync(request, replacement.Token));
+    }
+
+    internal async Task DrainCalendarBackgroundWorkAsync(CancellationToken cancellationToken = default)
+    {
+        var deferredRefresh = Interlocked.Exchange(ref _deferredCalendarRefreshCts, null);
+        deferredRefresh?.Cancel();
+        deferredRefresh?.Dispose();
+        CancelActiveCalendarRefresh();
+        while (true)
+        {
+            Task[] tasks;
+            lock (_calendarBackgroundTasksSync) tasks = _calendarBackgroundTasks.ToArray();
+            if (tasks.Length == 0) return;
+            await Task.WhenAll(tasks).WaitAsync(cancellationToken);
+        }
+    }
+
+    private void TrackCalendarBackgroundTask(Task task)
+    {
+        lock (_calendarBackgroundTasksSync) _calendarBackgroundTasks.Add(task);
+        _ = task.ContinueWith(completed =>
+        {
+            lock (_calendarBackgroundTasksSync) _calendarBackgroundTasks.Remove(completed);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     internal CalendarPrefetchRequirement GetCalendarPrefetchRequirement(DateTime month)

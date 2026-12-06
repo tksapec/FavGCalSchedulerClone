@@ -149,6 +149,7 @@ public sealed class CalendarCsvServiceTests
         Assert.Equal(imported.UpdatedAt.UtcTicks, operation.LocalRevisionUtcTicks);
         Assert.Equal(imported.CalendarId, operation.LocalCalendarId);
         Assert.True((await repository.FindEventByIdAsync(imported.Id))!.IsDirty);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Theory]
@@ -189,6 +190,7 @@ public sealed class CalendarCsvServiceTests
         Assert.Single(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
         Assert.Equal(expectedIntentCount,
             (await repository.LoadSyncCreateOperationsAsync()).Count);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]

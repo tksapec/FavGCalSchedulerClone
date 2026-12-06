@@ -169,7 +169,9 @@ public sealed partial class MainViewModel
             return [];
         }
 
-        var writes = PrepareCalendarMoveWrites(target, master).ToList();
+        var createOperations = new List<SyncCreateOperation>();
+        var writes = PrepareCalendarMoveWrites(target, master, createOperations).ToList();
+        var createdExceptionIds = new List<string>();
         foreach (var child in await _repository.LoadSeriesEventsAsync(master.Id, master.GoogleEventId))
         {
             if (!child.IsRecurrenceException)
@@ -177,20 +179,33 @@ public sealed partial class MainViewModel
                 continue;
             }
 
+            var oldOccurrence = CloneEventForEditing(child);
+            oldOccurrence.IsDeleted = true;
+            oldOccurrence.IsDirty = true;
+            writes.Add(oldOccurrence);
+
             var movedChild = CloneEventForEditing(child);
+            movedChild.Id = Guid.NewGuid().ToString("N");
             movedChild.CalendarId = target.CalendarId;
             movedChild.GoogleEventId = null;
             movedChild.LastSyncedGoogleEtag = null;
             movedChild.LastSyncedAt = null;
-            movedChild.RecurringParentId = target.Id;
+            movedChild.IsRecurrenceException = false;
+            movedChild.RecurringParentId = null;
             movedChild.RecurringEventId = null;
+            movedChild.OriginalStart = null;
+            movedChild.RecurrenceJson = null;
+            movedChild.IsDeleted = false;
             movedChild.IsDirty = true;
             writes.Add(movedChild);
+            createOperations.Add(SyncCreateOperation.CreatePending(movedChild,
+                System.Text.Json.JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(movedChild))));
+            createdExceptionIds.Add(movedChild.Id);
         }
 
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes);
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, createOperations: createOperations);
         SelectedEvent = target;
-        return [];
+        return createdExceptionIds;
     }
 
     private async Task<IReadOnlyList<string>> SaveThisAndFollowingAsync(CalendarEvent candidate)

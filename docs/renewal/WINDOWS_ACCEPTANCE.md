@@ -1,5 +1,12 @@
 # Windows実機受入手順
 
+## Phase 10C 実績と残項目 (2026-12-06)
+
+- 同一Windowsアカウント上でSDK 10.0.404を専用toolchainsから使用。テストは合成temp root/fixtureを使用し、通常AppData・既存アプリprocess・設定・OAuthを操作していない。
+- Windows-targeted全自動testsの最終結果はPhase 10C結果書に記録。GUI操作、実OAuth/Google接続、配布exe起動はPhase 10Cの指示で対象外。これらをWindows GUI受入完了として扱わない。
+- 安全境界テスト、HTTP/API拒否fake、合成DBのWindows runtime testsと実画面操作は区別する。実運用移行・既存データ移行はChatGPT最終レビュー後の別判断。
+- SDK 10.0.404でWindows Debug/Release suite各1032件、Core Debug/Release各555件が全件成功。FDD/SCDのmanifest/checksum検査も成功。GUI、実OAuth/API、FDD/SCD起動は未実施であり、Windows画面受入は未完了。
+
 Cloudの合成テスト・クロスビルドとWindows実機で確認する操作を分けて記録する。ここに記載する受入れは実施済みを意味しない。実Google Calendar/API、OAuth client secret、ユーザーDBは明示的な別承認がない限り使用しない。
 
 ## 実施前提

@@ -35,7 +35,8 @@ public sealed class BackupService
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(backupZipPath))!);
         var tempZipPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(backupZipPath))!, $"{Path.GetFileName(backupZipPath)}.{Guid.NewGuid():N}.tmp");
-        var tempDatabasePath = Path.Combine(Path.GetTempPath(), $"{Path.GetFileName(databasePath)}.backup-{Guid.NewGuid():N}.tmp");
+        var tempDatabasePath = AppPaths.GetTemporaryFilePath($"{Path.GetFileName(databasePath)}.backup-{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(Path.GetDirectoryName(tempDatabasePath)!);
 
         try
         {

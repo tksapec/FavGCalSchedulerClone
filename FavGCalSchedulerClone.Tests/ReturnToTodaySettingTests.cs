@@ -69,6 +69,7 @@ public sealed class ReturnToTodaySettingTests : IDisposable
 
         Assert.True(viewModel.ReturnToTodayWhenDeactivated);
         Assert.True((await repository.LoadSettingsAsync()).ReturnToTodayWhenDeactivated);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]

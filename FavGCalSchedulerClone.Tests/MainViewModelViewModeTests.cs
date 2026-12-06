@@ -26,6 +26,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         viewModel.CurrentViewMode = CalendarViewMode.Day;
         Assert.True(viewModel.IsDayView);
         Assert.Single(viewModel.VisibleCalendarDays);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -151,6 +152,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         release.SetResult();
         await WaitUntilAsync(() => saveCount == 1);
         await WaitUntilAsync(() => viewModel.SelectedDay?.Date == selectedBaseline.AddMonths(3).Date);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -275,6 +277,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         Assert.Equal("Blue", Assert.Single(current.EventColorSettings).Label);
         Assert.Equal(["primary", "team"], persisted.VisibleCalendarIds);
         Assert.Equal("Blue", Assert.Single(persisted.EventColorSettings).Label);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -470,6 +473,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
 
         await Task.Delay(viewModel.NavigationRefreshDelay + TimeSpan.FromMilliseconds(100));
         Assert.Equal(0, loadCount);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -596,6 +600,38 @@ public sealed class MainViewModelViewModeTests : IDisposable
         await secondPrefetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.False(secondStartedWhileFirstWasBlocked);
+        await viewModel.StopAndDrainForShutdownAsync();
+    }
+
+    [Fact]
+    public async Task ShutdownDrain_HonorsCancellationWhileCalendarPrefetchIsBlocked()
+    {
+        var viewModel = await CreateViewModelAsync();
+        await WaitUntilAsync(() => viewModel.GetCalendarPrefetchRequirement(viewModel.CurrentMonth) == CalendarPrefetchRequirement.None);
+        viewModel.CalendarPrefetchDelay = TimeSpan.Zero;
+        var target = viewModel.CurrentMonth.AddMonths(24);
+        var prefetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePrefetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        viewModel.BeforeLoadCalendarPrefetchDataAsync = (month, _) =>
+        {
+            if (month == target)
+            {
+                prefetchStarted.TrySetResult();
+                return releasePrefetch.Task;
+            }
+
+            return Task.CompletedTask;
+        };
+
+        viewModel.CurrentMonth = target;
+        await prefetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => viewModel.StopAndDrainForShutdownAsync(timeout.Token));
+
+        releasePrefetch.TrySetResult();
+        await viewModel.DrainCalendarBackgroundWorkAsync();
     }
 
     [Fact]
@@ -932,6 +968,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         await Task.Delay(viewModel.NavigationRefreshDelay + TimeSpan.FromMilliseconds(150));
 
         Assert.Equal(0, todoRefreshCount);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -984,6 +1021,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         Assert.Single(viewModel.SelectedDayEvents);
         Assert.Equal("Other date event", viewModel.SelectedDayEvents[0].Title);
         Assert.Equal($"{otherDate:yyyy/MM/dd} を選択しました。", viewModel.Status);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -1132,6 +1170,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         Assert.Equal(new DateTime(2026, 5, 19), viewModel.SelectedEvent?.Start.Date);
         Assert.Equal(new DateTime(2026, 5, 22), viewModel.SelectedEvent?.End.Date);
         Assert.Equal(new DateTime(2026, 5, 20), viewModel.SelectedDay?.Date);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -1253,6 +1292,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         Assert.Equal("月", viewModel.WeekdayHeaders[0]);
         Assert.Equal(DayOfWeek.Monday, viewModel.CalendarDays[0].Date.DayOfWeek);
         Assert.Equal(128 / 255.0, viewModel.WindowOpacity);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     private Task<MainViewModel> CreateViewModelAsync()

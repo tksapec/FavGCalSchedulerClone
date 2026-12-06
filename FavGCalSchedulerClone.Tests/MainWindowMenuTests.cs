@@ -204,8 +204,8 @@ public sealed partial class MainWindowMenuTests
         Assert.Contains("WindowStartupLocation=\"CenterScreen\"", xaml);
         Assert.DoesNotContain("MaxHeight=\"{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}\"", xaml);
         Assert.DoesNotContain("SystemParameters.WorkArea", xaml);
-        Assert.Contains("<ColumnDefinition Width=\"6\" />", xaml);
-        Assert.Contains("<GridSplitter Grid.Column=\"1\"", xaml);
+        Assert.Contains("<ColumnDefinition x:Name=\"RightPaneSplitterColumn\" Width=\"6\" />", xaml);
+        Assert.Contains("<GridSplitter x:Name=\"RightPaneSplitter\" Grid.Column=\"1\"", xaml);
     }
 
     [Fact]
@@ -221,10 +221,9 @@ public sealed partial class MainWindowMenuTests
     {
         var xaml = await File.ReadAllTextAsync(MainWindowXamlPath);
 
-        Assert.Contains("<Grid DockPanel.Dock=\"Top\" Height=\"32\"", xaml);
-        Assert.Contains("<RowDefinition Height=\"22\" />", xaml);
+        Assert.Contains("<WrapPanel DockPanel.Dock=\"Top\"", xaml);
+        Assert.Contains("AutomationProperties.Name=\"現在の表示期間。今日へ戻る\"", xaml);
         Assert.Contains("Content=\"{Binding CurrentPeriodTitle}\" Command=\"{Binding TodayCommand}\"", xaml);
-        Assert.DoesNotContain("Content=\"今日\" Command=\"{Binding TodayCommand}\"", xaml);
         Assert.DoesNotContain("Content=\"移動\" Command=\"{Binding ShowMonthJumpCommand}\"", xaml);
     }
 

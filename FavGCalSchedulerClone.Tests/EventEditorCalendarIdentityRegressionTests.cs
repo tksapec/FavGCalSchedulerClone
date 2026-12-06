@@ -44,6 +44,7 @@ public sealed class EventEditorCalendarIdentityRegressionTests : IDisposable
         Assert.Equal("source-calendar", edited.CalendarId);
         Assert.Equal("remote-source-event", edited.GoogleEventId);
         Assert.Equal("Edited title", edited.Title);
+        await viewModel.StopAndDrainForShutdownAsync();
         var dirty = await repository.LoadDirtyEventsAsync();
         Assert.Single(dirty);
         Assert.Equal(original.Id, dirty[0].Id);
@@ -85,6 +86,7 @@ public sealed class EventEditorCalendarIdentityRegressionTests : IDisposable
         Assert.Equal(GoogleCalendarDefaults.PrimaryCalendarId, edited.CalendarId);
         Assert.Equal("remote-primary-event", edited.GoogleEventId);
         Assert.Equal("Edited title", edited.Title);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     public void Dispose() => _temporaryFiles.Dispose();

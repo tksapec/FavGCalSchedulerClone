@@ -113,7 +113,10 @@ public sealed class ApplicationStartupService : IApplicationStartupService, IDis
 
             try
             {
-                _automaticSyncTimer.Start();
+                if (!AppPaths.IsAcceptanceMode)
+                {
+                    _automaticSyncTimer.Start();
+                }
                 if (_disposed)
                 {
                     _automaticSyncTimer.Stop();

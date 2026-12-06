@@ -38,7 +38,9 @@ public sealed class GoogleCalendarApi : IGoogleCalendarApi
         var secrets = GoogleClientSecrets.FromStream(stream);
         var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
             secrets.Secrets,
-            GoogleCalendarDefaults.CalendarScopes,
+            AppPaths.IsAcceptanceMode
+                ? GoogleCalendarDefaults.AcceptanceCalendarScopes
+                : GoogleCalendarDefaults.CalendarScopes,
             "personal-user",
             cancellationToken,
             new ProtectedFileDataStore(AppPaths.TokenDirectory));

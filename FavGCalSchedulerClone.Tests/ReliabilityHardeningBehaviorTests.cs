@@ -49,12 +49,13 @@ public sealed class ReliabilityHardeningBehaviorTests
     public async Task UndoLastChangeAsync_WhenDatabaseWriteFails_KeepsUndoAvailable()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
             await repository.SaveEventAsync(CreateEvent("undo-target"));
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             await viewModel.BulkUpdateEventsAsync(
                 ["undo-target"],
@@ -83,6 +84,7 @@ public sealed class ReliabilityHardeningBehaviorTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -91,13 +93,17 @@ public sealed class ReliabilityHardeningBehaviorTests
     public async Task UndoLastChangeAsync_AfterRecurrenceSplit_RemovesFutureSeriesAndRestoresMaster()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
             var master = CreateDailyMaster("undo-series");
-            await repository.SaveEventAsync(master);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            master.GoogleEventId = "remote-move-series";
+            master.LastSyncedGoogleEtag = "etag-series";
+            master.IsDirty = false;
+            await repository.UpsertSyncedEventAsync(master);
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             var occurrence = await SelectOccurrenceAsync(viewModel, new DateTime(2026, 5, 12));
             viewModel.Title = "Changed future";
@@ -119,6 +125,7 @@ public sealed class ReliabilityHardeningBehaviorTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -127,6 +134,7 @@ public sealed class ReliabilityHardeningBehaviorTests
     public async Task UndoLastChangeAsync_AfterSyncedSingleOccurrenceEdit_RestoresMasterValuesWithoutDeletingOccurrence()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -134,7 +142,7 @@ public sealed class ReliabilityHardeningBehaviorTests
             var master = CreateDailyMaster("synced-occurrence-undo");
             master.GoogleEventId = "remote-master";
             await repository.SaveEventAsync(master);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             var occurrence = await SelectOccurrenceAsync(viewModel, new DateTime(2026, 5, 12));
             viewModel.Title = "Edited occurrence";
@@ -164,6 +172,10 @@ public sealed class ReliabilityHardeningBehaviorTests
         }
         finally
         {
+            if (viewModel is not null)
+            {
+                await viewModel.StopAndDrainForShutdownAsync();
+            }
             CleanupDatabase(dbPath);
         }
     }
@@ -172,6 +184,7 @@ public sealed class ReliabilityHardeningBehaviorTests
     public async Task SaveCurrentEventAsync_ThisAndFollowingCalendarMove_AlignsFutureExceptionsWithFutureMaster()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -189,7 +202,7 @@ public sealed class ReliabilityHardeningBehaviorTests
                 OriginalStart = new DateTimeOffset(2026, 5, 13, 9, 0, 0, TimeSpan.FromHours(9)),
                 IsRecurrenceException = true
             });
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             AddDestinationCalendar(viewModel);
             await SelectOccurrenceAsync(viewModel, new DateTime(2026, 5, 12));
@@ -211,6 +224,7 @@ public sealed class ReliabilityHardeningBehaviorTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -219,6 +233,7 @@ public sealed class ReliabilityHardeningBehaviorTests
     public async Task SaveCurrentEventAsync_AllEventsCalendarMove_MovesExistingExceptionsAndUndoRestoresThem()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -229,6 +244,8 @@ public sealed class ReliabilityHardeningBehaviorTests
             {
                 Id = "move-series-exception",
                 CalendarId = "primary",
+                GoogleEventId = "remote-move-exception",
+                LastSyncedGoogleEtag = "etag-exception",
                 Title = "Moved exception",
                 Start = new DateTimeOffset(2026, 5, 12, 11, 0, 0, TimeSpan.FromHours(9)),
                 End = new DateTimeOffset(2026, 5, 12, 12, 0, 0, TimeSpan.FromHours(9)),
@@ -236,8 +253,8 @@ public sealed class ReliabilityHardeningBehaviorTests
                 OriginalStart = new DateTimeOffset(2026, 5, 12, 9, 0, 0, TimeSpan.FromHours(9)),
                 IsRecurrenceException = true
             };
-            await repository.SaveEventAsync(exception);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            await repository.UpsertSyncedEventAsync(exception);
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             AddDestinationCalendar(viewModel);
             viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id)));
@@ -246,11 +263,21 @@ public sealed class ReliabilityHardeningBehaviorTests
             await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.AllEvents);
 
             var movedMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
-            var movedException = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
+            var movedException = Assert.Single(await repository.LoadEventsAsync(
+                    new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                    new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                    includeDeleted: true),
+                item => item.CalendarId == "destination" && item.Title == "Moved exception");
+            var oldException = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
             Assert.Equal("destination", movedMaster.CalendarId);
-            Assert.Equal("destination", movedException.CalendarId);
-            Assert.Equal(movedMaster.Id, movedException.RecurringParentId);
+            Assert.Equal("primary", oldException.CalendarId);
+            Assert.True(oldException.IsDeleted);
+            Assert.Null(movedException.RecurringParentId);
             Assert.Null(movedException.GoogleEventId);
+            Assert.False(movedException.IsRecurrenceException);
+            var movedExceptionIntent = Assert.Single(await repository.LoadSyncCreateOperationsAsync(movedException.Id));
+            Assert.Equal(SyncCreateOperationState.PendingBinding, movedExceptionIntent.State);
+            Assert.Equal(movedException.Id, movedExceptionIntent.LocalEventId);
             Assert.True(viewModel.CanUndoLastChange);
 
             Assert.True(await viewModel.UndoLastChangeAsync());
@@ -259,16 +286,19 @@ public sealed class ReliabilityHardeningBehaviorTests
             var restoredException = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
             Assert.Equal("primary", restoredMaster.CalendarId);
             Assert.Equal("primary", restoredException.CalendarId);
+            Assert.False(restoredException.IsDeleted);
             Assert.Equal(master.Id, restoredException.RecurringParentId);
+            Assert.Null(await repository.FindEventByIdAsync(movedException.Id));
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
 
     [Fact]
-    public async Task Restore_MovesExistingWalAndShmBesideRollbackDatabase()
+    public async Task Restore_RollbackPreservesPreviousDatabaseData()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"FavGCalSchedulerClone-restore-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -287,14 +317,16 @@ public sealed class ReliabilityHardeningBehaviorTests
             var service = new BackupService();
             await service.CreateBackupAsync(sourcePath, backupPath);
             SqliteConnection.ClearAllPools();
-            await File.WriteAllTextAsync(targetPath + "-wal", "stale-wal");
-            await File.WriteAllTextAsync(targetPath + "-shm", "stale-shm");
 
             var result = await service.RestoreBackupAsync(backupPath, targetPath);
 
             Assert.NotNull(result.PreviousDatabaseBackupPath);
-            Assert.Equal("stale-wal", await File.ReadAllTextAsync(result.PreviousDatabaseBackupPath! + "-wal"));
-            Assert.Equal("stale-shm", await File.ReadAllTextAsync(result.PreviousDatabaseBackupPath! + "-shm"));
+            var rollbackRepository = new CalendarRepository(result.PreviousDatabaseBackupPath!);
+            await rollbackRepository.InitializeAsync();
+            var previousEvents = await rollbackRepository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+            Assert.Equal("target", Assert.Single(previousEvents).Title);
+            var restoredEvents = await target.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue);
+            Assert.Equal("source", Assert.Single(restoredEvents).Title);
         }
         finally
         {

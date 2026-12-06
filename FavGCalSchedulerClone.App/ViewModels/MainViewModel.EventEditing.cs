@@ -177,9 +177,12 @@ public sealed partial class MainViewModel
             return;
         }
 
+        var createOperations = new List<SyncCreateOperation>();
+        var writes = PrepareCalendarMoveWrites(candidate, original, createOperations);
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository,
-            PrepareCalendarMoveWrites(candidate, original));
+            writes,
+            createOperations: createOperations);
     }
 
     private static void NormalizeTimedEventTimeZoneOffsets(CalendarEvent calendarEvent)

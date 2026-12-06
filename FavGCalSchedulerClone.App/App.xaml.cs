@@ -37,7 +37,31 @@ public partial class App : System.Windows.Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
-        _instanceMutex = new Mutex(initiallyOwned: false, SingleInstanceMutexName);
+        if (!AcceptanceTestLaunchOptions.TryParse(e.Args, out var acceptanceOptions, out var acceptanceError))
+        {
+            base.OnStartup(e);
+            MessageBox.Show(acceptanceError, "受入試験モードを開始できません", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(-1);
+            return;
+        }
+
+        if (acceptanceOptions is not null)
+        {
+            try
+            {
+                AppPaths.ConfigureAcceptanceMode(acceptanceOptions);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                base.OnStartup(e);
+                MessageBox.Show("受入試験用の一時データ領域を準備できません。", "受入試験モードを開始できません", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(-1);
+                return;
+            }
+        }
+
+        base.OnStartup(e);
+        _instanceMutex = new Mutex(initiallyOwned: false, GetSingleInstanceMutexName());
         try
         {
             _ownsInstanceMutex = _instanceMutex.WaitOne(0);
@@ -68,7 +92,6 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         _serviceProvider = CreateServiceProvider();
         _interactionGuard = _serviceProvider.GetRequiredService<IApplicationInteractionGuard>();
@@ -80,6 +103,10 @@ public partial class App : System.Windows.Application
         CreateTrayIcon();
 
         var mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
+        if (AppPaths.IsAcceptanceMode)
+        {
+            mainWindow.Title = "FavGCalSchedulerClone (受入試験)";
+        }
         MainWindow = mainWindow;
         MainWindow.Show();
         _activationServer = new SingleInstanceActivationServer(
@@ -135,9 +162,17 @@ public partial class App : System.Windows.Application
     {
         var userIdentity = WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
         var sessionId = Process.GetCurrentProcess().SessionId;
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{userIdentity}|{sessionId}"));
+        var instanceId = AppPaths.AcceptanceInstanceId;
+        var identity = instanceId is null
+            ? $"{userIdentity}|{sessionId}"
+            : $"{userIdentity}|{sessionId}|acceptance:{instanceId.Value:N}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(identity));
         return $"FavGCalSchedulerClone.Activation.{Convert.ToHexString(hash.AsSpan(0, 12))}";
     }
+
+    private static string GetSingleInstanceMutexName() => AppPaths.AcceptanceInstanceId is { } instanceId
+        ? $@"Local\FavGCalSchedulerClone.Acceptance.{instanceId:N}"
+        : SingleInstanceMutexName;
 
     private async Task<bool> ActivateExistingWindowAsync(CancellationToken cancellationToken)
     {
@@ -245,8 +280,11 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ISettingsRepository>(provider => provider.GetRequiredService<CalendarRepository>());
         services.AddSingleton<ITagRepository>(provider => provider.GetRequiredService<CalendarRepository>());
         services.AddSingleton<ISyncStateRepository>(provider => provider.GetRequiredService<CalendarRepository>());
+        services.AddSingleton<IReminderRepository>(provider => provider.GetRequiredService<CalendarRepository>());
         services.AddSingleton<GoogleCalendarSyncService>();
-        services.AddSingleton<IGoogleCalendarApi, GoogleCalendarApi>();
+        services.AddSingleton<IGoogleCalendarApi>(_ => AppPaths.IsAcceptanceMode
+            ? new AcceptanceReadOnlyGoogleCalendarApi(new GoogleCalendarApi())
+            : new GoogleCalendarApi());
         services.AddSingleton<ReminderNotificationService>();
         services.AddSingleton<BackupService>();
         services.AddSingleton<CalendarCsvService>();

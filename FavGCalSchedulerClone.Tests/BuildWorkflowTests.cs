@@ -23,6 +23,7 @@ public sealed class BuildWorkflowTests
         Assert.Contains("if: always()", workflow);
         Assert.Contains("path: TestResults", workflow);
         Assert.Contains("dotnet test FavGCalSchedulerClone.Core.Tests/FavGCalSchedulerClone.Core.Tests.csproj", workflow);
-        Assert.Contains("name: linux-core-tests", workflow);
+        Assert.Contains("linux-core-tests:", workflow);
+        Assert.Contains("name: linux-core-test-results", workflow);
     }
 }

@@ -84,6 +84,8 @@ public sealed partial class MainViewModel : ObservableObject
     private CalendarDataWindow? _calendarDataWindow;
     private CancellationTokenSource? _calendarPrefetchCts;
     private readonly SemaphoreSlim _calendarPrefetchPipelineGate = new(1, 1);
+    private readonly object _calendarBackgroundTasksSync = new();
+    private readonly HashSet<Task> _calendarBackgroundTasks = [];
     private long _calendarDataVersion;
     private IReadOnlyDictionary<string, EventDisplayColors> _eventColorPalette = TagService.DefaultEventColorPalette;
     private IReadOnlyList<string> _scheduleTitleHistory = [];

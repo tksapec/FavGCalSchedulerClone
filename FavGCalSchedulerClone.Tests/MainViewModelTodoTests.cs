@@ -5,16 +5,32 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class MainViewModelTodoTests : IDisposable
+public sealed class MainViewModelTodoTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _tempFiles = new("renewal-main-todo");
+    private readonly List<MainViewModel> _viewModels = [];
 
-    public void Dispose() => _tempFiles.Dispose();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _viewModels)
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+        _tempFiles.Dispose();
+    }
+
+    private MainViewModel Track(MainViewModel viewModel)
+    {
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
     [Fact]
     public async Task SaveTodoAsync_SplitsIncompleteAndCompletedTodos()
     {
         var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var dueDate = DateTime.Today;
 
@@ -51,7 +67,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     {
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         await viewModel.SaveApplicationSettingsAsync(
@@ -61,7 +77,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             defaultNewEventIsAllDay: false);
 
         var reloadedRepository = new CalendarRepository(dbPath);
-        var reloaded = new MainViewModel(reloadedRepository, new GoogleCalendarSyncService(reloadedRepository));
+        var reloaded = Track(new MainViewModel(reloadedRepository, new GoogleCalendarSyncService(reloadedRepository)));
         await reloaded.InitializeAsync();
 
         Assert.Equal(3, reloaded.StartupTabIndex);
@@ -103,7 +119,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     public async Task SaveCurrentEventAsync_PersistsAndUpdatesSelectedEventColor()
     {
         var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.BeginNewEvent(DateTime.Today);
         viewModel.Title = "Colored schedule";
@@ -146,7 +162,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     {
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var settings = viewModel.CreateSettingsSnapshot();
         settings.EventColorSettings =
@@ -157,7 +173,7 @@ public sealed class MainViewModelTodoTests : IDisposable
 
         await viewModel.SaveApplicationSettingsAsync(settings);
 
-        var reloaded = new MainViewModel(new CalendarRepository(dbPath), new GoogleCalendarSyncService(new CalendarRepository(dbPath)));
+        var reloaded = Track(new MainViewModel(new CalendarRepository(dbPath), new GoogleCalendarSyncService(new CalendarRepository(dbPath))));
         await reloaded.InitializeAsync();
         Assert.Equal("Important", Assert.Single(reloaded.EventColorOptions, item => item.Id == "5").Label);
         Assert.DoesNotContain(reloaded.EventColorOptions, item => item.Id == "6");
@@ -216,7 +232,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             ActiveCalendarId = "team-calendar"
         });
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         Assert.Contains(viewModel.AvailableCalendars, item => item.Id == "team-calendar" && item.IsSelected);
@@ -250,7 +266,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             VisibleCalendarIds = ["primary", "team"]
         });
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         Assert.Equal(2, viewModel.SelectedDayEvents.Count);
@@ -295,7 +311,7 @@ public sealed class MainViewModelTodoTests : IDisposable
         });
         await repository.SaveSettingsAsync(new AppSettings { VisibleCalendarIds = ["primary", "team"] });
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.SelectedEvent = viewModel.SelectedDayEvents.Single(item => item.CalendarId == "primary");
         viewModel.AvailableCalendars.Single(item => item.Id == "primary").IsSelected = false;
@@ -343,7 +359,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             Start = new DateTimeOffset(DateTime.Today.AddHours(11)),
             End = new DateTimeOffset(DateTime.Today.AddHours(12))
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.AvailableCalendars.Single(item => item.Id == "primary").IsSelected = false;
         viewModel.AvailableCalendars.Single(item => item.Id == "team").IsSelected = true;
@@ -368,7 +384,7 @@ public sealed class MainViewModelTodoTests : IDisposable
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.ApplyCalendarSelectionAsync());
 
         Assert.Contains("再読込", viewModel.Status);
-        Assert.Contains("refresh failed", exception.Message);
+        Assert.Contains("refresh failed", Assert.IsType<InvalidOperationException>(exception.InnerException).Message);
     }
 
     [Fact]
@@ -382,7 +398,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             VisibleCalendarIds = ["primary", "team"]
         });
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.EditorCalendarId = "team";
 
@@ -440,7 +456,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddDays(1)),
             IsAllDay = true
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var item = Assert.Single(viewModel.TodoEvents);
         viewModel.SelectEvent(item);
@@ -496,7 +512,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddYears(-1).AddDays(1)),
             IsAllDay = true
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         var item = Assert.Single(viewModel.TodoEvents);
@@ -659,7 +675,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             });
         }
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         Assert.Equal(100, viewModel.CompletedTodoEvents.Count);
@@ -706,7 +722,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             await command.ExecuteNonQueryAsync();
         }
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         Assert.Equal(["newer", "older"], viewModel.CompletedTodoEvents.Select(item => item.Title));
@@ -752,7 +768,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     {
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.BeginNewEvent(DateTime.Today);
         viewModel.Title = "Cut source";
@@ -795,7 +811,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     {
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.BeginNewEvent(DateTime.Today);
         viewModel.Title = "Copy source";
@@ -831,7 +847,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddHours(10)),
             IsDirty = false
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.AvailableCalendars.Add(new GoogleCalendarSelectionItem
         {
@@ -926,7 +942,7 @@ public sealed class MainViewModelTodoTests : IDisposable
         };
         await repository.UpsertSyncedEventAsync(first);
         await repository.UpsertSyncedEventAsync(second);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         var updated = await viewModel.BulkUpdateEventsAsync(
@@ -979,7 +995,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddHours(12)),
             IsDirty = false
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         var deleted = await viewModel.BulkDeleteEventsAsync(["delete-1"]);
@@ -1010,7 +1026,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddHours(10)),
             IsDirty = false
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var editing = await repository.FindMasterByIdAsync("undo-edit");
         Assert.NotNull(editing);
@@ -1045,7 +1061,7 @@ public sealed class MainViewModelTodoTests : IDisposable
             End = new DateTimeOffset(DateTime.Today.AddHours(10)),
             IsDirty = false
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         await viewModel.BulkDeleteEventsAsync(["undo-delete"]);
@@ -1105,7 +1121,7 @@ public sealed class MainViewModelTodoTests : IDisposable
     {
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.CurrentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         return viewModel;

@@ -1017,7 +1017,9 @@ public class GoogleCalendarSyncEngine
         var history = await LoadSyncHistoryAsync();
         var failures = await LoadFailureDiagnosticsAsync();
         var dirtyEvents = await _repository.LoadDirtyEventsAsync();
-        var createOperations = await _repository.LoadSyncCreateOperationsAsync();
+        var createOperations = (await _repository.LoadSyncCreateOperationsAsync())
+            .Where(item => item.State != SyncCreateOperationState.Confirmed)
+            .ToArray();
         var localEventsById = new Dictionary<string, CalendarEvent?>(StringComparer.Ordinal);
         foreach (var localId in createOperations.Select(operation => operation.LocalEventId).Distinct(StringComparer.Ordinal))
         {
@@ -1672,13 +1674,15 @@ public class GoogleCalendarSyncEngine
         CalendarEvent localEvent,
         CancellationToken cancellationToken)
     {
-        var operations = await _repository.LoadSyncCreateOperationsAsync(localEvent.Id);
-        if (operations.Count == 0)
+        var operations = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id))
+            .Where(item => item.State != SyncCreateOperationState.Confirmed)
+            .ToArray();
+        if (operations.Length == 0)
         {
             await _repository.MarkSyncedAsync(localEvent);
             return SyncPushOutcome.DeletedEvent;
         }
-        if (operations.Count != 1)
+        if (operations.Length != 1)
         {
             throw new InvalidOperationException("削除対象予定のCreate intentが一意でないため、削除を保留しました。");
         }
@@ -1737,8 +1741,10 @@ public class GoogleCalendarSyncEngine
         Event localPayload,
         CancellationToken cancellationToken)
     {
-        var operations = await _repository.LoadSyncCreateOperationsAsync(localEvent.Id);
-        if (operations.Count != 1)
+        var operations = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id))
+            .Where(item => item.State != SyncCreateOperationState.Confirmed)
+            .ToArray();
+        if (operations.Length != 1)
         {
             throw new InvalidOperationException("新規予定の同期intentが一意に確認できないため保留しました。");
         }
@@ -1787,14 +1793,16 @@ public class GoogleCalendarSyncEngine
                 throw new InvalidOperationException("新規予定が同期準備中に変更されたため、次回同期へ保留しました。");
             }
 
-            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Single();
+            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id))
+                .Single(item => item.State != SyncCreateOperationState.Confirmed);
             var inFlight = operation with { State = SyncCreateOperationState.InFlight, Diagnostic = null };
             if (!await _repository.TryUpdateSyncCreateOperationAsync(inFlight, operation.UpdatedAtUtcTicks))
             {
                 throw new InvalidOperationException("新規予定の送信claimを取得できませんでした。");
             }
 
-            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id)).Single();
+            operation = (await _repository.LoadSyncCreateOperationsAsync(localEvent.Id))
+                .Single(item => item.State != SyncCreateOperationState.Confirmed);
             try
             {
                 var persistedPayload = JsonSerializer.Deserialize<Event>(operation.PayloadJson,
@@ -3269,6 +3277,7 @@ public class GoogleCalendarSyncEngine
         }
 
         var operationCounts = (await _repository.LoadSyncCreateOperationsAsync())
+            .Where(item => item.State != SyncCreateOperationState.Confirmed)
             .GroupBy(item => item.LocalEventId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
         return candidates

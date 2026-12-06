@@ -14,7 +14,8 @@ public sealed class AutomaticSyncRerunRegressionTests
         await using var fixture = await SyncFixture.CreateAsync();
 
         var firstSync = fixture.ViewModel.RunAutomaticSyncIfDueAsync();
-        await fixture.Client.FirstListStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var syncCallOrCompletion = await Task.WhenAny(fixture.Client.FirstListStarted.Task, firstSync);
+        Assert.Same(fixture.Client.FirstListStarted.Task, syncCallOrCompletion);
 
         await fixture.ViewModel.RunAutomaticSyncIfDueAsync();
         fixture.Client.ReleaseFirstList.TrySetResult(true);
@@ -57,19 +58,22 @@ public sealed class AutomaticSyncRerunRegressionTests
             await repository.InitializeAsync();
             var client = new BlockingClient();
             var syncService = new GoogleCalendarSyncService(repository, new RecordingApi(client));
+            await repository.SaveSettingsAsync(new AppSettings
+            {
+                OAuthClientJsonPath = oauthPath,
+                GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow),
+                AutomaticSyncIntervalMinutes = 30,
+                LastAutomaticSyncAt = null
+            });
             var viewModel = new MainViewModel(repository, syncService);
-            var settings = viewModel.CreateSettingsSnapshot();
-            settings.OAuthClientJsonPath = oauthPath;
-            settings.GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow);
-            settings.AutomaticSyncIntervalMinutes = 30;
-            settings.LastAutomaticSyncAt = null;
-            await viewModel.SaveApplicationSettingsAsync(settings);
+            await viewModel.InitializeAsync();
             return new SyncFixture(databasePath, oauthPath, repository, client, viewModel);
         }
 
         public async ValueTask DisposeAsync()
         {
             Client.ReleaseFirstList.TrySetResult(true);
+            await ViewModel.StopAndDrainForShutdownAsync();
             await _repository.BeginMaintenanceAsync();
             SqliteConnection.ClearAllPools();
             DeleteIfExists(_databasePath);

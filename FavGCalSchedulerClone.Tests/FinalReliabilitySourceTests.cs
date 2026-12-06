@@ -41,7 +41,7 @@ public sealed class FinalReliabilitySourceTests
     {
         var source = await ReadAppFileAsync("Services", "BackupService.cs");
         var restoreStart = source.IndexOf("public async Task<RestoreResult> RestoreBackupAsync", StringComparison.Ordinal);
-        var validateArchiveStart = source.IndexOf("private static void ValidateArchive", restoreStart, StringComparison.Ordinal);
+        var validateArchiveStart = source.IndexOf("private static async Task<(ZipArchiveEntry", restoreStart, StringComparison.Ordinal);
         Assert.True(restoreStart >= 0 && validateArchiveStart > restoreStart);
         var restoreBody = source[restoreStart..validateArchiveStart];
 

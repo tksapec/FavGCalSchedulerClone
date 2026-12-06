@@ -21,6 +21,7 @@ public sealed partial class MainViewModel
     {
         Interlocked.Exchange(ref _shutdownRequested, 1);
         CancelPendingSearch();
+        await DrainCalendarBackgroundWorkAsync(cancellationToken);
         await _quickSearchOperations.StopAsync(cancellationToken);
         _quickSearchOperations.Dispose();
 

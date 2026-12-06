@@ -1,5 +1,19 @@
 # Phase 10 Windows受入結果・ローカル引継ぎ
 
+## Phase 10C — Windows failure resolution (2026-12-06)
+
+- 指示書 `renewal/instructions` @ `df6e4efc30106de2a99f2199886815d0b9d7e219` を参照専用で確認。作業branch `renewal/develop`、開始remote基準 `144173e9626957d77731919adb8234a4451de19b`。Phase 10B未コミット変更を保全した同一worktree/Windowsアカウントを継続使用。
+- UI/Computer Use、GUI操作、配布物起動、実OAuth/Google APIは今回の指示どおり未実施。ユーザーが配置したOAuth client JSONは開かず、内容も読まず、copy/log/commitしない。既存Chrome画面は操作していない。テストfakeからの外部Google接続を遮断。
+- 直近初回TRXは1030件中999 pass/31 fail/0 skip。`PHASE_10C_FAILURE_DISPOSITION.csv` に31件それぞれの失敗、原因、修正、最終結果を記録。主な原因は古いsource/UI/workflow期待、fixtureのprimary identity不足、fixture cleanup前のbackground lease drain不足、テスト時の実Google client既定生成、同期fake/時間依存期待だった。既存契約に反する期待値は現行仕様に合わせ、製品欠陥は製品側で修正。無効化・skip・成功扱いの握り潰しなし。
+- importerの回帰fixtureが実Google API clientを実生成しcalendar listを呼ぶ構成だったため、OAuth error画面を開く原因を特定。合成API fakeへ差し替え、importer suite 40/40成功を確認。実OAuthを実行していない。添付画面に見えるGoogle `401 invalid_client` は認証失敗であり、受入合格ではない。
+- High独立レビュー指摘: 全繰り返しシリーズを別calendarへ移す際、例外予定の移動先作成intentがなく、旧リモート例外のtombstone/移動先予定生成が保証されない。旧予定をdelete tombstoneとして維持し、新IDのstandalone eventとstable create intentをatomic保存し、Undo対象IDへ含めるよう修正。synthetic fake API testで旧series/exception削除、移動先series/standalone exception作成、recurrence属性除去を確認。独立再レビューで前指摘解消、新規指摘なし。
+- Windows test結果: SDK 10.0.404 (isolated DOTNET_ROOT/PATH)、Windows x64 / Windows Desktop runtime 10.0.15。Debug Windows suite 1032/1032 pass, 0 fail, 0 skip; Core.Tests Debug 555/555 pass。Release solution build成功 (NU1510 warning 1件)、Core.Tests Release 555/555、Windows Release suite 1032/1032 pass, 0 fail, 0 skip。TRXは `C:\Users\e1399\.codex\toolchains\phase10c-results\phase10c-windows-debug-resume.trx` と `phase10c-windows-release-final.trx` に隔離保存。
+- 受入全体の証跡は自動テスト・配布構造確認まで。FDD 65 payload files / SCD 522 payload files、checksum recordsは各payload+manifest。`Test-ReleaseLicenseMetadata.ps1` はpass。manifest / SHA256SUMS.txt SHA-256: FDD `AC9AF54575A2013BDA8FC14E376A3AD11237187D0AAD9128FA397CFD6A75805E` / `8A61B5EB1AF1A914422B09A39D4138C86940A743255A33D9118A795E52280B8B`、SCD `E2D3C37157E54BC8ADEFC4BC83071B9C4CD54941CAB643F69C81E0299A075BF4` / `10871352FD02C5246C3D289856BF364DB5DB622C8DD71A273165EAE988E7C5FF`。app自身のLICENSE未宣言のため公開・配布権利判断は未了。
+- NuGet NU1510は`FavGCalSchedulerClone.App.csproj` およびWPF temporary projectで`System.Security.Cryptography.ProtectedData`について出力される。SDKがframework経由で自動参照可能と警告するが依存削除はせず、既存暗号化互換を優先して残した。Release build 0 errors。残存警告は記録して継続。
+- Windows application/test runnerはAppPaths acceptance opt-in / temp root / namespaced IPC / Google write-denial boundaryを合成テストで検証した。通常モード既存scope/pathは維持。実profileのGUI起動、DPAPIの実画面導線、Windows ACLを別ユーザーで拒否する試験、DPI/IME/high-contrast/通知/tray/UIA実画面、FDD/SCD exe起動は未実施。これらはGUIまたは実資格情報を必要とし、今回は明示対象外/別承認待ち。
+- 初回31失敗と後続fixture cleanup不具合を `PHASE_10C_FAILURE_DISPOSITION.csv` に個別記録。TRXおよびFDD/SCDは専用toolchains内に保持し、repoへ入れない。生成物と実データ/secretなし。GUI、実OAuth/API、FDD/SCD起動は未実施。Actions、PR、main、instructions branch、実運用移行なし。コミット・push後のremote SHAは本節末尾へ追記する。
+
+
 - 実施日: 2026-12-06 (Asia/Tokyo)
 - Phase 10初回結果: `renewal/develop` @ `9eae42041e8a9b5d90973c7c583a72ca457f1ff2`。下記W0〜W6はPhase 10A時点の証跡で明示的に更新した項目を除き初回所見の履歴。最新状態はPhase 10A追記を優先。
 - 指示書: `renewal/instructions` @ `278827b03513c5386912e0281ad7e63a0188a4ec` (参照のみ)

@@ -5,9 +5,12 @@ using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class BulkEventOperationRegressionTests : IDisposable
+public sealed class BulkEventOperationRegressionTests : IAsyncLifetime
 {
     private readonly List<string> _databasePaths = [];
+    private readonly List<MainViewModel> _viewModels = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task BulkUpdateEventsAsync_NoOpDoesNotDirtyOrCountEvent()
@@ -113,6 +116,7 @@ public sealed class BulkEventOperationRegressionTests : IDisposable
         Assert.True(schedule.IsDirty);
         Assert.Null(todo!.ReminderMinutesBeforeStart);
         Assert.False(todo.IsDirty);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -245,6 +249,7 @@ public sealed class BulkEventOperationRegressionTests : IDisposable
         Assert.NotNull(stored);
         Assert.True(stored!.IsDeleted);
         Assert.True(stored.IsDirty);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -319,12 +324,17 @@ public sealed class BulkEventOperationRegressionTests : IDisposable
         _databasePaths.Add(dbPath);
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        _viewModels.Add(viewModel);
         await viewModel.InitializeAsync();
         return (viewModel, repository);
     }
 
-    public void Dispose()
+    public async Task DisposeAsync()
     {
+        foreach (var viewModel in _viewModels)
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
         SqliteConnection.ClearAllPools();
         foreach (var databasePath in _databasePaths)
         {

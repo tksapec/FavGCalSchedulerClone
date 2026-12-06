@@ -20,10 +20,7 @@ public sealed class FileAppLogger : IAppLogger
     public FileAppLogger(string? logDirectory = null, Func<DateTimeOffset>? clock = null)
     {
         _logDirectory = string.IsNullOrWhiteSpace(logDirectory)
-            ? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FavGCalSchedulerClone",
-                "logs")
+            ? Path.Combine(AppPaths.LocalAppDataDirectory, "logs")
             : logDirectory;
         _clock = clock ?? (() => DateTimeOffset.Now);
     }

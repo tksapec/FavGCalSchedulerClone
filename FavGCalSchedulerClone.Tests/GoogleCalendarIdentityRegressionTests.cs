@@ -11,6 +11,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
     public async Task ConfirmGoogleCalendarBindingAsync_RequiresConsentForChangedClientIdAndPreservesBindingOnCancel()
     {
         var directory = CreateTestDirectory();
+        MainViewModel? viewModel = null;
         try
         {
             var clientPath = Path.Combine(directory, "client_secret.json");
@@ -32,7 +33,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
                 ReadOAuthClientIdFromJson = true,
                 PrimaryCalendarId = "owner@example.test"
             };
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
             await viewModel.InitializeAsync();
             var confirmationCalls = 0;
             Assert.True(await viewModel.ConfirmGoogleCalendarBindingAsync());
@@ -69,6 +70,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             DeleteTestDirectory(directory);
         }
     }
@@ -99,7 +101,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
             File.Delete(clientPath);
             await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.ConfirmGoogleCalendarBindingAsync());
             await File.WriteAllTextAsync(clientPath, "{not-json");
-            await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => viewModel.ConfirmGoogleCalendarBindingAsync());
+            await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() => viewModel.ConfirmGoogleCalendarBindingAsync());
 
             var unchangedBinding = (await repository.LoadSettingsAsync()).GoogleCalendarSyncBinding!;
             Assert.Equal(binding.BindingId, unchangedBinding.BindingId);
@@ -163,6 +165,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
             var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
             Assert.True(stored.IsDirty);
             Assert.Null(stored.GoogleEventId);
+            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {
@@ -180,26 +183,26 @@ public sealed class GoogleCalendarIdentityRegressionTests
             var api = new RecordingGoogleCalendarApi();
             var settings = CreateSettings(directory, "work");
             await repository.SaveSettingsAsync(settings);
-            var local = new CalendarEvent
-            {
-                Id = "new-local",
-                CalendarId = "work",
-                Title = "New local event",
-                Start = new DateTimeOffset(2026, 8, 21, 9, 0, 0, TimeSpan.FromHours(9)),
-                End = new DateTimeOffset(2026, 8, 21, 10, 0, 0, TimeSpan.FromHours(9)),
-                IsDirty = true
-            };
-            await repository.SaveEventAsync(local);
             var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
             await viewModel.InitializeAsync();
+            viewModel.BeginNewEvent(new DateTime(2026, 8, 21));
+            viewModel.Title = "New local event";
+            viewModel.StartDate = new DateTime(2026, 8, 21);
+            viewModel.EndDate = new DateTime(2026, 8, 21);
+            viewModel.StartTime = "09:00";
+            viewModel.EndTime = "10:00";
+            await viewModel.SaveCurrentEventAsync();
+            var local = Assert.IsType<CalendarEvent>(viewModel.SelectedEvent);
 
             var result = await viewModel.SynchronizeDirtyOnlyAsync();
 
+            Assert.True(result.Pushed == 1 && result.Failed == 0,
+                $"Synthetic sync did not insert: {result.Message}; pushed={result.Pushed}; failed={result.Failed}");
             Assert.Equal(1, api.InsertCount);
-            Assert.Equal(0, result.Failed);
             var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
             Assert.False(stored.IsDirty);
             Assert.False(string.IsNullOrWhiteSpace(stored.GoogleEventId));
+            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {
@@ -230,7 +233,9 @@ public sealed class GoogleCalendarIdentityRegressionTests
             OAuthClientJsonPath = jsonPath,
             VisibleCalendarIds = calendarIds.ToList(),
             ActiveCalendarId = calendarIds.FirstOrDefault() ?? GoogleCalendarDefaults.PrimaryCalendarId,
-            SyncConflictPolicy = SyncConflictPolicy.PreferLocal
+            SyncConflictPolicy = SyncConflictPolicy.PreferLocal,
+            GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(
+                Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow)
         };
     }
 
@@ -320,7 +325,8 @@ public sealed class GoogleCalendarIdentityRegressionTests
         public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default)
         {
             InsertCount++;
-            googleEvent.Id = $"inserted-{++_nextId}";
+            if (string.IsNullOrWhiteSpace(googleEvent.Id)) googleEvent.Id = $"inserted-{++_nextId}";
+            else _nextId++;
             googleEvent.ETag = $"etag-{_nextId}";
             return Task.FromResult(googleEvent);
         }

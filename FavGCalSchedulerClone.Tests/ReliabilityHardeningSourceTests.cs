@@ -15,9 +15,10 @@ public sealed class ReliabilityHardeningSourceTests
         Assert.Contains("rollbackPath + \"-wal\"", source);
         Assert.Contains("databasePath + \"-shm\"", source);
         Assert.Contains("rollbackPath + \"-shm\"", source);
-        Assert.Contains("rollbackPath, databasePath, overwrite: false, CancellationToken.None", source);
-        Assert.Contains("rollbackWalPath, databaseWalPath, overwrite: false, CancellationToken.None", source);
-        Assert.Contains("rollbackShmPath, databaseShmPath, overwrite: false, CancellationToken.None", source);
+        Assert.Contains("TryRestoreFileAsync(originalDatabase", source);
+        Assert.Contains("TryRestoreFileAsync(originalWal", source);
+        Assert.Contains("TryRestoreFileAsync(originalShm", source);
+        Assert.Contains("MoveFileWithRetryAsync(rollbackPath, livePath, overwrite: false, CancellationToken.None)", source);
     }
 
     [Fact]
@@ -79,7 +80,7 @@ public sealed class ReliabilityHardeningSourceTests
     [Fact]
     public async Task NativeSqliteBundle_IsPinnedAboveTheWalResetFix()
     {
-        var project = await File.ReadAllTextAsync(Path.Combine(Root, "FavGCalSchedulerClone.App", "FavGCalSchedulerClone.App.csproj"));
+        var project = await File.ReadAllTextAsync(Path.Combine(Root, "FavGCalSchedulerClone.Infrastructure", "FavGCalSchedulerClone.Infrastructure.csproj"));
 
         Assert.Contains("SQLitePCLRaw.bundle_e_sqlite3", project);
         Assert.Contains("Version=\"3.0.5\"", project);
@@ -112,13 +113,17 @@ public sealed class ReliabilityHardeningSourceTests
     {
         var source = await ReadAppFileAsync("ViewModels", "MainViewModel.BulkUndo.cs");
 
-        var peekIndex = source.IndexOf("_undoService.Peek()", StringComparison.Ordinal);
-        var writeIndex = source.IndexOf("CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, hardDeleteIds)", StringComparison.Ordinal);
-        var consumeIndex = source.IndexOf("_undoService.Consume(operation)", StringComparison.Ordinal);
+        var undoStart = source.IndexOf("public async Task<bool> UndoLastChangeAsync()", StringComparison.Ordinal);
+        var nextMethod = source.IndexOf("private static IReadOnlyList<CalendarEvent> PrepareCalendarMoveWrites", undoStart, StringComparison.Ordinal);
+        Assert.True(undoStart >= 0 && nextMethod > undoStart);
+        var undoMethod = source[undoStart..nextMethod];
+        var peekIndex = undoMethod.IndexOf("_undoService.Peek()", StringComparison.Ordinal);
+        var writeIndex = undoMethod.IndexOf("CalendarRepositoryAtomicWriter.SaveEventsAsync(", StringComparison.Ordinal);
+        var consumeIndex = undoMethod.IndexOf("_undoService.Consume(operation)", StringComparison.Ordinal);
         Assert.True(peekIndex >= 0);
         Assert.True(writeIndex > peekIndex);
         Assert.True(consumeIndex > writeIndex);
-        Assert.Contains("operation.CreatedEventIds.Reverse()", source);
+        Assert.Contains("operation.CreatedEventIds.Reverse()", undoMethod);
     }
 
     [Fact]

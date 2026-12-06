@@ -96,6 +96,7 @@ public sealed class SyncOperationGateTests : IDisposable
         }
 
         await diagnosticsTask;
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -256,7 +257,7 @@ public sealed class SyncOperationGateTests : IDisposable
         {
             OAuthClientJsonPath = clientJsonPath,
             GoogleCalendarSyncBinding = new GoogleCalendarSyncBinding(
-                "synthetic-binding", "primary", DateTimeOffset.UtcNow, RequiresConfirmation: false)
+                Guid.NewGuid().ToString("N"), "owner@example.test", DateTimeOffset.UtcNow, RequiresConfirmation: false)
             {
                 OAuthClientId = "synthetic-client-id"
             },
@@ -345,13 +346,13 @@ public sealed class SyncOperationGateTests : IDisposable
             public string? OAuthClientId => "synthetic-client-id";
 
             public Task<GoogleCalendarInfo> GetPrimaryCalendarAsync(CancellationToken cancellationToken = default)
-                => Task.FromResult(new GoogleCalendarInfo("primary", "Synthetic primary", IsPrimary: true));
+                => Task.FromResult(new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true));
 
             public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default)
             {
                 owner.ListCalendarsCallCount++;
                 IReadOnlyList<GoogleCalendarInfo> calendars = [
-                    new GoogleCalendarInfo("primary", "Synthetic primary", IsPrimary: true)
+                    new GoogleCalendarInfo("owner@example.test", "Synthetic primary", IsPrimary: true)
                 ];
                 return Task.FromResult(calendars);
             }

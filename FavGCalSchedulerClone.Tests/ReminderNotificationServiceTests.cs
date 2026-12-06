@@ -336,6 +336,8 @@ public sealed class ReminderNotificationServiceTests : IDisposable
 
         Assert.True(reminderService.IsRunning);
         Assert.Equal("通知監視を開始しました", viewModel.Status);
+        await startup.StopAsync();
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -678,7 +680,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckDueRemindersAsync_DoesNotMarkFiredWhenNotificationDispatchFails()
+    public async Task CheckDueRemindersAsync_HoldsAutomaticRetryWhenNotificationOutcomeIsUnknown()
     {
         var repository = await CreateRepositoryAsync();
         var service = new ReminderNotificationService(repository);
@@ -703,19 +705,19 @@ public sealed class ReminderNotificationServiceTests : IDisposable
         await service.CheckDueRemindersAsync(dueAt);
         await service.CheckDueRemindersAsync(dueAt.AddMinutes(1));
 
-        Assert.Equal(2, attempts);
+        Assert.Equal(1, attempts);
         var history = await service.LoadHistoryAsync();
         var item = Assert.Single(history);
         Assert.False(item.DeliverySucceeded);
-        Assert.Equal(2, item.FailureCount);
+        Assert.Equal(1, item.FailureCount);
         Assert.NotNull(item.LastFailedAt);
         var diagnostic = Assert.Single(service.CurrentDiagnostics.Candidates, candidate => candidate.Title == "Retry reminder");
-        Assert.Equal("通知エラー", diagnostic.Reason);
-        Assert.Equal("notification failed", diagnostic.ErrorMessage);
+        Assert.Equal("結果不明・自動再送保留", diagnostic.Reason);
+        Assert.Equal("通知処理に失敗しました。通知設定を確認してください。", diagnostic.ErrorMessage);
     }
 
     [Fact]
-    public async Task CheckDueRemindersAsync_AddsNewFailureHistoryAfterAggregationWindow()
+    public async Task CheckDueRemindersAsync_DoesNotRetryUnknownDeliveryAfterAggregationWindow()
     {
         var repository = await CreateRepositoryAsync();
         var service = new ReminderNotificationService(repository);
@@ -736,7 +738,7 @@ public sealed class ReminderNotificationServiceTests : IDisposable
         await service.CheckDueRemindersAsync(dueAt.AddMinutes(6));
 
         var history = await service.LoadHistoryAsync();
-        Assert.Equal(2, history.Count);
+        Assert.Single(history);
         Assert.All(history, item => Assert.False(item.DeliverySucceeded));
         Assert.All(history, item => Assert.Equal(1, item.FailureCount));
     }

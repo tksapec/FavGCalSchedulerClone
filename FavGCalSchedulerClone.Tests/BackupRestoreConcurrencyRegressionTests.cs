@@ -219,19 +219,19 @@ public sealed class BackupRestoreConcurrencyRegressionTests
             source,
             StringComparison.Ordinal);
         Assert.Contains(
-            "RunExclusiveSyncDataOperationAsync(() => ImportCsvCoreAsync(csvPath))",
+            "RunExclusiveSyncDataOperationAsync(() => ImportCsvCoreAsync(csvPath, markImportedDirty, createNewGoogleEvents))",
             source,
             StringComparison.Ordinal);
         Assert.Contains(
-            "RunExclusiveSyncDataOperationAsync(() => ImportFavGCalSchedulerCoreAsync(options))",
+            "RunExclusiveSyncDataOperationAsync(() => ConfirmedImportWorkflow.RunAsync(",
             source,
             StringComparison.Ordinal);
 
-        var coreStart = source.IndexOf("private async Task<FavGCalImportResult> ImportFavGCalSchedulerCoreAsync", StringComparison.Ordinal);
+        var coreStart = source.IndexOf("private async Task<FavGCalImportResult> ImportFavGCalSchedulerAfterConfirmationAsync", StringComparison.Ordinal);
         var nextMethod = source.IndexOf("private void ApplyFavGCalSchedulerSettings", coreStart, StringComparison.Ordinal);
         Assert.True(coreStart >= 0 && nextMethod > coreStart);
         var core = source[coreStart..nextMethod];
-        Assert.Contains("await ReloadAvailableCalendarsCoreAsync();", core, StringComparison.Ordinal);
+        Assert.Contains("ReloadAvailableCalendarsCoreAsync()", core, StringComparison.Ordinal);
         Assert.DoesNotContain("await ReloadAvailableCalendarsAsync();", core, StringComparison.Ordinal);
     }
 

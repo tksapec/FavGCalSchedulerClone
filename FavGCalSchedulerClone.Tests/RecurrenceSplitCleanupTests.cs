@@ -11,6 +11,7 @@ public sealed class RecurrenceSplitCleanupTests
     public async Task ThisAndFollowingSplit_RetiresOriginalFutureException_AndUndoRestoresIt()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -37,7 +38,7 @@ public sealed class RecurrenceSplitCleanupTests
                 IsRecurrenceException = true
             });
 
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             await viewModel.NavigateToDateAsync(new DateTime(2026, 5, 12));
             var occurrence = viewModel.CalendarDays
@@ -75,6 +76,7 @@ public sealed class RecurrenceSplitCleanupTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             SqliteConnection.ClearAllPools();
             DeleteIfExists(dbPath);
             DeleteIfExists(dbPath + "-wal");

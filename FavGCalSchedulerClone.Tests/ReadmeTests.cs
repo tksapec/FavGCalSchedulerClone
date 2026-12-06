@@ -12,7 +12,8 @@ public sealed class ReadmeTests
     {
         var readme = await File.ReadAllTextAsync(ReadmePath);
 
-        Assert.Contains("初回同期では既定で過去5年分の予定を取得", readme);
+        Assert.Contains("初回の全件同期では期間下限を設けず", readme);
+        Assert.Contains("将来の発生を保持", readme);
     }
 
     [Fact]

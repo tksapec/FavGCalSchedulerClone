@@ -166,14 +166,18 @@ public sealed class DatabaseRestoreCoordinationTests
     {
         var root = FindRepositoryRoot();
         var configuration = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!.Name;
-        var helperPath = Path.Combine(root, "FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe", "bin",
-            configuration, "net10.0", "FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe.dll");
+        var probeName = "FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe";
+        var projectOutputPath = Path.Combine(root, "FavGCalSchedulerClone.DatabaseRestoreCoordinationProbe", "bin",
+            configuration, "net10.0", probeName + ".dll");
+        var testOutputAppHostPath = Path.Combine(AppContext.BaseDirectory, probeName + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        var helperPath = File.Exists(projectOutputPath) ? projectOutputPath : testOutputAppHostPath;
         if (!File.Exists(helperPath)) throw new FileNotFoundException("Restore coordination probe was not built.", helperPath);
 
+        var isManagedAssembly = Path.GetExtension(helperPath).Equals(".dll", StringComparison.OrdinalIgnoreCase);
         var dotnetName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
         var dotnetPath = Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? "", dotnetName);
         if (!File.Exists(dotnetPath)) dotnetPath = dotnetName;
-        var startInfo = new ProcessStartInfo(dotnetPath)
+        var startInfo = new ProcessStartInfo(isManagedAssembly ? dotnetPath : helperPath)
         {
             WorkingDirectory = root,
             UseShellExecute = false,
@@ -181,7 +185,7 @@ public sealed class DatabaseRestoreCoordinationTests
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add(helperPath);
+        if (isManagedAssembly) startInfo.ArgumentList.Add(helperPath);
         startInfo.ArgumentList.Add(databasePath);
         startInfo.ArgumentList.Add(signalPath);
         return Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start isolated repository connection probe.");

@@ -168,8 +168,14 @@ public sealed class MonthEventLayer : FrameworkElement
     {
         if (FrameworkElementAutomationPeer.CreatePeerForElement(this) is MonthEventLayerAutomationPeer peer)
         {
+            var provider = peer.Provider;
+            if (provider is null)
+            {
+                return;
+            }
+
             AutomationInteropProvider.RaiseStructureChangedEvent(
-                peer.Provider,
+                provider,
                 new StructureChangedEventArgs(StructureChangeType.ChildrenInvalidated, []));
         }
     }

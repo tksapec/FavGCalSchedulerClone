@@ -137,7 +137,7 @@ public sealed class RestoreRestartRequiredLatchRegressionTests
     public async Task Startup_DisablesMainWindowUntilInitializationFinishes()
     {
         var source = await File.ReadAllTextAsync(Path.Combine(AppRoot, "Services", "ApplicationStartupService.cs"));
-        var initializeStart = source.IndexOf("public async Task InitializeAsync", StringComparison.Ordinal);
+        var initializeStart = source.IndexOf("private async Task InitializeCoreAsync", StringComparison.Ordinal);
         var disableOwner = source.IndexOf("owner.IsEnabled = false;", initializeStart, StringComparison.Ordinal);
         var initializeViewModel = source.IndexOf("await _viewModel.InitializeAsync();", initializeStart, StringComparison.Ordinal);
         var restoreOwner = source.IndexOf("owner.IsEnabled = ownerWasEnabled.Value;", initializeViewModel, StringComparison.Ordinal);
@@ -173,8 +173,8 @@ public sealed class RestoreRestartRequiredLatchRegressionTests
         var catchStart = method.IndexOf("catch (Exception ex)", StringComparison.Ordinal);
         var restartCheck = method.IndexOf("_viewModel.IsDatabaseRestartRequired", catchStart, StringComparison.Ordinal);
         var restartTitle = method.IndexOf("リストア後の再起動が必要", catchStart, StringComparison.Ordinal);
-        var ownerlessWarning = method.IndexOf("MessageBox.Show(\n                    ex.Message", catchStart, StringComparison.Ordinal);
-        var ownedFailure = method.IndexOf("MessageBox.Show(this, ex.Message, \"リストア失敗\"", catchStart, StringComparison.Ordinal);
+        var ownerlessWarning = method.IndexOf("AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Restore)", catchStart, StringComparison.Ordinal);
+        var ownedFailure = method.IndexOf("MessageBox.Show(this, AppUserFacingErrorText.Format(ex, UserFacingErrorOperation.Restore), \"リストア失敗\"", catchStart, StringComparison.Ordinal);
 
         Assert.True(catchStart >= 0 && restartCheck > catchStart,
             "The restore UI must distinguish a completed DB restore that requires process restart from a true restore failure.");

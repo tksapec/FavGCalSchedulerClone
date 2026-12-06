@@ -1,5 +1,6 @@
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using System.Text.Json;
 
 namespace FavGCalSchedulerClone.App.ViewModels;
 
@@ -26,6 +27,7 @@ public sealed partial class MainViewModel
 
             var undoSnapshots = new List<CalendarEvent>();
             var writes = new List<CalendarEvent>();
+            var createOperations = new List<SyncCreateOperation>();
             var updated = 0;
             var unchanged = 0;
             var todoReminderSkipped = 0;
@@ -63,7 +65,7 @@ public sealed partial class MainViewModel
                 undoSnapshots.Add(original);
                 calendarEvent.IsDirty = true;
                 NormalizeTimedEventTimeZoneOffsets(calendarEvent);
-                writes.AddRange(PrepareCalendarMoveWrites(calendarEvent, original));
+                writes.AddRange(PrepareCalendarMoveWrites(calendarEvent, original, createOperations));
                 updated++;
             }
 
@@ -74,7 +76,7 @@ public sealed partial class MainViewModel
             }
 
             await CalendarRepositoryAtomicWriter.SaveEventsAsync(
-                _repository, writes, expectedEvents: expectedSnapshots);
+                _repository, writes, createOperations: createOperations, expectedEvents: expectedSnapshots);
             CaptureUndo("一括編集", undoSnapshots);
             return (Result: result, Persisted: true);
         });
@@ -153,11 +155,13 @@ public sealed partial class MainViewModel
         }
 
         var writes = new List<CalendarEvent>();
+        var createOperations = new List<SyncCreateOperation>();
         var hardDeleteIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var snapshot in operation.BeforeEvents)
         {
             var current = await _repository.FindMasterByIdAsync(snapshot.Id);
-            if (CreateDestinationDeleteForSyncedMove(current, snapshot) is { } destinationTombstone)
+            var destinationTombstone = CreateDestinationDeleteForSyncedMove(current, snapshot);
+            if (destinationTombstone is not null)
             {
                 writes.Add(destinationTombstone);
             }
@@ -166,6 +170,14 @@ public sealed partial class MainViewModel
             restored.IsDirty = true;
             restored.LastSyncedAt = null;
             writes.Add(restored);
+            if (destinationTombstone is not null && !restored.IsDeleted && !restored.IsRecurrenceException)
+            {
+                restored.GoogleEventId = null;
+                restored.LastSyncedGoogleEtag = null;
+                writes[^1] = restored;
+                createOperations.Add(SyncCreateOperation.CreatePending(
+                    restored, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(restored))));
+            }
             foreach (var id in await FindUndoMoveTombstoneIdsAsync(restored))
             {
                 hardDeleteIds.Add(id);
@@ -209,7 +221,8 @@ public sealed partial class MainViewModel
             hardDeleteIds.Add(createdId);
         }
 
-        await CalendarRepositoryAtomicWriter.SaveEventsAsync(_repository, writes, hardDeleteIds);
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+            _repository, writes, hardDeleteIds, createOperations: createOperations);
         if (_undoService.Consume(operation))
         {
             NotifyUndoStateChanged();
@@ -329,7 +342,10 @@ public sealed partial class MainViewModel
             unchangedCount);
     }
 
-    private static IReadOnlyList<CalendarEvent> PrepareCalendarMoveWrites(CalendarEvent candidate, CalendarEvent? original)
+    private static IReadOnlyList<CalendarEvent> PrepareCalendarMoveWrites(
+        CalendarEvent candidate,
+        CalendarEvent? original,
+        ICollection<SyncCreateOperation>? createOperations = null)
     {
         if (original is null
             || string.IsNullOrWhiteSpace(original.GoogleEventId)
@@ -347,6 +363,11 @@ public sealed partial class MainViewModel
         candidate.GoogleEventId = null;
         candidate.LastSyncedGoogleEtag = null;
         candidate.LastSyncedAt = null;
+        if (!candidate.IsRecurrenceException)
+        {
+            var payload = JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(candidate));
+            createOperations?.Add(SyncCreateOperation.CreatePending(candidate, payload));
+        }
         if (candidate.IsRecurrenceException)
         {
             // An occurrence cannot remain a recurrence exception after it is moved to

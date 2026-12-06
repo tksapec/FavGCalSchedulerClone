@@ -1,16 +1,34 @@
 using System.IO.Compression;
 using System.Text;
+using Google.Apis.Calendar.v3.Data;
 using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
+using FavGCalSchedulerClone.Application.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class FavGCalSchedulerImportServiceTests : IDisposable
+public sealed class FavGCalSchedulerImportServiceTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _temporaryFiles = new("renewal-fav-import-service");
+    private readonly List<MainViewModel> _viewModels = [];
 
-    public void Dispose() => _temporaryFiles.Dispose();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _viewModels)
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+        _temporaryFiles.Dispose();
+    }
+
+    private MainViewModel Track(MainViewModel viewModel)
+    {
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
 
     [Fact]
     public void ExtractCalendarIdFromFeedUrl_DecodesLegacyGoogleFeedUrl()
@@ -58,8 +76,12 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         var recordStart = FindRecordStart(broken);
         var titleLength = BitConverter.ToInt32(broken, recordStart + 34);
         BitConverter.GetBytes(32769).CopyTo(broken, recordStart + 38 + titleLength * 2 + 2);
+        Assert.Equal(0x01, broken[recordStart + 2]);
         await File.WriteAllBytesAsync(secondPath, broken);
-        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), "item1=.\\FavSchedule2.favcal" + Environment.NewLine);
+        var parser = new FavScheduleParser();
+        var brokenParse = parser.Parse(await parser.ReadSnapshotAsync(secondPath), "user@example.com");
+        Assert.Equal(1, brokenParse.RejectedRecordCount);
+        await File.AppendAllTextAsync(Path.Combine(sourceFolder, "schedule.ini"), Environment.NewLine + "item1=.\\FavSchedule2.favcal" + Environment.NewLine);
         var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
         var service = new FavGCalSchedulerImportService(repository);
@@ -69,7 +91,8 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
             new Dictionary<string, string> { ["user@example.com"] = "primary" }));
 
         Assert.Equal(1, analysis.TotalEventCount);
-        Assert.Equal(1, analysis.ParseErrorCount);
+        Assert.True(analysis.ParseErrorCount == 1,
+            $"parseErrors={analysis.ParseErrorCount}; calendars={string.Join(" | ", analysis.Calendars.Select(item => $"{Path.GetFileName(item.SourcePath)}:{item.EventCount}"))}; warnings={string.Join(" | ", analysis.Warnings)}");
         Assert.Contains(analysis.Warnings, warning => warning.Contains("1 件のレコードを形式不正として除外", StringComparison.Ordinal));
         Assert.Equal(1, result.ImportedCount);
         Assert.Equal(1, result.ParseErrorCount);
@@ -133,7 +156,8 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
         await File.WriteAllTextAsync(oauthPath, "{\"installed\":{\"client_id\":\"synthetic\"}}");
         var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var api = new SyntheticImportGoogleCalendarApi();
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
         await viewModel.SetOAuthClientJsonPathAsync(oauthPath);
         var beforeSettings = await repository.LoadSettingsAsync();
@@ -176,6 +200,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         Assert.Equal(0, settingsSaveCalls);
         Assert.Equal(0, reloadCalls);
         Assert.Equal(0, refreshCalls);
+        Assert.Equal(1, api.ClientCreationCount);
         Assert.Equal(wasConfirmBeforeDelete, viewModel.ConfirmBeforeDelete);
         Assert.Equal(beforeCalendars, viewModel.AvailableCalendars.Select(item => (item.Id, item.IsSelected)).ToArray());
         var afterSettings = await repository.LoadSettingsAsync();
@@ -183,6 +208,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         Assert.Equal(beforeSettings.ActiveCalendarId, afterSettings.ActiveCalendarId);
         Assert.Equal(beforeSettings.VisibleCalendarIds, afterSettings.VisibleCalendarIds);
         Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Theory]
@@ -194,7 +220,8 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         var sourceFolder = CreateLegacyFolder();
         var otherFolder = CreateLegacyFolder();
         var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var api = new SyntheticImportGoogleCalendarApi();
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
         var oauthPath = Path.Combine(sourceFolder, "synthetic-client.json");
         await File.WriteAllTextAsync(oauthPath, "{\"installed\":{\"client_id\":\"synthetic\"}}");
@@ -235,7 +262,9 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
 
         Assert.Equal(0, pullCalls);
         Assert.Equal(0, settingsSaveCalls);
+        Assert.Equal(1, api.ClientCreationCount);
         Assert.Empty(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -675,7 +704,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
             """);
         var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
 
         var analysis = await viewModel.AnalyzeFavGCalSchedulerImportAsync(sourceFolder);
@@ -714,7 +743,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
             """);
         var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         await viewModel.SaveApplicationSettingsAsync(0, false, false, false);
 
@@ -735,7 +764,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         var sourceFolder = CreateLegacyFolder();
         var dbPath = Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var settingsCalls = 0;
         var applySettingsCalls = 0;
@@ -788,6 +817,7 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
         Assert.Equal(1, refreshCalls);
         var stored = Assert.Single(await repository.LoadEventsAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue));
         Assert.Equal("Legacy todo #todoA56%", stored.Title);
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]
@@ -936,5 +966,49 @@ public sealed class FavGCalSchedulerImportServiceTests : IDisposable
     {
         writer.Write(value.Length);
         writer.Write(Encoding.Unicode.GetBytes(value));
+    }
+
+    private sealed class SyntheticImportGoogleCalendarApi : IGoogleCalendarApi, IGoogleCalendarClient
+    {
+        public int ClientCreationCount { get; private set; }
+
+        public Task<IGoogleCalendarClient> CreateClientAsync(string clientJsonPath, CancellationToken cancellationToken = default)
+        {
+            ClientCreationCount++;
+            return Task.FromResult<IGoogleCalendarClient>(this);
+        }
+
+        public Task<IReadOnlyDictionary<string, EventDisplayColors>> LoadEventColorPaletteAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, EventDisplayColors>>(new Dictionary<string, EventDisplayColors>());
+
+        public Task ClearTokensAsync() => Task.CompletedTask;
+
+        public Task<IReadOnlyList<GoogleCalendarInfo>> ListCalendarsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<GoogleCalendarInfo>>([new GoogleCalendarInfo("work", "Synthetic work calendar")]);
+
+        public Task<Event> InsertEventAsync(string calendarId, Event googleEvent, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not insert Google events.");
+
+        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not update Google events.");
+
+        public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not delete Google events.");
+
+        public Task<Event> GetEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not read Google events.");
+
+        public Task<GoogleEventPage> ListEventsAsync(GoogleEventListRequest request, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not list Google events.");
+
+        public Task<IReadOnlyList<Event>> ListInstancesAsync(
+            string calendarId,
+            string recurringEventId,
+            DateTimeOffset timeMin,
+            DateTimeOffset timeMax,
+            bool showDeleted,
+            int maxResults,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Import validation must not list Google event instances.");
     }
 }

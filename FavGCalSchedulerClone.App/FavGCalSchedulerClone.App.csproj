@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="FavGCalSchedulerClone.Tests" />
     <Compile Remove="Services\IAppLogger.cs" />
     <Compile Remove="Services\TodoReminderPolicy.cs" />
     <Compile Remove="Services\IGoogleCalendarApi.cs" />

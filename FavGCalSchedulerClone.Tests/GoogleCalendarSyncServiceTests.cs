@@ -15,11 +15,33 @@ using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class GoogleCalendarSyncServiceTests : IDisposable
+public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _tempFiles = new("renewal-google-sync");
+#if !CORE_RUNTIME_TESTS
+    private readonly List<MainViewModel> _viewModels = [];
+#endif
 
-    public void Dispose() => _tempFiles.Dispose();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+#if !CORE_RUNTIME_TESTS
+        foreach (var viewModel in _viewModels)
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+#endif
+        _tempFiles.Dispose();
+    }
+
+#if !CORE_RUNTIME_TESTS
+    private MainViewModel Track(MainViewModel viewModel)
+    {
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
+#endif
 
     [Fact]
     public async Task SyncAsync_ChangedOAuthClientIdRequiresReconfirmationBeforeAnyWrite()
@@ -946,6 +968,8 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
             Id = "description-only",
             CalendarId = "work",
             GoogleEventId = "remote-description",
+            LastSyncedGoogleEtag = "etag-description-before",
+            LastSyncedAt = DateTimeOffset.Now.AddDays(-1),
             Title = "Existing event",
             Description = "before",
             Start = new DateTimeOffset(2026, 6, 10, 9, 0, 0, TimeSpan.FromHours(9)),
@@ -957,6 +981,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         api.UpsertRemote("work", new Event
         {
             Id = "remote-description",
+            ETag = "etag-description-before",
             Summary = original.Title,
             Description = original.Description,
             Start = new EventDateTime { DateTimeDateTimeOffset = original.Start },
@@ -964,7 +989,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
             Status = "confirmed"
         });
         var service = new GoogleCalendarSyncService(repository, api);
-        var viewModel = new MainViewModel(repository, service);
+        var viewModel = Track(new MainViewModel(repository, service));
         await viewModel.InitializeAsync();
         var storedOriginal = await repository.FindEventByGoogleEventIdAsync("work", "remote-description");
         Assert.NotNull(storedOriginal);
@@ -4047,7 +4072,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         var settings = CreateSettings("primary");
         settings.SyncAfterLocalChange = true;
         await repository.SaveSettingsAsync(settings);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
 
         var manualSync = viewModel.SynchronizeManuallyWithPreviewAsync();
@@ -4056,7 +4081,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         continueList.SetResult();
         await manualSync.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Contains(api.Operations, item => item.StartsWith("insert:primary:", StringComparison.Ordinal));
+        Assert.Contains(api.Operations, item => item.StartsWith("insert:owner@example.test:", StringComparison.Ordinal));
         var stored = (await repository.LoadEventsAsync(
             new DateTimeOffset(2026, 1, 9, 0, 0, 0, TimeSpan.Zero),
             new DateTimeOffset(2026, 1, 10, 0, 0, 0, TimeSpan.Zero))).Single();
@@ -4073,8 +4098,8 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         var settings = CreateSettings("primary");
         settings.EnableSyncDiagnostics = true;
         await repository.SaveSettingsAsync(settings);
-        var viewModel = new MainViewModel(repository,
-            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi()));
+        var viewModel = Track(new MainViewModel(repository,
+            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi())));
         await viewModel.InitializeAsync();
 
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -4111,8 +4136,8 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
     {
         var repository = await CreateRepositoryAsync();
         await repository.SaveSettingsAsync(CreateSettings("primary"));
-        var viewModel = new MainViewModel(repository,
-            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi()));
+        var viewModel = Track(new MainViewModel(repository,
+            new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi())));
         await viewModel.InitializeAsync();
         viewModel.BeforeLoadCalendarSnapshotAsync = (_, _) =>
             Task.FromException(new IOException("synthetic private refresh failure"));
@@ -4154,7 +4179,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
             Status = "confirmed"
         });
         await repository.SaveSettingsAsync(CreateSettings("primary"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
         api.ListRequests.Clear();
 
@@ -4179,7 +4204,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
     {
         var repository = await CreateRepositoryAsync();
         await repository.SaveSettingsAsync(CreateSettings("primary"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi()));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, new FakeGoogleCalendarApi())));
         await viewModel.InitializeAsync();
         var observedStatus = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         viewModel.BeforeLoadCalendarSnapshotAsync = (_, _) =>
@@ -4218,7 +4243,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
             }
         });
         await repository.SaveSettingsAsync(CreateSettings("primary"));
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
 
         await viewModel.SynchronizeManuallyAsync();
@@ -4255,7 +4280,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         settings.AutomaticSyncIntervalMinutes = 30;
         settings.LastAutomaticSyncAt = DateTimeOffset.Now.AddMinutes(-31);
         await repository.SaveSettingsAsync(settings);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
         api.ListRequests.Clear();
 
@@ -4291,7 +4316,7 @@ public sealed class GoogleCalendarSyncServiceTests : IDisposable
         settings.AutomaticSyncIntervalMinutes = 30;
         settings.LastAutomaticSyncAt = DateTimeOffset.Now.AddMinutes(-31);
         await repository.SaveSettingsAsync(settings);
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, api)));
         await viewModel.InitializeAsync();
         api.ListRequests.Clear();
         var listStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

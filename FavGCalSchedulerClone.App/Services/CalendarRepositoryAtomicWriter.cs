@@ -104,13 +104,29 @@ internal static class CalendarRepositoryAtomicWriter
                     await UpsertAsync(connection, transaction, calendarEvent, cancellationToken);
                     if (operationsByEventId.TryGetValue(calendarEvent.Id, out var operation))
                     {
-                        if (existing is not null || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
+                        var isLinkedCalendarMove = existing is not null
+                            && !string.IsNullOrWhiteSpace(existing.GoogleEventId)
+                            && !string.Equals(existing.CalendarId, calendarEvent.CalendarId, StringComparison.Ordinal)
+                            && string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId);
+                        if (existing is not null && !isLinkedCalendarMove
+                            || !string.IsNullOrWhiteSpace(calendarEvent.GoogleEventId)
                             || calendarEvent.IsDeleted || calendarEvent.IsRecurrenceException || !calendarEvent.IsDirty
                             || operation.State != SyncCreateOperationState.PendingBinding
                             || operation.AccountBindingId is not null || operation.CalendarId is not null
-                            || operation.RemoteEventId is not null)
+                            || operation.RemoteEventId is not null
+                            || operation.LocalCalendarId is not null
+                                && !string.Equals(operation.LocalCalendarId, calendarEvent.CalendarId, StringComparison.Ordinal))
                         {
-                            throw new InvalidOperationException("Only an explicitly new, live event without a remote identity can receive a create intent.");
+                            throw new InvalidOperationException("Only an explicitly new or calendar-moved live event without a remote identity can receive a create intent.");
+                        }
+
+                        await using (var existingIntent = connection.CreateCommand())
+                        {
+                            existingIntent.Transaction = transaction;
+                            existingIntent.CommandText = "SELECT EXISTS(SELECT 1 FROM sync_create_operations WHERE local_event_id = $id AND state <> 'Confirmed')";
+                            existingIntent.Parameters.AddWithValue("$id", calendarEvent.Id);
+                            if (Convert.ToInt64(await existingIntent.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) != 0)
+                                throw new InvalidOperationException("A local event cannot receive a duplicate create intent.");
                         }
 
                         await CalendarRepository.InsertSyncCreateOperationAsync(connection, transaction, operation with

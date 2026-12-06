@@ -106,7 +106,7 @@ public sealed class FavScheduleParser
             }
 
             var titleLength = BitConverter.ToInt32(bytes, index + 34);
-            if (titleLength is <= 0 or > 4096 || index + 38 + titleLength * 2 > bytes.Length)
+            if (titleLength is <= 0 or > 4096 || (long)index + 38 + (long)titleLength * 2 > bytes.Length)
             {
                 continue;
             }
