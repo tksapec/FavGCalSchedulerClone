@@ -114,16 +114,23 @@ public sealed class CalendarCsvServiceTests
 
         var repository = new CalendarRepository(dbPath);
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
-        await viewModel.InitializeAsync();
+        try
+        {
+            await viewModel.InitializeAsync();
 
-        var result = await viewModel.ImportCsvAsync(csvPath);
-        var events = await repository.LoadDirtyEventsAsync();
+            var result = await viewModel.ImportCsvAsync(csvPath);
+            var events = await repository.LoadDirtyEventsAsync();
 
-        Assert.Single(result.Events);
-        Assert.Single(events);
-        Assert.Equal("取り込み", events[0].Title);
-        Assert.True(events[0].IsDirty);
-        Assert.Null(events[0].GoogleEventId);
+            Assert.Single(result.Events);
+            Assert.Single(events);
+            Assert.Equal("取り込み", events[0].Title);
+            Assert.True(events[0].IsDirty);
+            Assert.Null(events[0].GoogleEventId);
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
     }
 
     [Fact]

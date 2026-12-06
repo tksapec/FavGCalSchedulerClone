@@ -1,5 +1,12 @@
 # Windows実機受入手順
 
+## Phase 10E — 最終GUI受入 (2026-12-06)
+
+- FDD受入mode起動、初期化、合成予定作成/編集/検索、合成ToDo作成/完了、月/週/日view切替を確認。通常プロセスに触れず、TEMP直下の新規ID結合rootのみ使用。実OAuth/API、通常DB/token未使用。
+- GUI全体は**未完了**。画面点灯後にToDo作成/完了、予定編集、1件の検索結果を確認したが、複製/移動/Undo、recurrence UI、通知/tray、import/export、restart、SCD起動等は未実施。通常版の停止やOS設定変更もなし。
+- Phase 10Eコード修正後App Windows Debug/Release suite各1038/1038 pass、Release build成功 (NU1510 1 warning)。FDD/SCD再生成・manifest/checksum全件照合。結果、GUI証跡、制約は `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md` を参照。最終受入はChatGPTレビュー待ち.
+
+
 ## Phase 10D — targeted recurrence move and cleanup revalidation (2026-12-06)
 
 - Local Windows x64 / .NET SDK 10.0.404, same worktree/account, base `fb5115949897d6623a7b41f52a270b4363cba061`.

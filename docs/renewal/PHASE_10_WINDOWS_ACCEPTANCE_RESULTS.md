@@ -1,3 +1,17 @@
+## Phase 10E — 最終GUI受入試験 (2026-12-06, GUI部分実施・全体未完了)
+
+- 指示書 `renewal/instructions` @ `16ad06a852aa61ab6d140f2e0a07ed98c3f18c5b` を参照専用で確認。作業基準 `renewal/develop` @ `abb4ef256cbed8d18a37d6fdd9ae9a915acdf6df`。同一Windowsアカウント・既存worktree・SDK 10.0.404を継続。
+- **受入モード起動**: Phase10E FDD `C:\Users\e1399\.codex\toolchains\phase10e-artifacts\fdd\FavGCalSchedulerClone.App.exe`を`--acceptance-root`/`--acceptance-id`付きで起動。PID 15096、root `C:\Users\e1399\AppData\Local\Temp\FavGCalSchedulerClone-acceptance-3b7a4556022e4235912144d7657e40a9`。初期化画面に`(受入試験)`が表示され、root内のcalendar.db/tokens/localappdataは専用領域に作られた。通常app process PID 8136 (`E:\data\...`)は存在を確認しただけで操作していない。実OAuth JSON/token/通常AppData・DBは使用していない。manual syncやAPI操作は行わず、実Googleアクセスは対象外。
+- **画面確認済み**: 起動・表示・空DB初期状態・通知監視の起動表示・合成予定の作成/保存と月/週/日表示への反映。Computer Useで一時アクセシビリティ取得エラーとなった後、画面点灯を受けて別窓IDを再取得し、合成ToDo「Phase10E合成ToDo」の作成・完了、予定「Phase10E合成予定」の件名編集・保存、検索で編集後予定が1件返ることを確認。スクリーンショットで右paneと検索結果を確認した。同期操作/API接続は行っていない。
+- **Computer Use制約と再開**: 最初は`Accessibility state unavailable for window 132262`等が続いた。画面点灯後、GUI inventoryから一時ダイアログwindow IDを選び直すと、合成ToDo作成/編集や予定編集、検索の追加確認が可能になった。一部のmain-window AXは引き続き不安定で、GUI試験を全件完了できたわけではない。最後に前景が別アプリへ切り替わったため、それ以上のGUI操作はしなかった。FDD process/rootは残存し、終了操作は未確認。通常版へは触れていない。
+- **未実施**: ToDoの更新/削除/複製、予定の複製/移動/Undo/削除、繰り返しseries/例外GUI、201件超検索/ページ/取消、drag、通知popup/snooze/音、tray/IPC/二重起動/終了/再起動、CSV/ICS/FavSchedule import/export/cancel、キーボード/UIA詳細、DPI/IME/high-contrast、FDD終了確認、SCD起動・終了。OS設定変更なし。これらが残るため最終GUI受入は合格ではなく**部分実施/未完了**。
+- **開始前のD1検査で見つけた修正**: `ResolveSeriesMasterAsync`のin-memory remote recurring ID検索がCalendarIdで絞られず、別calendarの同ID masterを返す事象を合成テストで再現 (期待`local-master`、実際`foreign-master`)。親ID/remote ID両方のin-memory検索にselected calendar条件を追加。独立GPT-6 Luna Low reviewにHigh/Medium指摘なし。追加回帰pass。
+- **suite中に見つけたfixture不具合**: `CalendarCsvServiceTests.ImportCsvAsync_SavesImportedEventsAsDirty`がMainViewModelのバックグラウンド処理をdrainせず一時calendar.dbを削除し、solution同時実行時に共有file IOExceptionを再現。`finally`で`StopAndDrainForShutdownAsync`を待つよう修正。初回solution DebugはApp 1037/1038 pass・1 failure (cleanup)、Core 555/555 pass。対象test Release 1/1、修正後App単独Windows Debug/Release各1038/1038 pass・0 failure/skip。独立reviewは終了順・初期化後のfixture注入・専用fixture境界にHigh/Mediumなし。最終try/finally調整後の対象regressionをRelease 1/1再実行。
+- **最終コード検証**: Windows App Debug/Release 1038/1038各成功。Core Debug 555/555は同じsolution実行で成功。Release solution build 0 errors、既知NU1510 ProtectedData warning 1件。TRXはApp Debug `C:\Users\e1399\.codex\toolchains\phase10e-results\app-debug\windows-app-debug.trx`、Release `...\app-release\windows-app-release.trx`。初回solution同時実行TRXは同一ファイル名を共有し上書き警告が出たため、最終根拠に使わず。
+- **FDD/SCD**: 変更後コードでrelease scriptから再発行。出力 `C:\Users\e1399\.codex\toolchains\phase10e-artifacts\{fdd,scd}`、checksum全レコード実ファイル照合成功。FDD 65 payload/66 records、manifest `9E8DCF908C58DB780757DD644B681BB850F0C9DEC328F24E91A68D3D57F4B799`、SHA256SUMS `F2C5D45486C611C454FF1EE177B1391C50C541C6D09BC6CBE9C46F439F4B16EA`。SCD 522 payload/523 records、manifest `22CA3C827FB49068E4494934EE97434899BDF5A35DCF8C8E4F1127ECE5295761`、SHA256SUMS `F78A8B330CACB771FF051E1D6586B51D2BF9EED9E7DEB85C96319A8A91213A83`。FDD apphost SHA256 `178F49FB72D48AD45D900B8C17999CF3E092E860E1F9F83F75030B32A38471D4`。FDDのみGUI起動、SCDは未起動。App LICENSEは引き続き未宣言。アーティファクトとTRXはrepository外。
+- **最終判定**: コードと自動検証は合格、独立差分reviewにHigh/Mediumなし。GUI受入全体は一部GUI操作は再開できたが、未実施項目が残るため部分実施で未完了。ChatGPT最終レビュー待ちで停止し、実運用移行/実OAuth/API/既存データ接続/Actionsは行わない。
+
+---
 # Phase 10 Windows受入結果・ローカル引継ぎ
 
 ## Phase 10D — 繰り返しシリーズのカレンダー間移動・最終重点レビュー (2026-12-06)

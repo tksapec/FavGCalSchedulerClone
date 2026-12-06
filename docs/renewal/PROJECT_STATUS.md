@@ -1,3 +1,10 @@
+# Phase 10E GUI受入 (2026-12-06) — 部分実施
+
+- acceptance-mode FDD起動・専用root/DB・合成予定作成/編集/検索、合成ToDo作成/完了、月/週/日表示を実画面で確認。通常版PIDは未操作。実OAuth/API/通常DB未使用。
+- `ResolveSeriesMasterAsync` calendar boundaryを回帰追加して修正。CSV fixture DB cleanupのdrain漏れも修正。独立GPT-6 Luna Low review High/Mediumなし。App Windows Debug/Release 1038/1038 each、Release build成功 (NU1510 1 warning)、変更後FDD/SCD manifest/checksum検証。
+- 一時的なComputer Use accessibility障害後に合成予定/ToDoと検索を追加確認。残りGUI行程は未実施。最終GUI受入は未完了、ChatGPTレビュー待ち。証跡: `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。
+
+---
 # Phase 10D Windows受入の重点レビュー・検証 (2026-12-06)
 
 - 指示書 `renewal/instructions` @ `18c98b7c7ecaf1de76eed517e4357b81f7d0f722` を参照。作業開始基準 `renewal/develop` @ `fb5115949897d6623a7b41f52a270b4363cba061`。同一Windowsアカウント/worktreeを継続。

@@ -10,6 +10,50 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
     private readonly TestTempDirectory _temporaryFiles = new("renewal-calendar-move-undo");
 
     [Fact]
+    public async Task ResolveSeriesMasterAsync_DoesNotSelectSameRemoteIdFromAnotherCalendar()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var api = new CalendarMoveApi();
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+        var foreignMaster = new CalendarEvent
+        {
+            Id = "foreign-master", CalendarId = "B", GoogleEventId = "shared-remote-series",
+            Title = "Foreign calendar", Start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9)),
+            End = new DateTimeOffset(2026, 8, 24, 10, 0, 0, TimeSpan.FromHours(9)),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]"
+        };
+        var localMaster = new CalendarEvent
+        {
+            Id = "local-master", CalendarId = "A", GoogleEventId = foreignMaster.GoogleEventId,
+            Title = "Selected calendar", Start = foreignMaster.Start, End = foreignMaster.End,
+            RecurrenceJson = foreignMaster.RecurrenceJson
+        };
+        var selectedException = new CalendarEvent
+        {
+            Id = "selected-exception", CalendarId = "A", GoogleEventId = "exception-id",
+            RecurringEventId = "shared-remote-series", IsRecurrenceException = true,
+            OriginalStart = localMaster.Start.AddDays(1), Start = localMaster.Start.AddDays(1), End = localMaster.End.AddDays(1)
+        };
+        var resolver = typeof(MainViewModel).GetMethod("ResolveSeriesMasterAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        try
+        {
+            await viewModel.InitializeAsync();
+            typeof(MainViewModel).GetField("_storedEvents", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(viewModel, new[] { foreignMaster, localMaster });
+
+            var task = (Task<CalendarEvent?>)resolver.Invoke(viewModel, [selectedException])!;
+            var resolved = await task;
+
+            Assert.Equal(localMaster.Id, resolved?.Id);
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+    [Fact]
     public async Task CalendarMove_Sync_Undo_Sync_DoesNotLeaveDestinationRemoteEvent()
     {
         var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));

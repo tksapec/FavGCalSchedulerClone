@@ -548,13 +548,13 @@ public sealed partial class MainViewModel
 
         if (!string.IsNullOrWhiteSpace(selectedEvent.RecurringParentId))
         {
-            return _storedEvents.FirstOrDefault(item => item.Id == selectedEvent.RecurringParentId && item.IsRecurringMaster)
+            return _storedEvents.FirstOrDefault(item => item.Id == selectedEvent.RecurringParentId && item.CalendarId == selectedEvent.CalendarId && item.IsRecurringMaster)
                 ?? await _repository.FindMasterByIdAsync(selectedEvent.RecurringParentId);
         }
 
         if (!string.IsNullOrWhiteSpace(selectedEvent.RecurringEventId))
         {
-            return _storedEvents.FirstOrDefault(item => item.GoogleEventId == selectedEvent.RecurringEventId && item.IsRecurringMaster)
+            return _storedEvents.FirstOrDefault(item => item.GoogleEventId == selectedEvent.RecurringEventId && item.CalendarId == selectedEvent.CalendarId && item.IsRecurringMaster)
                 ?? (await _repository.LoadSeriesEventsAsync(null, selectedEvent.RecurringEventId, selectedEvent.CalendarId)).FirstOrDefault(item => item.IsRecurringMaster);
         }
 
