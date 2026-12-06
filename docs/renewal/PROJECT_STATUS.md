@@ -1,3 +1,12 @@
+# Phase 10F Compact calendar and editor layout (2026-12-06) — UI実装・実画面確認済み、最終レビュー待ち
+
+- 指示書 `renewal/instructions` @ `73d461e30e08def8726fa622027aa86be97eeb7f` を参照。基準 `renewal/develop` @ `22a3701090d4f4500a795cba41eae472eb24547c`。同一Windowsユーザー/worktree、SDK 10.0.404を継続。
+- カレンダーツールバーを固定1段のToolBarへ変更し、主操作を常時表示、年移動・検索取消/クリア・同期・同期センター・右pane切替をoverflowへ集約。予定編集画面は幅900物理単位以上で開始/終了時間を左、アラームを右に並べ、狭幅では縦積みに切替。
+- Phase 10F用FDDを隔離acceptance rootで起動。メイン画面は複数幅、toolbar overflow、編集画面の横並び/縦積みをGUI確認。実OAuth/Google接続・通常版・ユーザーデータ/設定は不使用。入力した合成予定名は保存せず破棄。
+- Release App suite最終試行は1037/1039 pass、2件fail、skip 0。変更起因ではない可能性の高い既存テストのprefetch 5秒timeoutと日本祝日fake HTTP update falseを確認し、両件のtargeted testは1/1ずつ成功。UI layout回帰testを含む他1037件は成功。同期backup testのTemp lease終了競合は原因を特定しdrain追加後にtargeted 1/1成功。完全なRelease suite greenは未達。
+- FDD/SCD win-x64配布物を隔離領域で生成・checksum/manifest/license fixture確認済み。Release再生成が必要な製品コード変更はなし（後続変更はテスト終了処理のみ）。独立reviewのMedium (responsive breakpoint) は修正。Highのうち狭幅でも主操作が一段で表示されることは実画面で確認したが、reviewerが指定した960 DIPでの証拠はDPI/DIPを測れておらず未解消扱い。LowはUI寸法の自動assert不足。GUI受入の残作業・検証制約、artifact hashは `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。
+- GitHub Actionsは起動しない。通常運用への移行なし。commit/push後、ChatGPT最終レビュー待ち。
+
 # Phase 10E GUI受入 (2026-12-06) — 部分実施
 
 - acceptance-mode FDD起動・専用root/DB・合成予定作成/編集/検索、合成ToDo作成/完了、月/週/日表示を実画面で確認。通常版PIDは未操作。実OAuth/API/通常DB未使用。

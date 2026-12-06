@@ -209,6 +209,7 @@ public sealed class SyncOperationGateTests : IDisposable
         Assert.Equal(3, viewModel.StartupTabIndex);
         Assert.Equal(1, GetSyncDataOperationGate(viewModel).CurrentCount);
         Assert.Equal(0, GetDatabaseMaintenanceState(viewModel));
+        await viewModel.StopAndDrainForShutdownAsync();
     }
 
     [Fact]

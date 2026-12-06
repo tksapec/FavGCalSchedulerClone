@@ -5,11 +5,21 @@ using FavGCalSchedulerClone.App.ViewModels;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class RecurrenceScopeTimeZoneRegressionTests : IDisposable
+public sealed class RecurrenceScopeTimeZoneRegressionTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _tempFiles = new("renewal-recurrence-scope");
+    private readonly List<MainViewModel> _viewModels = [];
 
-    public void Dispose() => _tempFiles.Dispose();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _viewModels)
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+        _tempFiles.Dispose();
+    }
     [Fact]
     public async Task ThisAndFollowing_StartsFutureSeriesAtEditedSplitOccurrence()
     {
@@ -112,9 +122,10 @@ public sealed class RecurrenceScopeTimeZoneRegressionTests : IDisposable
         return repository;
     }
 
-    private static async Task<MainViewModel> CreateViewModelAsync(CalendarRepository repository)
+    private async Task<MainViewModel> CreateViewModelAsync(CalendarRepository repository)
     {
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        _viewModels.Add(viewModel);
         await viewModel.InitializeAsync();
         return viewModel;
     }

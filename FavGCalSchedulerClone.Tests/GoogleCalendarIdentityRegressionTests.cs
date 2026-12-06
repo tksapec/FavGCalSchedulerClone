@@ -79,6 +79,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
     public async Task ConfirmGoogleCalendarBindingAsync_MissingOrCorruptClientLeavesBindingAndTokensAlone()
     {
         var directory = CreateTestDirectory();
+        MainViewModel? viewModel = null;
         try
         {
             var clientPath = Path.Combine(directory, "client_secret.json");
@@ -94,7 +95,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
                 GoogleCalendarSyncBinding = binding
             });
             var api = new RecordingGoogleCalendarApi { ReadOAuthClientIdFromJson = true };
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
             await viewModel.InitializeAsync();
             viewModel.SetGoogleCalendarBindingConfirmation(_ => Task.FromResult(true));
 
@@ -113,6 +114,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             DeleteTestDirectory(directory);
         }
     }
@@ -134,6 +136,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
     public async Task SynchronizeDirtyOnlyAsync_PreviouslySyncedEventWithMissingGoogleId_DoesNotInsertDuplicate()
     {
         var directory = CreateTestDirectory();
+        MainViewModel? viewModel = null;
         try
         {
             var repository = await CreateRepositoryAsync(directory);
@@ -153,7 +156,7 @@ public sealed class GoogleCalendarIdentityRegressionTests
                 DirtyFields = "Title"
             };
             await repository.SaveEventAsync(local);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
             await viewModel.InitializeAsync();
 
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.SynchronizeDirtyOnlyAsync());
@@ -165,10 +168,10 @@ public sealed class GoogleCalendarIdentityRegressionTests
             var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
             Assert.True(stored.IsDirty);
             Assert.Null(stored.GoogleEventId);
-            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             DeleteTestDirectory(directory);
         }
     }
@@ -177,13 +180,14 @@ public sealed class GoogleCalendarIdentityRegressionTests
     public async Task SynchronizeDirtyOnlyAsync_GenuinelyNewLocalEvent_StillInsertsOnce()
     {
         var directory = CreateTestDirectory();
+        MainViewModel? viewModel = null;
         try
         {
             var repository = await CreateRepositoryAsync(directory);
             var api = new RecordingGoogleCalendarApi();
             var settings = CreateSettings(directory, "work");
             await repository.SaveSettingsAsync(settings);
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
             await viewModel.InitializeAsync();
             viewModel.BeginNewEvent(new DateTime(2026, 8, 21));
             viewModel.Title = "New local event";
@@ -202,10 +206,10 @@ public sealed class GoogleCalendarIdentityRegressionTests
             var stored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(local.Id));
             Assert.False(stored.IsDirty);
             Assert.False(string.IsNullOrWhiteSpace(stored.GoogleEventId));
-            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             DeleteTestDirectory(directory);
         }
     }

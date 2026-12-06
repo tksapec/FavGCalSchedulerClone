@@ -221,10 +221,30 @@ public sealed partial class MainWindowMenuTests
     {
         var xaml = await File.ReadAllTextAsync(MainWindowXamlPath);
 
-        Assert.Contains("<WrapPanel DockPanel.Dock=\"Top\"", xaml);
+        Assert.Contains("<ToolBarTray DockPanel.Dock=\"Top\"", xaml);
+        Assert.Contains("ToolBarTray.IsLocked=\"True\"", xaml);
+        Assert.Contains("ToolBar.OverflowMode=\"Never\"", xaml);
+        Assert.Contains("ToolBar.OverflowMode=\"Always\"", xaml);
         Assert.Contains("AutomationProperties.Name=\"現在の表示期間。今日へ戻る\"", xaml);
         Assert.Contains("Content=\"{Binding CurrentPeriodTitle}\" Command=\"{Binding TodayCommand}\"", xaml);
         Assert.DoesNotContain("Content=\"移動\" Command=\"{Binding ShowMonthJumpCommand}\"", xaml);
+    }
+
+    [Fact]
+    public async Task ScheduleEditor_PlacesTimeAndAlarmSideBySideWithANarrowWidthFallback()
+    {
+        var editorPath = Path.Combine(Path.GetDirectoryName(MainWindowXamlPath)!, "Views", "Dialogs", "ScheduleEditorDialog.cs");
+        var editor = await File.ReadAllTextAsync(editorPath);
+
+        Assert.Contains("GridLength(1.45, GridUnitType.Star)", editor);
+        Assert.Contains("GridLength(1, GridUnitType.Star)", editor);
+        Assert.Contains("upper.SizeChanged +=", editor);
+        Assert.Contains("ApplyUpperLayout", editor);
+        Assert.Contains("ScheduleUpperHorizontalBreakpointPhysical = 900", editor);
+        Assert.Contains("if (upperUsesHorizontalLayout == useHorizontalLayout)", editor);
+        Assert.Contains("Grid.SetColumn(alarmGroup, 1)", editor);
+        Assert.Contains("Grid.SetRow(alarmGroup, 1)", editor);
+        Assert.Contains("ReminderListEditor", editor);
     }
 
     [Fact]

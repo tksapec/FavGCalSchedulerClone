@@ -353,29 +353,31 @@
             </MenuItem>
         </Menu>
 
-        <WrapPanel DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Margin="0,0,0,2">
-            <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示" />
-            <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示" />
-            <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示" />
-            <Button Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" />
-            <Button Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" AutomationProperties.Name="前年へ" />
-            <Button Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="前の月 (PageUp)" AutomationProperties.Name="前の期間へ" />
-            <Button Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" />
-            <Button Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="次の月 (PageDown)" AutomationProperties.Name="次の期間へ" />
-            <Button Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" AutomationProperties.Name="翌年へ" />
-            <Button Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" />
-            <Button Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" />
-            <TextBox x:Name="SearchTextBox" Width="170" VerticalContentAlignment="Center"
-                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                     ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown"
-                     AutomationProperties.Name="表示中の年を検索" />
-            <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" />
-            <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" />
-            <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" />
-            <Button Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" />
-            <Button Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" />
-            <Button x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" />
-        </WrapPanel>
+        <ToolBarTray DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Margin="0,0,0,2">
+            <ToolBar ToolBarTray.IsLocked="True" Background="{StaticResource ChromeBrush}" Padding="0">
+                <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示" ToolBar.OverflowMode="Never" />
+                <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示" ToolBar.OverflowMode="Never" />
+                <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示" ToolBar.OverflowMode="Never" />
+                <Button Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" ToolBar.OverflowMode="Never" />
+                <Button Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="前の月 (PageUp)" AutomationProperties.Name="前の期間へ" ToolBar.OverflowMode="Never" />
+                <Button Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" ToolBar.OverflowMode="Never" />
+                <Button Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="次の月 (PageDown)" AutomationProperties.Name="次の期間へ" ToolBar.OverflowMode="Never" />
+                <Button Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" ToolBar.OverflowMode="Never" />
+                <Button Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" ToolBar.OverflowMode="Never" />
+                <TextBox x:Name="SearchTextBox" Width="128" MinWidth="96" VerticalContentAlignment="Center"
+                         Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown"
+                         AutomationProperties.Name="表示中の年を検索" ToolBar.OverflowMode="Never" />
+                <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" ToolBar.OverflowMode="Never" />
+                <Button Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" ToolTip="前年へ移動" AutomationProperties.Name="前年へ" ToolBar.OverflowMode="Always" />
+                <Button Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" ToolTip="翌年へ移動" AutomationProperties.Name="翌年へ" ToolBar.OverflowMode="Always" />
+                <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" ToolBar.OverflowMode="Always" />
+                <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" ToolBar.OverflowMode="Always" />
+                <Button Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" ToolBar.OverflowMode="Always" />
+                <Button Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" ToolBar.OverflowMode="Always" />
+                <Button x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" AutomationProperties.Name="予定/ToDoペインの表示切り替え" ToolBar.OverflowMode="Always" />
+            </ToolBar>
+        </ToolBarTray>
 
         <StatusBar DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,1,0,0" Height="26">
             <StatusBarItem>

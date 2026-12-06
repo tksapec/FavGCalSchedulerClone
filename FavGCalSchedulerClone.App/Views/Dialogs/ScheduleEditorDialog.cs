@@ -13,6 +13,7 @@ internal static class ScheduleEditorDialog
     private const double ScheduleMinWidthPhysical = 760;
     private const double ScheduleMinHeightPhysical = 500;
     private const double ScheduleDescriptionMinHeightPhysical = 96;
+    private const double ScheduleUpperHorizontalBreakpointPhysical = 900;
 
     public static ScheduleEditorResult? Show(
         DialogUiFactory ui,
@@ -279,12 +280,49 @@ internal static class ScheduleEditorDialog
         alarmGroup.Content = alarmGrid;
 
         var upper = new Grid();
-        upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(timeGroup, 0);
-        Grid.SetRow(alarmGroup, 1);
+        bool? upperUsesHorizontalLayout = null;
         upper.Children.Add(timeGroup);
         upper.Children.Add(alarmGroup);
+
+        void ApplyUpperLayout()
+        {
+            var useHorizontalLayout = upper.ActualWidth >= ui.X(ScheduleUpperHorizontalBreakpointPhysical);
+            if (upperUsesHorizontalLayout == useHorizontalLayout)
+            {
+                return;
+            }
+
+            upperUsesHorizontalLayout = useHorizontalLayout;
+            upper.RowDefinitions.Clear();
+            upper.ColumnDefinitions.Clear();
+            if (useHorizontalLayout)
+            {
+                upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
+                upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                timeGroup.Margin = new Thickness(0, 0, ui.X(10), ui.Y(10));
+                alarmGroup.Margin = new Thickness(0, 0, 0, ui.Y(10));
+                Grid.SetRow(timeGroup, 0);
+                Grid.SetColumn(timeGroup, 0);
+                Grid.SetRow(alarmGroup, 0);
+                Grid.SetColumn(alarmGroup, 1);
+            }
+            else
+            {
+                upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                timeGroup.Margin = new Thickness(0, 0, 0, ui.Y(10));
+                alarmGroup.Margin = new Thickness(0, 0, 0, ui.Y(10));
+                Grid.SetRow(timeGroup, 0);
+                Grid.SetColumn(timeGroup, 0);
+                Grid.SetRow(alarmGroup, 1);
+                Grid.SetColumn(alarmGroup, 0);
+            }
+        }
+
+        upper.SizeChanged += (_, _) => ApplyUpperLayout();
+        ApplyUpperLayout();
 
         var detailsGroup = new GroupBox { Header = "予定詳細", Padding = ui.Thickness(18, 14, 18, 10), Margin = new Thickness(0, 0, 0, ui.Y(10)) };
         var details = new Grid();
