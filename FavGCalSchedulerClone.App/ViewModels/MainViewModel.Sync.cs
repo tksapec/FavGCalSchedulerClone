@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
     public async Task StopAndDrainForShutdownAsync(CancellationToken cancellationToken = default)
     {
         Interlocked.Exchange(ref _shutdownRequested, 1);
+        JapaneseHolidayService.HolidaysChanged -= JapaneseHolidayService_HolidaysChanged;
         CancelPendingSearch();
         await DrainCalendarBackgroundWorkAsync(cancellationToken);
         await _quickSearchOperations.StopAsync(cancellationToken);

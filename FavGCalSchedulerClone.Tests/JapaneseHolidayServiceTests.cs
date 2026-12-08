@@ -41,6 +41,40 @@ public sealed class JapaneseHolidayServiceTests
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task UpdateFromOfficialSourceAsync_ReportsPersistedUpdateWhenOneHolidayListenerThrows()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var destination = Path.Combine(directory, "JapaneseHolidays.csv");
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var payload = Encoding.GetEncoding(932).GetBytes("2026/1/1,元日\r\n");
+        using var client = new HttpClient(new StaticResponseHandler(payload));
+        var logger = new CapturingLogger();
+        var laterListenerCalled = false;
+        EventHandler throwingListener = (_, _) => throw new InvalidOperationException("synthetic listener failure");
+        EventHandler laterListener = (_, _) => laterListenerCalled = true;
+        JapaneseHolidayService.HolidaysChanged += throwingListener;
+        JapaneseHolidayService.HolidaysChanged += laterListener;
+
+        try
+        {
+            var updated = await JapaneseHolidayService.UpdateFromOfficialSourceAsync(client, destination, logger);
+
+            Assert.True(updated, string.Join(Environment.NewLine, logger.Errors.Select(item => item.ToString())));
+            Assert.True(File.Exists(destination));
+            Assert.Equal("元日", JapaneseHolidayService.GetHolidayName(new DateOnly(2026, 1, 1)));
+            Assert.True(laterListenerCalled);
+            Assert.Contains(logger.Errors, error => error is InvalidOperationException
+                && error.Message.Contains("synthetic listener failure", StringComparison.Ordinal));
+        }
+        finally
+        {
+            JapaneseHolidayService.HolidaysChanged -= throwingListener;
+            JapaneseHolidayService.HolidaysChanged -= laterListener;
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
     [Fact]
     public void ParseCsv_ReadsOfficialAndSubstituteHolidays()
     {
@@ -67,5 +101,14 @@ public sealed class JapaneseHolidayServiceTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
+    }
+
+    private sealed class CapturingLogger : IAppLogger
+    {
+        public List<Exception> Errors { get; } = [];
+
+        public void LogError(Exception exception, string context) => Errors.Add(exception);
+
+        public void LogInfo(string message) { }
     }
 }

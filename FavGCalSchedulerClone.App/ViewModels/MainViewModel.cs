@@ -274,6 +274,7 @@ public sealed partial class MainViewModel : ObservableObject
     internal Func<DateTime, Task>? BeforeSaveDisplayMonthAsync { get; set; }
     internal Action<CalendarRefreshSnapshot>? BeforeApplyCalendarSnapshot { get; set; }
     internal Action<DateTime>? BeforePrefetchCalendarMonth { get; set; }
+    internal Func<DateTime, CancellationToken, Task>? BeforePrefetchCalendarMonthAsync { get; set; }
     internal Action<DateTime>? BeforeReplaceCalendarDataWindow { get; set; }
     internal Action? BeforeRefreshTodos { get; set; }
     internal TimeSpan NavigationRefreshDelay

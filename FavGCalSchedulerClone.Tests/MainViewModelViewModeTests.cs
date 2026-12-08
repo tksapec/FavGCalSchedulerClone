@@ -5,11 +5,25 @@ using FavGCalSchedulerClone.App.Views.Dialogs;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class MainViewModelViewModeTests : IDisposable
+public sealed class MainViewModelViewModeTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _tempFiles = new("renewal-view-mode");
+    private readonly List<MainViewModel> _viewModels = [];
 
-    public void Dispose() => _tempFiles.Dispose();
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _viewModels)
+            await viewModel.StopAndDrainForShutdownAsync();
+        _tempFiles.Dispose();
+    }
+
+    private MainViewModel Track(MainViewModel viewModel)
+    {
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
 
     [Fact]
     public async Task ViewModeSwitch_ChangesVisibleCalendarDayCount()
@@ -70,7 +84,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
         await repository.SaveSettingsAsync(new AppSettings { WeekStartsOnMonday = true });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         viewModel.CurrentViewMode = CalendarViewMode.Week;
 
@@ -170,7 +184,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var baseline = viewModel.CurrentMonth;
         var saveCount = 0;
@@ -194,7 +208,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var staleSettings = viewModel.CreateSettingsSnapshot();
         staleSettings.WindowOpacity = 123;
@@ -206,18 +220,26 @@ public sealed class MainViewModelViewModeTests : IDisposable
             await releaseDisplayMonthSave.Task.ConfigureAwait(false);
         };
 
-        var expectedMonth = viewModel.CurrentMonth.AddMonths(1);
-        viewModel.NextMonthCommand.Execute(null);
-        await saveStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        try
+        {
+            var expectedMonth = viewModel.CurrentMonth.AddMonths(1);
+            viewModel.NextMonthCommand.Execute(null);
+            await saveStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        var interactiveSave = viewModel.SaveApplicationSettingsAsync(staleSettings);
-        await interactiveSave.WaitAsync(TimeSpan.FromSeconds(2));
-        releaseDisplayMonthSave.SetResult();
-        await Task.Delay(100);
+            var interactiveSave = viewModel.SaveApplicationSettingsAsync(staleSettings);
+            await interactiveSave.WaitAsync(TimeSpan.FromSeconds(2));
+            releaseDisplayMonthSave.TrySetResult();
+            await Task.Delay(100);
 
-        var persisted = await repository.LoadSettingsAsync();
-        Assert.Equal(expectedMonth, persisted.DisplayMonth);
-        Assert.Equal(123, persisted.WindowOpacity);
+            var persisted = await repository.LoadSettingsAsync();
+            Assert.Equal(expectedMonth, persisted.DisplayMonth);
+            Assert.Equal(123, persisted.WindowOpacity);
+        }
+        finally
+        {
+            releaseDisplayMonthSave.TrySetResult();
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
     }
 
     [Fact]
@@ -226,7 +248,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var settings = viewModel.CreateSettingsSnapshot();
         settings.VisibleCalendarIds = ["primary", "team"];
@@ -240,18 +262,26 @@ public sealed class MainViewModelViewModeTests : IDisposable
             await release.Task.ConfigureAwait(false);
         };
 
-        viewModel.NextMonthCommand.Execute(null);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        var save = viewModel.SaveApplicationSettingsAsync(settings);
-        release.SetResult();
-        await save;
-        await viewModel.FlushDisplayMonthPersistenceAsync();
+        try
+        {
+            viewModel.NextMonthCommand.Execute(null);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            var save = viewModel.SaveApplicationSettingsAsync(settings);
+            release.TrySetResult();
+            await save;
+            await viewModel.FlushDisplayMonthPersistenceAsync();
 
-        var persisted = await repository.LoadSettingsAsync();
-        Assert.Equal(["primary", "team"], persisted.VisibleCalendarIds);
-        Assert.Single(persisted.EventColorSettings);
-        Assert.Equal("11", persisted.EventColorSettings[0].ColorId);
-        Assert.Equal(viewModel.CurrentMonth, persisted.DisplayMonth);
+            var persisted = await repository.LoadSettingsAsync();
+            Assert.Equal(["primary", "team"], persisted.VisibleCalendarIds);
+            Assert.Single(persisted.EventColorSettings);
+            Assert.Equal("11", persisted.EventColorSettings[0].ColorId);
+            Assert.Equal(viewModel.CurrentMonth, persisted.DisplayMonth);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
     }
 
     [Fact]
@@ -260,7 +290,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         var settings = viewModel.CreateSettingsSnapshot();
         settings.VisibleCalendarIds = ["primary", "team"];
@@ -311,7 +341,12 @@ public sealed class MainViewModelViewModeTests : IDisposable
         }
         finally
         {
+            releaseSave.TrySetResult();
             SynchronizationContext.SetSynchronizationContext(originalContext);
+            var drain = viewModel.StopAndDrainForShutdownAsync();
+            Assert.True(blockedContext.PumpUntil(() => drain.IsCompleted, TimeSpan.FromSeconds(5)),
+                "Shutdown drain must be able to resume work queued on the deliberately blocked test context.");
+            await drain;
         }
     }
 
@@ -512,10 +547,10 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository))
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository))
         {
             NavigationRefreshDelay = TimeSpan.Zero
-        };
+        });
         var center = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         var blockedMonth = center.AddMonths(-1);
         var firstSnapshotStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -530,7 +565,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
             return Task.CompletedTask;
         };
         viewModel.BeforeBuildCalendarPrefetchDataWindow = (_, _) => Interlocked.Increment(ref wideWindowBuilds);
-        viewModel.BeforePrefetchCalendarMonth = month =>
+        viewModel.BeforePrefetchCalendarMonthAsync = async (month, cancellationToken) =>
         {
             if (month.Year != blockedMonth.Year || month.Month != blockedMonth.Month)
             {
@@ -540,7 +575,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
             if (Interlocked.Increment(ref snapshotBuilds) == 1)
             {
                 firstSnapshotStarted.TrySetResult();
-                releaseFirstSnapshot.Task.Wait();
+                await releaseFirstSnapshot.Task.WaitAsync(cancellationToken);
             }
             else
             {
@@ -548,18 +583,26 @@ public sealed class MainViewModelViewModeTests : IDisposable
             }
         };
 
-        await viewModel.InitializeAsync();
-        await firstSnapshotStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await viewModel.InitializeAsync();
+            await firstSnapshotStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        viewModel.CurrentMonth = center.AddMonths(1);
-        releaseFirstSnapshot.SetResult();
-        viewModel.CurrentMonth = center;
+            viewModel.CurrentMonth = center.AddMonths(1);
+            releaseFirstSnapshot.TrySetResult();
+            viewModel.CurrentMonth = center;
 
-        await resumedSnapshotStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await WaitUntilAsync(() => viewModel.CalendarCacheCount == MainViewModel.CalendarSnapshotCacheCapacity);
+            await resumedSnapshotStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => viewModel.CalendarCacheCount == MainViewModel.CalendarSnapshotCacheCapacity);
 
-        Assert.Equal(1, wideWindowBuilds);
-        Assert.Equal(1, prefetchLoads);
+            Assert.Equal(1, wideWindowBuilds);
+            Assert.Equal(1, prefetchLoads);
+        }
+        finally
+        {
+            releaseFirstSnapshot.TrySetResult();
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
     }
 
     [Fact]
@@ -686,7 +729,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         var center = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         var prefetched = new List<DateTime>();
         viewModel.BeforePrefetchCalendarMonth = month => prefetched.Add(month);
@@ -707,7 +750,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
         var dbPath = Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db");
         var repository = new CalendarRepository(dbPath);
         await repository.InitializeAsync();
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         var previousStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var nextStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -938,7 +981,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
             Start = new DateTimeOffset(DateTime.Today.Date.AddHours(9)),
             End = new DateTimeOffset(DateTime.Today.Date.AddHours(10))
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         await WaitUntilAsync(() => viewModel.CalendarCacheCount > 0);
         var loadCount = 0;
@@ -1281,7 +1324,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
             WeekStartsOnMonday = true,
             WindowOpacity = 128
         });
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
 
         await viewModel.InitializeAsync();
 
@@ -1310,7 +1353,7 @@ public sealed class MainViewModelViewModeTests : IDisposable
             await repository.SaveEventAsync(calendarEvent);
         }
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
         await viewModel.InitializeAsync();
         await viewModel.NavigateToDateAsync(DateTime.Today);
         return viewModel;
@@ -1384,18 +1427,8 @@ public sealed class MainViewModelViewModeTests : IDisposable
             var deadline = DateTime.UtcNow + timeout;
             while (!condition())
             {
-                (SendOrPostCallback Callback, object? State)? item = null;
-                lock (_callbacks)
+                if (PumpOne())
                 {
-                    if (_callbacks.Count > 0)
-                    {
-                        item = _callbacks.Dequeue();
-                    }
-                }
-
-                if (item is not null)
-                {
-                    item.Value.Callback(item.Value.State);
                     continue;
                 }
 
@@ -1407,6 +1440,18 @@ public sealed class MainViewModelViewModeTests : IDisposable
                 Thread.Sleep(10);
             }
 
+            return true;
+        }
+
+        private bool PumpOne()
+        {
+            (SendOrPostCallback Callback, object? State)? item = null;
+            lock (_callbacks)
+            {
+                if (_callbacks.Count > 0) item = _callbacks.Dequeue();
+            }
+            if (item is null) return false;
+            item.Value.Callback(item.Value.State);
             return true;
         }
     }

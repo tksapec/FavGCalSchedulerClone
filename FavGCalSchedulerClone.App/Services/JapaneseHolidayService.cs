@@ -21,7 +21,7 @@ public static class JapaneseHolidayService
             _holidays = File.Exists(path)
                 ? ParseCsv(File.ReadAllText(path, OfficialCsvEncoding))
                 : new Dictionary<DateOnly, string>();
-            HolidaysChanged?.Invoke(null, EventArgs.Empty);
+            RaiseHolidaysChanged(logger);
         }
         catch (Exception ex)
         {
@@ -49,7 +49,7 @@ public static class JapaneseHolidayService
                     continue;
                 }
                 _holidays = parsed;
-                HolidaysChanged?.Invoke(null, EventArgs.Empty);
+                RaiseHolidaysChanged(logger);
                 logger?.LogInfo($"Loaded {parsed.Count} Japanese holidays from {candidate.Item2} data.");
                 return new HolidayLoadResult(candidate.Item2, parsed.Count, errors.Count == 0 ? null : string.Join("; ", errors));
             }
@@ -60,7 +60,7 @@ public static class JapaneseHolidayService
             }
         }
         _holidays = new Dictionary<DateOnly, string>();
-        HolidaysChanged?.Invoke(null, EventArgs.Empty);
+        RaiseHolidaysChanged(logger);
         return new HolidayLoadResult(HolidayDataSource.Empty, 0, string.Join("; ", errors));
     }
 
@@ -81,7 +81,7 @@ public static class JapaneseHolidayService
             await File.WriteAllTextAsync(temporaryPath, csv, OfficialCsvEncoding, cancellationToken);
             File.Move(temporaryPath, destinationPath, true);
             _holidays = updated;
-            HolidaysChanged?.Invoke(null, EventArgs.Empty);
+            RaiseHolidaysChanged(logger);
             return true;
         }
         catch (Exception ex)
@@ -89,6 +89,25 @@ public static class JapaneseHolidayService
             try { File.Delete(temporaryPath); } catch (Exception cleanupEx) { logger?.LogError(cleanupEx, "Failed to remove holiday temporary file."); }
             logger?.LogError(ex, "Failed to update Japanese holiday data.");
             return false;
+        }
+    }
+
+    private static void RaiseHolidaysChanged(IAppLogger? logger)
+    {
+        var listeners = HolidaysChanged?.GetInvocationList();
+        if (listeners is null) return;
+        foreach (var listener in listeners.Cast<EventHandler>())
+        {
+            try
+            {
+                listener(null, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                // Data load/update is already committed in memory (and, for update,
+                // on disk). A UI observer failure must not report persistence failure.
+                logger?.LogError(ex, "A Japanese holiday change listener failed.");
+            }
         }
     }
 

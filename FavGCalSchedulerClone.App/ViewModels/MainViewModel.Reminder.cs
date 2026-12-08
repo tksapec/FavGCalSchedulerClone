@@ -60,7 +60,8 @@ public sealed partial class MainViewModel
             ReminderMinutesBeforeStart = 0,
             IsDirty = true
         };
-        await _repository.SaveEventAsync(testEvent);
+        await _repository.SaveNewEventWithCreateOperationAsync(testEvent,
+            SyncCreateOperation.CreatePending(testEvent, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(testEvent))));
         CaptureUndo("予定追加", [], [testEvent.Id]);
         await RefreshCalendarAsync();
         SelectedEvent = _visibleEvents.FirstOrDefault(item => item.Id == testEvent.Id) ?? testEvent;

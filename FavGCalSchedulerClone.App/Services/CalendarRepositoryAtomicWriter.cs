@@ -102,6 +102,37 @@ internal static class CalendarRepositoryAtomicWriter
                     calendarEvent.UpdatedAt = CalendarRepository.CreateNextUpdatedAt(existing?.UpdatedAt);
                     calendarEvent.IsTodoLike = TodoMarkerService.IsTodoLike(calendarEvent);
                     await UpsertAsync(connection, transaction, calendarEvent, cancellationToken);
+                    var pendingIntent = await LoadPendingCreateIntentAsync(connection, transaction, calendarEvent.Id, cancellationToken);
+                    if (pendingIntent is not null && !calendarEvent.IsRecurrenceException)
+                    {
+                        // A PendingBinding intent has never crossed the network boundary. Keep
+                        // its stable operation/marker identity while retargeting its local
+                        // calendar and payload in the same transaction as the event edit.
+                        var payload = JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(calendarEvent));
+                        await using var retarget = connection.CreateCommand();
+                        retarget.Transaction = transaction;
+                        retarget.CommandText = """
+                            UPDATE sync_create_operations
+                            SET local_calendar_id = $calendar_id,
+                                local_revision_utc_ticks = $revision,
+                                payload_json = $payload,
+                                updated_at_utc_ticks = $updated
+                            WHERE operation_id = $operation_id AND marker = $marker
+                              AND local_event_id = $event_id AND state = 'PendingBinding'
+                              AND updated_at_utc_ticks = $expected_updated
+                            """;
+                        retarget.Parameters.AddWithValue("$calendar_id", calendarEvent.CalendarId);
+                        retarget.Parameters.AddWithValue("$revision", calendarEvent.UpdatedAt.UtcTicks);
+                        retarget.Parameters.AddWithValue("$payload", payload);
+                        retarget.Parameters.AddWithValue("$updated", Math.Max(DateTimeOffset.UtcNow.UtcTicks, pendingIntent.Value.UpdatedAt + 1));
+                        retarget.Parameters.AddWithValue("$operation_id", pendingIntent.Value.OperationId);
+                        retarget.Parameters.AddWithValue("$marker", pendingIntent.Value.Marker);
+                        retarget.Parameters.AddWithValue("$event_id", calendarEvent.Id);
+                        retarget.Parameters.AddWithValue("$expected_updated", pendingIntent.Value.UpdatedAt);
+                        if (await retarget.ExecuteNonQueryAsync(cancellationToken) != 1)
+                            throw new InvalidOperationException("同期intentが並行して変更されたため、予定の保存を取り消しました。再読み込みしてからやり直してください。");
+                        operationsByEventId.Remove(calendarEvent.Id);
+                    }
                     if (operationsByEventId.TryGetValue(calendarEvent.Id, out var operation))
                     {
                         var isCalendarMove = existing is not null
@@ -146,30 +177,29 @@ internal static class CalendarRepositoryAtomicWriter
 
                 foreach (var id in deleteIds)
                 {
-                    string? operationState;
+                    var operationStates = new List<string>();
                     await using (var operation = connection.CreateCommand())
                     {
                         operation.Transaction = transaction;
-                        operation.CommandText = "SELECT state FROM sync_create_operations WHERE local_event_id = $id ORDER BY created_at_utc_ticks LIMIT 2";
+                        operation.CommandText = "SELECT state FROM sync_create_operations WHERE local_event_id = $id ORDER BY created_at_utc_ticks";
                         operation.Parameters.AddWithValue("$id", id);
                         await using var reader = await operation.ExecuteReaderAsync(cancellationToken);
-                        operationState = await reader.ReadAsync(cancellationToken) ? reader.GetString(0) : null;
-                        if (operationState is not null && await reader.ReadAsync(cancellationToken))
-                        {
-                            throw new InvalidOperationException("この予定に複数の同期intentがあるため、取り消しを保留しました。同期センターで確認してください。");
-                        }
+                        while (await reader.ReadAsync(cancellationToken)) operationStates.Add(reader.GetString(0));
                     }
 
-                    if (operationState is not null && operationState != nameof(SyncCreateOperationState.PendingBinding))
-                    {
-                        if (operationState is not (nameof(SyncCreateOperationState.Ready)
-                            or nameof(SyncCreateOperationState.InFlight)
-                            or nameof(SyncCreateOperationState.OutcomeUnknown)
-                            or nameof(SyncCreateOperationState.Confirmed)))
-                        {
-                            throw new InvalidOperationException("新規登録結果が確定していない予定を削除できません。同期センターで登録状態を確認してください。");
-                        }
+                    var pendingBindings = operationStates.Count(state => state == nameof(SyncCreateOperationState.PendingBinding));
+                    var confirmedHistory = operationStates.Any(state => state == nameof(SyncCreateOperationState.Confirmed));
+                    var unresolvedStates = operationStates.Where(state =>
+                        state is not (nameof(SyncCreateOperationState.PendingBinding) or nameof(SyncCreateOperationState.Confirmed))).ToArray();
+                    if (pendingBindings > 1)
+                        throw new InvalidOperationException("この予定に複数の未送信同期intentがあります。同期センターで確認してください。");
+                    if (unresolvedStates.Length > 1)
+                        throw new InvalidOperationException("この予定に複数の未確定な同期intentがあります。同期センターで確認してください。");
+                    if (unresolvedStates.Any(state => state is nameof(SyncCreateOperationState.Held) or nameof(SyncCreateOperationState.Orphaned)))
+                        throw new InvalidOperationException("新規登録結果が確定していない予定を削除できません。同期センターで登録状態を確認してください。");
 
+                    if (unresolvedStates.Length > 0 || confirmedHistory)
+                    {
                         var deletedAt = CalendarRepository.CreateNextUpdatedAt(DateTimeOffset.UtcNow);
                         await using var markDeleted = connection.CreateCommand();
                         markDeleted.Transaction = transaction;
@@ -184,10 +214,18 @@ internal static class CalendarRepositoryAtomicWriter
                         markDeleted.Parameters.AddWithValue("$updated_at_ticks", deletedAt.UtcTicks);
                         markDeleted.Parameters.AddWithValue("$id", id);
                         await markDeleted.ExecuteNonQueryAsync(cancellationToken);
+                        if (pendingBindings == 1)
+                        {
+                            await using var deleteUnsent = connection.CreateCommand();
+                            deleteUnsent.Transaction = transaction;
+                            deleteUnsent.CommandText = "DELETE FROM sync_create_operations WHERE local_event_id = $id AND state = 'PendingBinding'";
+                            deleteUnsent.Parameters.AddWithValue("$id", id);
+                            await deleteUnsent.ExecuteNonQueryAsync(cancellationToken);
+                        }
                         continue;
                     }
 
-                    if (operationState == nameof(SyncCreateOperationState.PendingBinding))
+                    if (pendingBindings == 1)
                     {
                         await using var deleteOperation = connection.CreateCommand();
                         deleteOperation.Transaction = transaction;
@@ -219,6 +257,24 @@ internal static class CalendarRepositoryAtomicWriter
         {
             repository.ExitEventMutation();
         }
+    }
+
+    private static async Task<(string OperationId, string Marker, long UpdatedAt)?> LoadPendingCreateIntentAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string eventId,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT operation_id, marker, updated_at_utc_ticks FROM sync_create_operations WHERE local_event_id = $id AND state = 'PendingBinding' LIMIT 2";
+        command.Parameters.AddWithValue("$id", eventId);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken)) return null;
+        var result = (reader.GetString(0), reader.GetString(1), reader.GetInt64(2));
+        if (await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException("この予定に複数の未送信同期intentがあります。同期センターで確認してください。");
+        return result;
     }
 
     private static void PreserveExistingRemoteLink(CalendarEvent current, CalendarEvent? existing)

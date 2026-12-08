@@ -142,3 +142,44 @@ $acceptanceRoot = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$accepta
 - Superpowers実使用: `using-superpowers`, `using-git-worktrees`, `executing-plans`, `systematic-debugging`, `test-driven-development`, `requesting-code-review`, `verification-before-completion` を適用。Release toolingの独立レビューをGPT-6 Luna Lowを明示指定したsubagentに委任し、変更3ファイルにCritical/Important/Minor actionable findingなし。
 - メイン実行のモデル/推論強度はホストから独立照会できず、実効設定を確認不能。subagentはGPT-6 Luna Lowを明示指定して独立reviewに使用。
 - GitHub Actions禁止を守るため、commit `[skip ci]` とpush `ci.skip` を使用する。main・instructions・候補branch変更、PR/merge/release/publishはしない。
+## Phase 10G–10H 統合結果 (2026-12-08)
+
+### 範囲と判定
+
+- 指示ブランチ `renewal/instructions` SHA `873e9659e7d580940bdd6af0b3a7165a59ce45c0`。作業ブランチ `renewal/develop`、開始SHA `ff4b7f7aac2fb58b1d3ea904f496a5309f09afa1`。指示ブランチは参照のみ。
+- ChatGPTレビューCR-01～CR-06を原因調査し、下記の製品/テスト修正を実施。仕様改善SP-01～SP-10は全て不採用とし、機能拡張を追加していない。
+- 結果: 自動テスト・ビルド・配布物検査は完了。独立レビュー完了。GUI受入は受入モードFDDの起動画面のみ観察でき、ウィンドウアクティブ化失敗により入力操作およびSCD起動は未完了。Phase全体の最終GUI受入完了とは扱わない。
+
+### CR調査と対応
+
+| 指摘 | 根本原因/対応 | 回帰検証 |
+|---|---|---|
+| CR-01 | 初回同期前に移動編集すると既存PendingBindingを再生成し、同一イベントIDに重複create intentを挿入しようとしていた。atomic writerで同一OperationId/Markerを保ち、payload/calendar/revision/ticksを同一SQLite transactionで更新、CASを適用。 | 初回sync前の複数回移動、Undo、安定ID/markerを検証する回帰群を実行。 |
+| CR-02 | 生成された繰り返し発生回の別カレンダー移動が共通move経路を通らず、元series EXDATE/宛先intentを作成していなかった。元masterを抑止し、宛先へ独立予定+intentを作成、Undo snapshotを元例外/masterを含む形へ修正。 | 生成回および保存済み例外(同期済/未同期)の移動・Undo synthetic regression。 |
+| CR-03 | hard deleteの状態履歴を2行に限定し、複数Confirmed履歴を未確定競合として誤拒否していた。全履歴を状態で判断し、Confirmedはsoft-deleteと履歴保持、OutcomeUnknown等は安全側で保持。 | 複数ConfirmedとConfirmed+OutcomeUnknownの履歴パターン。 |
+| CR-04 | 静的holidayイベント購読がVM shutdown後も残り得た。shutdown drainで購読解除。holiday handlerはsubscriber例外を個別捕捉し、永続化成功をlistener失敗でfalseにしない。 | 例外handlerと後続subscriberを含むholiday回帰、VM drain tests。 |
+| CR-05 | 2分後リマインダー試験予定が通常保存intentを通らず、dirty予定のままで同期対象にならなかった。既存mapper/create-intent経路を利用。 | 試験予定のPendingBindingとUndoでintent削除を検証。 |
+| CR-06 | prefetchのflaky test barrierがthread poolを同期ブロックし、ViewModel fixtureのshutdown drain/file lease cleanupが成功時に偏っていた。async barrierとfinallyでrelease/drain、blocked SynchronizationContextをdrain中にpumpする修正。 | cached prefetch testを3回、ViewMode 59件、SyncGate 10件。 |
+
+### 検証証跡
+
+- Windows App Debug full: 1047 passed, 0 failed, 0 skipped; TRX `%USERPROFILE%\.codex\toolchains\phase10g-results\app-debug-final.trx`。
+- Windows App Release full: 1047 passed, 0 failed, 0 skipped; TRX `%USERPROFILE%\.codex\toolchains\phase10g-results\app-release-final.trx`。
+- Core Debug full: 555 passed, 0 failed, 0 skipped; Core Release full: 555 passed, 0 failed, 0 skipped。TRXは同results folder内。
+- Targeted suites: Calendar move/Undo CR regressions 18/18、ViewMode 59/59、SyncOperationGate 10/10、JapaneseHolidayService 5/5。cached prefetch flaky targetは連続3回全て成功。
+- Release buildは完了。既存NU1510 `ProtectedData` redundant package警告1件を確認。GitHub Actionsは起動していない。
+- 独立reviewer `phase10gh_review` (GPT-6 Luna Low)、初回および追加変更後の2回。差分、CR-02経路、async barrier/fixture cleanupを確認し、Critical/High/Medium指摘なし。GUI/API/テスト実行は担当外。
+
+### FDD/SCD検査
+
+- 出力先 `%USERPROFILE%\.codex\toolchains\phase10g-artifacts\fdd` / `scd` (repo外)。既存release scriptとmetadata scriptを使い、出力先のみ隔離先に変更して両方生成。通常アプリや保存先には触れていない。
+- FDD: payload 65、checksum records 66、manifest mismatch 0、unknown NuGet license 0、アプリlicense未宣言。exe SHA256 `B437B1CF7385409944536272496980FF72580986AC0DDCB6B13E69936A880F3B`。要求runtimeは.NET 10 + Windows Desktop Runtime。
+- SCD: payload 522、checksum records 523、manifest mismatch 0、unknown NuGet license 0、アプリlicense未宣言、.NET 10.0.15 Windows Desktop同梱。exe SHA256はFDDと同一。
+- NU1510警告は残存。実配布・ライセンス権確認・実運用移行はしていない。
+
+### GUIと安全境界
+
+- SCD起動と合成root使用の前段として、FDDを新規GUIDのacceptance rootで起動。process PID 23032、root `C:\Users\e1399\AppData\Local\Temp\FavGCalSchedulerClone-acceptance-914cbff4e1c7405f8c1bb68efff9c428`。タイトルに「受入試験」、画面の未同期件数0を確認。
+- Computer Useからのwindow activationは2回失敗し、許容された1回の状態再取得でも入力不可のため、誤操作防止で操作停止。画面表示後の予定編集/検索/表示切替/保存・取消、SCD起動は未実施。既存Phase 10Fの過去UI確認を今回の検証結果に重複計上しない。
+- 通常アプリ、実データ、設定、OAuth情報は操作なし。Google OAuth/APIも未接続。合成受入root以外にデータを作成していない。
+- 最終状態: 自動検証は通過、GUI試験は部分状態。ChatGPTによる最終レビュー待ちで停止。実運用への移行なし。

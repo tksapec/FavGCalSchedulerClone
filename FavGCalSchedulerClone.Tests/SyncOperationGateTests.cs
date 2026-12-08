@@ -6,9 +6,25 @@ using Google.Apis.Calendar.v3.Data;
 
 namespace FavGCalSchedulerClone.Tests;
 
-public sealed class SyncOperationGateTests : IDisposable
+public sealed class SyncOperationGateTests : IAsyncLifetime
 {
     private readonly TestTempDirectory _temporaryFiles = new("renewal-sync-operation-gate");
+    private readonly List<MainViewModel> _viewModels = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var viewModel in _viewModels)
+            await viewModel.StopAndDrainForShutdownAsync();
+        _temporaryFiles.Dispose();
+    }
+
+    private MainViewModel Track(MainViewModel viewModel)
+    {
+        _viewModels.Add(viewModel);
+        return viewModel;
+    }
 
     [Fact]
     public async Task ClearSyncDiagnosticsAsync_WaitsForExistingSyncDataOperation()
@@ -201,7 +217,7 @@ public sealed class SyncOperationGateTests : IDisposable
 
         var targetRepository = new CalendarRepository(targetPath);
         await targetRepository.InitializeAsync();
-        var viewModel = new MainViewModel(targetRepository, new GoogleCalendarSyncService(targetRepository, new RecordingGoogleCalendarApi()));
+        var viewModel = Track(new MainViewModel(targetRepository, new GoogleCalendarSyncService(targetRepository, new RecordingGoogleCalendarApi())));
         await viewModel.InitializeAsync();
 
         await viewModel.RestoreAllCalendarsAsync(backupPath).WaitAsync(TimeSpan.FromSeconds(10));
@@ -241,7 +257,7 @@ public sealed class SyncOperationGateTests : IDisposable
         var syncService = googleApi is null
             ? new GoogleCalendarSyncService(repository)
             : new GoogleCalendarSyncService(repository, googleApi);
-        var viewModel = new MainViewModel(repository, syncService);
+        var viewModel = Track(new MainViewModel(repository, syncService));
         await viewModel.InitializeAsync();
         return viewModel;
     }
@@ -266,7 +282,7 @@ public sealed class SyncOperationGateTests : IDisposable
             VisibleCalendarIds = ["primary"]
         });
 
-        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, googleApi));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository, googleApi)));
         await viewModel.InitializeAsync();
         return (viewModel, repository);
     }
@@ -287,7 +303,7 @@ public sealed class SyncOperationGateTests : IDisposable
         };
     }
 
-    public void Dispose() => _temporaryFiles.Dispose();
+
 
     private static SemaphoreSlim GetSyncDataOperationGate(MainViewModel viewModel)
     {

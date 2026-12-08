@@ -119,6 +119,63 @@ public sealed partial class MainViewModel
             return [];
         }
 
+        if (!string.Equals(SelectedEvent.CalendarId, candidate.CalendarId, StringComparison.Ordinal))
+        {
+            var sourceMaster = await ResolveSeriesMasterAsync(SelectedEvent);
+            if (sourceMaster is null)
+            {
+                throw new InvalidOperationException("元の繰り返し予定を確認できないため、予定を別カレンダーへ移動できません。");
+            }
+
+            var originalStart = SelectedEvent.OriginalStart ?? SelectedEvent.Start;
+            var sourceMasterWrite = UndoService.Clone(sourceMaster);
+            sourceMasterWrite.RecurrenceJson = RecurrenceRuleHelper.AddExDate(
+                sourceMasterWrite.RecurrenceJson, originalStart, sourceMasterWrite.IsAllDay);
+            sourceMasterWrite.IsDirty = true;
+
+            var writes = new List<CalendarEvent> { sourceMasterWrite };
+            var hardDeleteIds = new List<string>();
+            if (!SelectedEvent.IsGeneratedOccurrence && SelectedEvent.IsRecurrenceException)
+            {
+                var sourceException = await _repository.FindEventByIdAsync(SelectedEvent.Id);
+                if (sourceException is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(sourceException.GoogleEventId))
+                    {
+                        hardDeleteIds.Add(sourceException.Id);
+                    }
+                    else
+                    {
+                        sourceException.IsDeleted = true;
+                        sourceException.IsDirty = true;
+                        writes.Add(sourceException);
+                    }
+                }
+            }
+
+            var destination = CloneEventForEditing(candidate);
+            destination.Id = Guid.NewGuid().ToString("N");
+            destination.CalendarId = candidate.CalendarId;
+            destination.GoogleEventId = null;
+            destination.LastSyncedGoogleEtag = null;
+            destination.LastSyncedAt = null;
+            destination.IsRecurrenceException = false;
+            destination.RecurringParentId = null;
+            destination.RecurringEventId = null;
+            destination.OriginalStart = null;
+            destination.RecurrenceJson = null;
+            destination.IsGeneratedOccurrence = false;
+            destination.IsDeleted = false;
+            destination.IsDirty = true;
+            writes.Add(destination);
+            var createOperation = SyncCreateOperation.CreatePending(
+                destination, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(destination)));
+            await CalendarRepositoryAtomicWriter.SaveEventsAsync(
+                _repository, writes, hardDeleteIds, createOperations: [createOperation]);
+            SelectedEvent = destination;
+            return [destination.Id];
+        }
+
         if (!SelectedEvent.IsGeneratedOccurrence && SelectedEvent.IsRecurrenceException)
         {
             candidate.IsRecurrenceException = true;
@@ -505,7 +562,19 @@ public sealed partial class MainViewModel
         {
             if (selectedEvent.IsGeneratedOccurrence)
             {
-                return isDelete ? [UndoService.Clone(master)] : [];
+                return isDelete || !string.IsNullOrWhiteSpace(targetCalendarId)
+                    && !string.Equals(master.CalendarId, targetCalendarId, StringComparison.Ordinal)
+                    ? [UndoService.Clone(master)]
+                    : [];
+            }
+
+            if (!isDelete && !string.IsNullOrWhiteSpace(targetCalendarId)
+                && !string.Equals(selectedEvent.CalendarId, targetCalendarId, StringComparison.Ordinal))
+            {
+                var occurrenceSnapshots = new List<CalendarEvent> { UndoService.Clone(master) };
+                if (await _repository.FindEventByIdAsync(selectedEvent.Id) is { } occurrence)
+                    occurrenceSnapshots.Add(UndoService.Clone(occurrence));
+                return occurrenceSnapshots;
             }
 
             return await _repository.FindMasterByIdAsync(selectedEvent.Id) is { } persisted

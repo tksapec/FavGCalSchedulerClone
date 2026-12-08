@@ -2,6 +2,7 @@ using FavGCalSchedulerClone.App.Models;
 using FavGCalSchedulerClone.App.Services;
 using FavGCalSchedulerClone.App.ViewModels;
 using Google.Apis.Calendar.v3.Data;
+using Microsoft.Data.Sqlite;
 
 namespace FavGCalSchedulerClone.Tests;
 
@@ -99,6 +100,293 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
         Assert.Equal("A", restored.CalendarId);
         Assert.False(restored.IsDeleted);
         await viewModel.StopAndDrainForShutdownAsync();
+    }
+
+    [Fact]
+    public async Task NewEvent_CanMoveAcrossCalendarsMoreThanOnceBeforeFirstSync()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        settings.SyncAfterLocalChange = false;
+        await repository.SaveSettingsAsync(settings);
+        var api = new CalendarMoveApi();
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+
+        try
+        {
+            await viewModel.InitializeAsync();
+            viewModel.BeginNewEvent(new DateTime(2026, 8, 24), new DateTime(2026, 8, 24, 9, 0, 0));
+            viewModel.Title = "Synthetic pre-sync move";
+            await viewModel.SaveCurrentEventAsync();
+            var created = Assert.IsType<CalendarEvent>(viewModel.SelectedEvent);
+            var originalIntent = Assert.Single(await repository.LoadSyncCreateOperationsAsync(created.Id));
+
+            foreach (var destination in new[] { "B", "A" })
+            {
+                viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(created.Id)));
+                viewModel.EditorCalendarId = destination;
+                await viewModel.SaveCurrentEventAsync();
+            }
+
+            var moved = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(created.Id));
+            var operations = await repository.LoadSyncCreateOperationsAsync(created.Id);
+            Assert.Equal("A", moved.CalendarId);
+            var operation = Assert.Single(operations);
+            Assert.Equal(SyncCreateOperationState.PendingBinding, operation.State);
+            Assert.Equal("A", operation.LocalCalendarId);
+            Assert.Equal(originalIntent.OperationId, operation.OperationId);
+            Assert.Equal(originalIntent.Marker, operation.Marker);
+
+            var result = await sync.SyncAsync(settings);
+
+            Assert.Equal(0, result.Failed);
+            Assert.Empty(api.Events["B"]);
+            Assert.Single(api.Events["A"]);
+            Assert.Contains(api.Operations, item => item.StartsWith("insert:A:", StringComparison.Ordinal));
+            Assert.DoesNotContain(api.Operations, item => item.StartsWith("insert:B:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task NewEvent_MoveThenUndoBeforeSync_RetargetsOriginalCreateIntent()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        settings.SyncAfterLocalChange = false;
+        await repository.SaveSettingsAsync(settings);
+        var api = new CalendarMoveApi();
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+
+        try
+        {
+            await viewModel.InitializeAsync();
+            viewModel.BeginNewEvent(new DateTime(2026, 8, 24), new DateTime(2026, 8, 24, 9, 0, 0));
+            viewModel.Title = "Synthetic pre-sync undo";
+            await viewModel.SaveCurrentEventAsync();
+            var created = Assert.IsType<CalendarEvent>(viewModel.SelectedEvent);
+            var originalIntent = Assert.Single(await repository.LoadSyncCreateOperationsAsync(created.Id));
+
+            viewModel.EditorCalendarId = "B";
+            await viewModel.SaveCurrentEventAsync();
+            Assert.Equal("B", (await repository.FindEventByIdAsync(created.Id))!.CalendarId);
+            Assert.True(await viewModel.UndoLastChangeAsync());
+
+            var restored = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(created.Id));
+            var operation = Assert.Single(await repository.LoadSyncCreateOperationsAsync(created.Id));
+            Assert.Equal("A", restored.CalendarId);
+            Assert.Equal("A", operation.LocalCalendarId);
+            Assert.Equal(originalIntent.OperationId, operation.OperationId);
+            Assert.Equal(originalIntent.Marker, operation.Marker);
+
+            var result = await sync.SyncAsync(settings);
+            Assert.Equal(0, result.Failed);
+            Assert.Single(api.Events["A"]);
+            Assert.Empty(api.Events["B"]);
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task GeneratedOccurrence_MovedToAnotherCalendar_IsExcludedAtSourceAndCreatedStandalone()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        settings.SyncAfterLocalChange = false;
+        await repository.SaveSettingsAsync(settings);
+        var api = new CalendarMoveApi();
+        var sync = new GoogleCalendarSyncService(repository, api);
+        var viewModel = new MainViewModel(repository, sync);
+        var start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9));
+        var master = new CalendarEvent
+        {
+            Id = "generated-move-master", CalendarId = "A", Title = "Recurring synthetic",
+            Start = start, End = start.AddHours(1), RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]"
+        };
+        await repository.SaveEventAsync(master);
+
+        try
+        {
+            await viewModel.InitializeAsync();
+            await viewModel.NavigateToDateAsync(start.Date.AddDays(1));
+            var generated = Assert.Single(viewModel.CalendarDays.SelectMany(day => day.Events),
+                item => item.IsGeneratedOccurrence && item.Start.Date == start.Date.AddDays(1));
+            viewModel.SelectEvent(generated);
+            viewModel.EditorCalendarId = "B";
+            await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.ThisOccurrence);
+
+            var updatedMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
+            Assert.Contains("EXDATE", updatedMaster.RecurrenceJson, StringComparison.Ordinal);
+            var destination = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(viewModel.SelectedEvent!.Id));
+            Assert.Equal("B", destination.CalendarId);
+            Assert.False(destination.IsRecurrenceException);
+            Assert.Null(destination.RecurringParentId);
+            Assert.Equal(SyncCreateOperationState.PendingBinding,
+                Assert.Single(await repository.LoadSyncCreateOperationsAsync(destination.Id)).State);
+            Assert.Empty(RecurrenceExpansionService.ExpandForRange([updatedMaster], start.Date.AddDays(1), start.Date.AddDays(2)));
+
+            Assert.True(await viewModel.UndoLastChangeAsync());
+            var restoredMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
+            Assert.DoesNotContain("EXDATE", restoredMaster.RecurrenceJson ?? "", StringComparison.Ordinal);
+            Assert.Null(await repository.FindEventByIdAsync(destination.Id));
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync(destination.Id));
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task HardDelete_WithMultipleConfirmedCreateHistory_RetainsRemoteDeleteTombstone()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var calendarEvent = new CalendarEvent
+        {
+            Id = "confirmed-history-event", CalendarId = "A", GoogleEventId = "latest-remote-id",
+            Title = "Synthetic history", Start = DateTimeOffset.UtcNow.AddDays(1), End = DateTimeOffset.UtcNow.AddDays(1).AddHours(1)
+        };
+        await repository.SaveEventAsync(calendarEvent);
+        await InsertCreateHistoryAsync(repository, calendarEvent, SyncCreateOperationState.Confirmed, 1);
+        await InsertCreateHistoryAsync(repository, calendarEvent, SyncCreateOperationState.Confirmed, 2);
+
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [], hardDeleteIds: [calendarEvent.Id]);
+
+        var retained = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(calendarEvent.Id));
+        Assert.True(retained.IsDeleted);
+        Assert.Equal(2, (await repository.LoadSyncCreateOperationsAsync(calendarEvent.Id)).Count);
+        Assert.All(await repository.LoadSyncCreateOperationsAsync(calendarEvent.Id), operation =>
+            Assert.Equal(SyncCreateOperationState.Confirmed, operation.State));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExistingOccurrenceMovedAcrossCalendars_ExcludesSourceAndUndoRestores(bool isSynced)
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var settings = CreateSettings();
+        settings.SyncAfterLocalChange = false;
+        await repository.SaveSettingsAsync(settings);
+        var api = new CalendarMoveApi();
+        var start = new DateTimeOffset(2026, 8, 24, 9, 0, 0, TimeSpan.FromHours(9));
+        var master = new CalendarEvent
+        {
+            Id = "saved-occurrence-master", CalendarId = "A", GoogleEventId = isSynced ? "remote-saved-master" : null,
+            Title = "Saved recurring synthetic", Start = start, End = start.AddHours(1),
+            RecurrenceJson = "[\"RRULE:FREQ=DAILY;COUNT=3\"]", IsDirty = !isSynced
+        };
+        var occurrence = new CalendarEvent
+        {
+            Id = "saved-occurrence-exception", CalendarId = "A", GoogleEventId = isSynced ? "remote-saved-exception" : null,
+            RecurringParentId = master.Id, RecurringEventId = master.GoogleEventId,
+            IsRecurrenceException = true, OriginalStart = start.AddDays(1),
+            Title = "Saved exception synthetic", Start = start.AddDays(1).AddHours(1), End = start.AddDays(1).AddHours(2),
+            IsDirty = !isSynced
+        };
+        if (isSynced)
+        {
+            await repository.UpsertSyncedEventAsync(master);
+            await repository.UpsertSyncedEventAsync(occurrence);
+        }
+        else
+        {
+            await repository.SaveEventAsync(master);
+            await repository.SaveEventAsync(occurrence);
+        }
+        var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository, api));
+
+        try
+        {
+            await viewModel.InitializeAsync();
+            viewModel.SelectEvent(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(occurrence.Id)));
+            viewModel.EditorCalendarId = "B";
+            await viewModel.SaveCurrentEventAsync(RecurrenceEditScope.ThisOccurrence);
+
+            var changedMaster = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(master.Id));
+            Assert.Contains("EXDATE", changedMaster.RecurrenceJson, StringComparison.Ordinal);
+            var sourceException = await repository.FindEventByIdAsync(occurrence.Id);
+            if (isSynced) Assert.True(sourceException!.IsDeleted);
+            else Assert.Null(sourceException);
+            var destination = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(viewModel.SelectedEvent!.Id));
+            Assert.Equal("B", destination.CalendarId);
+            Assert.False(destination.IsRecurrenceException);
+            Assert.Equal(SyncCreateOperationState.PendingBinding,
+                Assert.Single(await repository.LoadSyncCreateOperationsAsync(destination.Id)).State);
+
+            Assert.True(await viewModel.UndoLastChangeAsync());
+            Assert.DoesNotContain("EXDATE", (await repository.FindEventByIdAsync(master.Id))!.RecurrenceJson ?? "", StringComparison.Ordinal);
+            Assert.False(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(occurrence.Id)).IsDeleted);
+            Assert.Null(await repository.FindEventByIdAsync(destination.Id));
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync(destination.Id));
+        }
+        finally
+        {
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task HardDelete_WithHistoricalAndOutcomeUnknownCreate_RetainsUncertainIntent()
+    {
+        var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        await repository.InitializeAsync();
+        var calendarEvent = new CalendarEvent
+        {
+            Id = "uncertain-history-event", CalendarId = "A", GoogleEventId = "remote-id",
+            Title = "Synthetic uncertain history", Start = DateTimeOffset.UtcNow.AddDays(1), End = DateTimeOffset.UtcNow.AddDays(1).AddHours(1)
+        };
+        await repository.SaveEventAsync(calendarEvent);
+        await InsertCreateHistoryAsync(repository, calendarEvent, SyncCreateOperationState.Confirmed, 1);
+        await InsertCreateHistoryAsync(repository, calendarEvent, SyncCreateOperationState.OutcomeUnknown, 2);
+
+        await CalendarRepositoryAtomicWriter.SaveEventsAsync(repository, [], hardDeleteIds: [calendarEvent.Id]);
+
+        Assert.True(Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(calendarEvent.Id)).IsDeleted);
+        Assert.Contains(await repository.LoadSyncCreateOperationsAsync(calendarEvent.Id), operation =>
+            operation.State == SyncCreateOperationState.OutcomeUnknown);
+    }
+
+    private static async Task InsertCreateHistoryAsync(
+        CalendarRepository repository,
+        CalendarEvent calendarEvent,
+        SyncCreateOperationState state,
+        int sequence)
+    {
+        var now = DateTimeOffset.UtcNow.UtcTicks + sequence;
+        var operationId = Guid.NewGuid().ToString("N");
+        await using var connection = repository.OpenConnection();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO sync_create_operations(
+                operation_id, marker, account_binding_id, calendar_id, local_calendar_id,
+                local_event_id, local_revision_utc_ticks, remote_event_id, operation_type,
+                state, reason_code, payload_json, diagnostic, created_at_utc_ticks, updated_at_utc_ticks)
+            VALUES($operation_id, $marker, 'synthetic-binding', 'A', 'A', $event_id,
+                $revision, $remote_id, 'Create', $state, NULL, '{}', NULL, $created, $updated)
+            """;
+        command.Parameters.AddWithValue("$operation_id", operationId);
+        command.Parameters.AddWithValue("$marker", Guid.NewGuid().ToString("N"));
+        command.Parameters.AddWithValue("$event_id", calendarEvent.Id);
+        command.Parameters.AddWithValue("$revision", calendarEvent.UpdatedAt.UtcTicks);
+        command.Parameters.AddWithValue("$remote_id", operationId);
+        command.Parameters.AddWithValue("$state", state.ToString());
+        command.Parameters.AddWithValue("$created", now);
+        command.Parameters.AddWithValue("$updated", now);
+        await command.ExecuteNonQueryAsync();
     }
 
     [Fact]

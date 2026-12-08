@@ -1,3 +1,10 @@
+# Phase 10G–10H 統合完了 (2026-12-08) — 最終ChatGPTレビュー待ち
+
+- 指示 `renewal/instructions` @ `873e9659e7d580940bdd6af0b3a7165a59ce45c0`、開始基準 `renewal/develop` @ `ff4b7f7aac2fb58b1d3ea904f496a5309f09afa1`。CR-01～06の根本原因を修正し、SP-01～10は全て不採用。機能拡張なし。
+- App Debug/Release各1047/1047、Core Debug/Release各555/555 pass。FDD/SCDを隔離成果物領域へ再生成し、manifest/checksum全件照合。独立GPT-6 Luna Low reviewで指摘なし。
+- 受入モードFDDの起動画面は確認。Computer Useによる以降のGUI入力はウィンドウのアクティブ化失敗で中止し、GUI機能確認/SCD起動確認は未完了。詳細は `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md`。
+- 実OAuth/Google API、通常アプリ/実データ、GitHub Actions、実運用移行なし。成果のcommit/push後にChatGPT最終レビューを待つ。
+
 # Phase 10F Compact calendar and editor layout (2026-12-06) — UI実装・実画面確認済み、最終レビュー待ち
 
 - 指示書 `renewal/instructions` @ `73d461e30e08def8726fa622027aa86be97eeb7f` を参照。基準 `renewal/develop` @ `22a3701090d4f4500a795cba41eae472eb24547c`。同一Windowsユーザー/worktree、SDK 10.0.404を継続。

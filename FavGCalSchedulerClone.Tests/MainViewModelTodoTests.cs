@@ -1077,7 +1077,9 @@ public sealed class MainViewModelTodoTests : IAsyncLifetime
     [Fact]
     public async Task CreateTwoMinuteReminderTestEventAsync_CreatesStartTimeReminder()
     {
-        var viewModel = await CreateViewModelAsync();
+        var repository = new CalendarRepository(Path.Combine(_tempFiles.RootPath, $"{Guid.NewGuid():N}.db"));
+        var viewModel = Track(new MainViewModel(repository, new GoogleCalendarSyncService(repository)));
+        await viewModel.InitializeAsync();
 
         var created = await viewModel.CreateTwoMinuteReminderTestEventAsync();
 
@@ -1085,6 +1087,8 @@ public sealed class MainViewModelTodoTests : IAsyncLifetime
         Assert.Equal(0, created.ReminderMinutesBeforeStart);
         Assert.InRange(created.Start, DateTimeOffset.Now.AddSeconds(90), DateTimeOffset.Now.AddMinutes(3));
         Assert.Contains(viewModel.SelectedDayEvents, item => item.Id == created.Id);
+        var createIntent = Assert.Single(await repository.LoadSyncCreateOperationsAsync(created.Id));
+        Assert.Equal(SyncCreateOperationState.PendingBinding, createIntent.State);
     }
 
     [Fact]

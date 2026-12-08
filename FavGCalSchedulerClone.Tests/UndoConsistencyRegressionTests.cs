@@ -55,8 +55,12 @@ public sealed class UndoConsistencyRegressionTests
 
             Assert.Equal("予定追加", viewModel.UndoStatusText);
             Assert.NotNull(await repository.FindEventByIdAsync(created.Id));
+            Assert.Equal(SyncCreateOperationState.PendingBinding,
+                Assert.Single(await repository.LoadSyncCreateOperationsAsync(created.Id)).State);
             Assert.True(await viewModel.UndoLastChangeAsync());
             Assert.Null(await repository.FindEventByIdAsync(created.Id));
+            Assert.Empty(await repository.LoadSyncCreateOperationsAsync(created.Id));
+            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {

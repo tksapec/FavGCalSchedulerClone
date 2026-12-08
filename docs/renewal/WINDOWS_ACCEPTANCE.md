@@ -1,5 +1,11 @@
 # Windows実機受入手順
 
+## Phase 10G–10H — CR-01～06修正・安定性終結 (2026-12-08)
+
+- Windows App Debug/Release各1047/1047、Core Debug/Release各555/555成功。FDD/SCD隔離生成・payload checksum/manifest照合成功。独立reviewでHigh/Mediumなし。
+- 受入モードFDD起動画面を確認したが、Computer Useのウィンドウアクティブ化が失敗し、GUI入力試験とSCD起動試験は未完了。実OAuth/API接続なし。
+- CR別の原因、回帰試験、成果物SHA256、制約、未完了GUI項目は [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md)。
+
 ## Phase 10E — 最終GUI受入 (2026-12-06)
 
 - FDD受入mode起動、初期化、合成予定作成/編集/検索、合成ToDo作成/完了、月/週/日view切替を確認。通常プロセスに触れず、TEMP直下の新規ID結合rootのみ使用。実OAuth/API、通常DB/token未使用。

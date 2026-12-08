@@ -920,6 +920,11 @@ public sealed partial class MainViewModel
                     }
                 }
 
+                if (BeforePrefetchCalendarMonthAsync is { } beforePrefetchCalendarMonthAsync)
+                {
+                    await beforePrefetchCalendarMonthAsync(month, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
                 BeforePrefetchCalendarMonth?.Invoke(month);
                 var (gridStart, gridEnd) = DateRangeHelper.MonthGridRange(month, context.WeekStartsOnMonday);
                 var snapshot = await Task.Run(
