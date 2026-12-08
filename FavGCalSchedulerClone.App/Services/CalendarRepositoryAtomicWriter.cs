@@ -14,7 +14,8 @@ internal static class CalendarRepositoryAtomicWriter
         CancellationToken cancellationToken = default,
         IReadOnlyCollection<SyncCreateOperation>? createOperations = null,
         IReadOnlyCollection<CalendarEvent>? expectedEvents = null,
-        IReadOnlyCollection<string>? expectedNewIds = null)
+        IReadOnlyCollection<string>? expectedNewIds = null,
+        IReadOnlyCollection<string>? clearRemoteLinkIds = null)
     {
         await repository.InitializeAsync();
         var items = events.ToArray();
@@ -25,6 +26,7 @@ internal static class CalendarRepositoryAtomicWriter
         var operationsByEventId = (createOperations ?? []).ToDictionary(operation => operation.LocalEventId, StringComparer.Ordinal);
         var expectedItems = expectedEvents?.ToArray() ?? [];
         var expectedNewIdSet = (expectedNewIds ?? []).ToHashSet(StringComparer.Ordinal);
+        var clearRemoteLinkIdSet = (clearRemoteLinkIds ?? []).ToHashSet(StringComparer.Ordinal);
         var itemIds = items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         if (expectedNewIdSet.Count != (expectedNewIds?.Count ?? 0)
             || expectedNewIdSet.Any(string.IsNullOrWhiteSpace)
@@ -33,6 +35,12 @@ internal static class CalendarRepositoryAtomicWriter
                 || items.Any(item => !expectedNewIdSet.Contains(item.Id)))))
         {
             throw new ArgumentException("Every expected-new ID must be unique and included in the same atomic save.", nameof(expectedNewIds));
+        }
+        if (clearRemoteLinkIdSet.Count != (clearRemoteLinkIds?.Count ?? 0)
+            || clearRemoteLinkIdSet.Any(string.IsNullOrWhiteSpace)
+            || clearRemoteLinkIdSet.Any(id => !itemIds.Contains(id)))
+        {
+            throw new ArgumentException("Every remote-link clear ID must be unique and included in the same atomic save.", nameof(clearRemoteLinkIds));
         }
         if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0 && expectedNewIdSet.Count == 0)
         {
@@ -94,7 +102,10 @@ internal static class CalendarRepositoryAtomicWriter
                     var existing = expectedNewIdSet.Contains(calendarEvent.Id)
                         ? null
                         : await LoadExistingAsync(connection, transaction, calendarEvent.Id, cancellationToken);
-                    PreserveExistingRemoteLink(calendarEvent, existing);
+                    if (!clearRemoteLinkIdSet.Contains(calendarEvent.Id))
+                    {
+                        PreserveExistingRemoteLink(calendarEvent, existing);
+                    }
                     calendarEvent.DirtyFields = EventDirtyFieldTracker.Merge(
                         existing?.DirtyFields ?? calendarEvent.DirtyFields,
                         existing,

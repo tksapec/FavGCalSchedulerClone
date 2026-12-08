@@ -240,6 +240,7 @@ public sealed partial class MainViewModel
         var writes = new List<CalendarEvent>();
         var createOperations = new List<SyncCreateOperation>();
         var hardDeleteIds = new HashSet<string>(StringComparer.Ordinal);
+        var clearRemoteLinkIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var snapshot in operation.BeforeEvents)
         {
             if (snapshot.IsRecurrenceException
@@ -278,6 +279,18 @@ public sealed partial class MainViewModel
             }
 
             var restored = UndoService.Clone(snapshot);
+            if (snapshot.IsRecurrenceException
+                && !string.IsNullOrWhiteSpace(snapshot.GoogleEventId)
+                && current is { IsDeleted: true, IsDirty: false, LastSyncedAt: not null })
+            {
+                // The prior sync confirmed deletion of this remote exception. Undo must
+                // resolve the occurrence from its restored master instead of updating
+                // the now-stale Google event ID. Tell the atomic writer not to reattach it.
+                restored.GoogleEventId = null;
+                restored.LastSyncedGoogleEtag = null;
+                clearRemoteLinkIds.Add(restored.Id);
+            }
+
             if (movedSeriesExceptions.TryGetValue(snapshot.Id, out var seriesExceptions))
             {
                 foreach (var exception in seriesExceptions)
@@ -348,7 +361,8 @@ public sealed partial class MainViewModel
         }
 
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
-            _repository, writes, hardDeleteIds, createOperations: createOperations);
+            _repository, writes, hardDeleteIds, createOperations: createOperations,
+            clearRemoteLinkIds: clearRemoteLinkIds);
         if (_undoService.Consume(operation))
         {
             NotifyUndoStateChanged();
