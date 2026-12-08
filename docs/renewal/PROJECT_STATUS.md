@@ -1,3 +1,10 @@
+# Phase 10I — CR-02同期後Undo補足修正・手動GUI引継ぎ (2026-12-08) — ChatGPT最終レビュー待ち
+
+- `renewal/develop` @ `49ef049ceff18fb0397c82efbacdda050d4d68d4`から継続。製品修正commit `4d2d653`。指示ブランチSHA `6c0855bc8a03e9b87ae38f7f13e259ac87feb132`は参照のみ。
+- 個別発生の別calendar移動→sync→Undo→resyncで、削除済み保存例外のGoogle IDを再利用し更新失敗する不具合を合成回帰で再現・修正。限定回帰2/2、Windows App Release 1049/1049、Release solution build成功。独立reviewにMedium以上なし。
+- 製品変更後に隔離FDD/SCDを再生成し、manifest/checksum全件一致。新しい実行ファイルと合成rootのPowerShell起動手順は `PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md` に記載。
+- GUI手動受入はユーザーへ引継ぎ、Computer Use再試行なし。実OAuth/API、通常アプリ/データ、GitHub Actions、実運用移行なし。
+
 # Phase 10G–10H 統合完了 (2026-12-08) — 最終ChatGPTレビュー待ち
 
 - 指示 `renewal/instructions` @ `873e9659e7d580940bdd6af0b3a7165a59ce45c0`、開始基準 `renewal/develop` @ `ff4b7f7aac2fb58b1d3ea904f496a5309f09afa1`。CR-01～06の根本原因を修正し、SP-01～10は全て不採用。機能拡張なし。

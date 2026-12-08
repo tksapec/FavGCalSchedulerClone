@@ -183,3 +183,55 @@ $acceptanceRoot = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$accepta
 - Computer Useからのwindow activationは2回失敗し、許容された1回の状態再取得でも入力不可のため、誤操作防止で操作停止。画面表示後の予定編集/検索/表示切替/保存・取消、SCD起動は未実施。既存Phase 10Fの過去UI確認を今回の検証結果に重複計上しない。
 - 通常アプリ、実データ、設定、OAuth情報は操作なし。Google OAuth/APIも未接続。合成受入root以外にデータを作成していない。
 - 最終状態: 自動検証は通過、GUI試験は部分状態。ChatGPTによる最終レビュー待ちで停止。実運用への移行なし。
+## Phase 10I — 最終受入・手動確認への引継ぎ (2026-12-08)
+
+### CR-02補足確認と修正
+
+- 開始基準 `renewal/develop` @ `49ef049ceff18fb0397c82efbacdda050d4d68d4`。指示 `renewal/instructions` @ `6c0855bc8a03e9b87ae38f7f13e259ac87feb132` (参照のみ)。
+- 製品/回帰コードcommit `4d2d653` (`fix: restore synced recurrence exceptions on undo [skip ci]`)。以下のRelease build/FDD/SCDはこの製品コードから生成。
+- Phase 10G/HのCR-02回帰は同期前Undoが中心で、個別発生の別calendar移動→同期→Undo→再同期は未検証だったため、synthetic `CalendarMoveApi` の2ケースを追加 (生成occurrence / Google IDを持つsaved exception)。
+- Red再現: saved exceptionは初回同期でsource masterへEXDATEを保存し、元exception IDをconditional delete、destinationへstandaloneを作成できた。Undo後の再同期では削除済み旧IDへのGETが404相当となり、同期1件失敗した。API操作記録は `get:A:remote-single-exception:False`。生成occurrenceは同シナリオで成功。
+- 根本原因: Undoは確定削除済みsource exceptionを復元したが、AtomicWriterの既定動作が同一local IDに残る旧Google ID/ETagを自動継承したため、復元exceptionがstale remote IDを保持した。
+- 修正: `CalendarRepositoryAtomicWriter.SaveEventsAsync` に今回の保存イベント内に限る `clearRemoteLinkIds` を追加し、重複/空/保存対象外IDを拒否。同一SQLite transactionで指定IDの既存remote link継承だけを抑止する。Undoはsource exceptionの削除同期が確定済みの場合に限って旧ID/ETagを外す。同期後は復元masterからsynthetic occurrence IDを解決し、条件付き更新する。その他の通常保存のremote link保護は維持。
+- 緑検証: `SingleOccurrenceCalendarMove_SyncUndoResync_RestoresOnlySourceOccurrence` 2/2 pass。source EXDATE/exception tombstone、destination standaloneの内容・日時・件数、Undo時のdestination削除、EXDATE除去、復元exceptionのoriginal/start/end/contentとrecurrence expansion一致を確認。fakeはmasterのRRULEを展開して、新しいremote occurrence IDを生成するモデル。Google API実装そのものの404/再作成動作を模倣したとは扱わない。
+- TRX: `%USERPROFILE%\.codex\toolchains\phase10i-results\phase10i-cr02-final-assertions.trx`。旧IDへGETしないこと、旧deleted IDをAPIに復活させないことを検証。
+
+### 検証・レビュー
+
+- Windows App Release full suite: 1049 passed / 0 failed / 0 skipped (`phase10i-app-release.trx`)。このrunは製品修正を含むRelease App DLLで実施。後から追加した最終日時比較assertionsは上記targeted 2/2で別途実行。
+- Release solution build: `dotnet build FavGCalSchedulerClone.sln -c Release --no-restore -m:1 --nologo` 成功、0 error、NU1510警告1件。
+- Core Debug/Release 555/555各件はCore変更なしのためPhase 10G/H既存証跡を再利用。GUI/実Google/OAuth検証とは独立。
+- 独立reviewer `phase10i_cr02_review` (GPT-6 Luna Low) がAtomicWriter clear-link input validation、Undo経路、fake回帰条件をreview。Critical/High/Medium/Low指摘なし。追加の開始/終了日時assertionsも別途reviewされ、指摘なし。reviewerはテスト・build・外部API操作をしていない。
+- Superpowers: systematic-debugging、TDD、requesting-code-review、verification-before-completionを適用。Redは旧IDへのGET/同期失敗、Greenは修正後pass。
+
+### 最終配布候補
+
+- FDD: `%USERPROFILE%\.codex\toolchains\phase10i-artifacts\fdd\FavGCalSchedulerClone.App.exe`; deployment `framework-dependent; requires .NET 10 Windows Desktop Runtime x64`; manifest files 65、checksum records 66、不一致0、unknown NuGet licenses 0、アプリLICENSE未宣言。
+- SCD: `%USERPROFILE%\.codex\toolchains\phase10i-artifacts\scd\FavGCalSchedulerClone.App.exe`; self-contained、manifest files 522、checksum records 523、不一致0、unknown NuGet licenses 0、アプリLICENSE未宣言。
+- 両exe SHA256 `cb817cfd750efc44f3f09941f4eec77abae2cf4ae9c10f436c56dcd929223e1f`。payloadは全件SHA256SUMSと照合済み。実配布・署名・公開なし。
+- 旧Phase 10G成果物は再利用せず、製品変更後のものをPhase10I隔離出力先に生成。FDD/SCDを起動したGUI検証は今回未実施。
+
+### GUI手動確認への引継ぎ
+
+- 前回の専用受入FDD process PID 23032は未操作。acceptance instance IDごとにmutex/IPC namespaceが分離されることをApp実装で確認。以下のそれぞれに新しいGUIDを生成し、FDDとSCDで別々の一時rootを使う。既存アプリや通常AppDataへのfallbackを避けるためrootを再利用しない。
+- FDD起動 PowerShell:
+
+```powershell
+$acceptanceId = [guid]::NewGuid().ToString('N')
+$acceptanceRoot = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$acceptanceId"
+& 'C:\Users\e1399\.codex\toolchains\phase10i-artifacts\fdd\FavGCalSchedulerClone.App.exe' `
+  "--acceptance-root=$acceptanceRoot" "--acceptance-id=$acceptanceId"
+```
+
+- SCD起動 PowerShell (FDDと別の新規GUID/rootで実行):
+
+```powershell
+$acceptanceId = [guid]::NewGuid().ToString('N')
+$acceptanceRoot = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$acceptanceId"
+& 'C:\Users\e1399\.codex\toolchains\phase10i-artifacts\scd\FavGCalSchedulerClone.App.exe' `
+  "--acceptance-root=$acceptanceRoot" "--acceptance-id=$acceptanceId"
+```
+
+- 画面タイトルが`FavGCalSchedulerClone (受入試験)`であることを確認後、通常のウィンドウ幅で月/週/日・前後移動・上部操作1段・検索、予定編集の開始/終了時間左とアラーム右を確認。合成予定/ToDoの作成・編集・検索・calendar移動・Undo・削除、繰り返し1発生回のcalendar移動/Undo、通知/スヌーズ、tray/終了を操作。合成CSV/ICSだけでimport/export。FDDとSCDを個別に初回起動/正常終了確認。
+- sync、Google Calendar接続、OAuth認証、client JSON指定、実ファイルのimportは行わない。同期後Undoの実API動作はsynthetic回帰だけで確認し、実Google意味論は別承認事項。実施したGUI項目はユーザー自身が`docs/renewal/WINDOWS_ACCEPTANCE.md`の表へ状態/証拠を記録する。
+- GUI全体は未完了。今回Computer Use再試行なし。ChatGPTの最終レビュー待ち、実運用移行なし。

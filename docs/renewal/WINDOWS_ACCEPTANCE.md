@@ -1,5 +1,21 @@
 # Windows実機受入手順
 
+## Phase 10I — 最終候補GUI受入を利用者へ引継ぎ (2026-12-08)
+
+- Phase10Iコードcommit `4d2d653`。補足合成テストでsaved recurrence exceptionの別calendar移動→sync→Undo→resyncを修正後2/2確認。App Release full 1049/1049、Release solution build成功。詳細は [PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md](PHASE_10_WINDOWS_ACCEPTANCE_RESULTS.md)。
+- FDD: `%USERPROFILE%\.codex\toolchains\phase10i-artifacts\fdd\FavGCalSchedulerClone.App.exe` (外部.NET 10 Windows Desktop Runtimeが必要)。SCD: `%USERPROFILE%\.codex\toolchains\phase10i-artifacts\scd\FavGCalSchedulerClone.App.exe`。
+- 各起動ごとに新しいGUIDを作り、`%TEMP%\FavGCalSchedulerClone-acceptance-<GUID>`と同じ値の`--acceptance-id`を渡す。Phase10I結果書のPowerShell例を使用。FDD/SCD/再起動のrootを使い回さない。通常版・AppDataへのfallbackを避ける。
+- ウィンドウタイトルに`(受入試験)`があることを確認。一般予定/ToDo操作、検索、移動/Undo、recurrence個別回移動、通知/tray、合成CSV/ICS、FDD/SCD起動終了を確認。実OAuth/Google接続・client JSON・実データimport・同期はしない。未実施項目は未完了のまま記録。
+- 手動確認項目:
+  1. FDD初回起動、タイトル、空の合成root、月/週/日・前後移動と上部操作が1段のまま操作できること。
+  2. 予定編集で開始/終了時刻が左、アラームが右に表示され、保存/キャンセルが機能すること。
+  3. 合成予定/ToDoを作成・編集・検索し、異なる合成カレンダーへの移動、Undo、再移動を確認。削除は自分で作成した合成項目だけに限る。
+  4. 合成繰り返し予定の個別発生を別calendarへ移動し、source occurrenceの抑止とdestination表示、Undo後の復元を確認。実同期はしない。
+  5. 通知とsnooze、trayへの最小化、trayからの復帰、終了を確認。
+  6. 個人情報を含まない合成CSV/ICSのみでpreview/import/exportを確認。
+  7. 別の新規GUID/rootでSCDも初回起動し、画面を確認して終了。2つのexeの起動ファイル名/表示が正しいこと。
+- Phase全体のGUI受入は利用者の操作完了まで未完了。実運用への移行なし。
+
 ## Phase 10G–10H — CR-01～06修正・安定性終結 (2026-12-08)
 
 - Windows App Debug/Release各1047/1047、Core Debug/Release各555/555成功。FDD/SCD隔離生成・payload checksum/manifest照合成功。独立reviewでHigh/Mediumなし。
