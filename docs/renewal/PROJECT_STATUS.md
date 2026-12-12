@@ -1,3 +1,7 @@
+# Phase 10J — GUI受入での4件の修正 (2026-12-12)
+
+製品・テストは `de95018`。新しい配布候補、検証範囲、残る手動確認と受入専用起動手順は [Phase 10J 記録](PHASE_10J_RESULTS.md) を参照。GUI全体は未承認。ChatGPTレビュー待ち。
+
 # Phase 10I — CR-02同期後Undo補足修正・手動GUI引継ぎ (2026-12-08) — ChatGPT最終レビュー待ち
 
 - `renewal/develop` @ `49ef049ceff18fb0397c82efbacdda050d4d68d4`から継続。製品修正commit `4d2d653`。指示ブランチSHA `6c0855bc8a03e9b87ae38f7f13e259ac87feb132`は参照のみ。
