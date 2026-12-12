@@ -6,6 +6,15 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class RecurrenceExpansionServiceTests
 {
     [Fact]
+    public void ExpandForRangeDetailed_PreservesDirtyFieldsForStoredEvents()
+    {
+        var start = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);
+        var item = new CalendarEvent { Id = "normal", Start = start, End = start.AddHours(1), IsDirty = true, DirtyFields = "Title" };
+        var result = RecurrenceExpansionService.ExpandForRangeDetailed([item], start.Date, start.Date.AddDays(1), occurrenceBudget: 10);
+        Assert.Equal("Title", Assert.Single(result.Events).DirtyFields);
+    }
+
+    [Fact]
     public void ExpandForRangeDetailed_SharesWorkBudgetAcrossMastersAndCountsDuplicateRuleWork()
     {
         var start = new DateTimeOffset(2026, 5, 10, 9, 0, 0, TimeSpan.Zero);

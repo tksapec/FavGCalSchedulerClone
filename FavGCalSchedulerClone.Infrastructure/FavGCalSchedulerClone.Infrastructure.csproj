@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Compile Include="..\FavGCalSchedulerClone.App\Services\AppPaths.cs" Link="Services\AppPaths.cs" />
+    <Compile Include="..\FavGCalSchedulerClone.App\Services\OutputPathGuard.cs" Link="Services\OutputPathGuard.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\BackupService.cs" Link="Services\BackupService.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\CalendarRepository.cs" Link="Services\CalendarRepository.cs" />
     <Compile Include="..\FavGCalSchedulerClone.App\Services\CalendarRepositoryAtomicWriter.cs" Link="Services\CalendarRepositoryAtomicWriter.cs" />

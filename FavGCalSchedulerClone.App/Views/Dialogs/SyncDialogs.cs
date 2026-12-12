@@ -113,7 +113,8 @@ internal static class SyncDialogs
         Func<Task<int>>? refreshGoogleRemindersAsync = null,
         Func<string, Task<SyncResult>>? resolveAmbiguousCreateAsync = null,
         Func<string, Task<CreateReconciliationPreview>>? previewCreateReconciliationAsync = null,
-        Func<CreateReconciliationPreview, bool, Task<bool>>? confirmCreateReconciliationAsync = null)
+        Func<CreateReconciliationPreview, bool, Task<bool>>? confirmCreateReconciliationAsync = null,
+        string? oauthClientPath = null)
     {
         var currentDiagnostics = diagnostics;
         var window = CreateOwnedDialog(owner, "Google同期センター", 820, 540);
@@ -286,13 +287,13 @@ internal static class SyncDialogs
                 await RunAndRefreshAsync(async () => await refreshGoogleRemindersAsync(), () => "Google通知設定を更新しました。");
             }
         };
-        exportDirty.Click += (_, _) => ExportText(owner, "sync-share-safe.csv", SyncDiagnosticExportFormatter.FormatShareSafeCsv(currentDiagnostics));
-        exportLog.Click += (_, _) => ExportText(owner, "sync-share-safe.txt", SyncDiagnosticExportFormatter.FormatShareSafeLog(currentDiagnostics));
+        exportDirty.Click += (_, _) => ExportText(owner, "sync-share-safe.csv", SyncDiagnosticExportFormatter.FormatShareSafeCsv(currentDiagnostics), oauthClientPath);
+        exportLog.Click += (_, _) => ExportText(owner, "sync-share-safe.txt", SyncDiagnosticExportFormatter.FormatShareSafeLog(currentDiagnostics), oauthClientPath);
         exportPersonal.Click += (_, _) =>
         {
             var warning = "このCSVには予定名、日時、ローカルID、カレンダーID、Google予定IDが含まれます。共有すると個人の予定情報が伝わります。OAuth token、client_secret、同期payload、自由記述の例外本文は含めません。保存先と共有相手を確認してください。\n\n個人情報を含むCSVを作成しますか？";
             if (MessageBox.Show(owner, warning, "個人用詳細CSVの確認", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                ExportText(owner, "sync-personal-details.csv", SyncDiagnosticExportFormatter.FormatPersonalCsv(currentDiagnostics));
+                ExportText(owner, "sync-personal-details.csv", SyncDiagnosticExportFormatter.FormatPersonalCsv(currentDiagnostics), oauthClientPath);
         };
         clear.Click += async (_, _) =>
         {
@@ -738,14 +739,33 @@ internal static class SyncDialogs
         return $"{outcome} {result.SummaryText}{remainingText}。{result.Message}";
     }
 
-    private static void ExportText(Window owner, string fileName, string content)
+    private static void ExportText(Window owner, string fileName, string content, string? oauthClientPath)
     {
         try
         {
             var dialog = new SaveFileDialog { FileName = fileName, Filter = "Text files (*.txt;*.csv)|*.txt;*.csv|All files (*.*)|*.*" };
             if (dialog.ShowDialog(owner) == true)
             {
-                File.WriteAllText(dialog.FileName, content, Encoding.UTF8);
+                OutputPathGuard.EnsureSafe(dialog.FileName, AppPaths.DatabasePath, oauthClientPath);
+                var fullPath = Path.GetFullPath(dialog.FileName);
+                var temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+                var created = false;
+                try
+                {
+                    using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (var writer = new StreamWriter(stream, Encoding.UTF8))
+                    {
+                        created = true;
+                        writer.Write(content);
+                    }
+                    OutputPathGuard.EnsureSafe(fullPath, AppPaths.DatabasePath, oauthClientPath);
+                    File.Move(temporaryPath, fullPath, true);
+                    created = false;
+                }
+                finally
+                {
+                    if (created && File.Exists(temporaryPath)) File.Delete(temporaryPath);
+                }
             }
         }
         catch (Exception ex)

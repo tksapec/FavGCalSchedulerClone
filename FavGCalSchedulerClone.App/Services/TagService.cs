@@ -86,12 +86,12 @@ public static partial class TagService
                 && eventColorPalette.TryGetValue(calendarEvent.ColorId, out var cachedColor)
                 && cachedColor is not null)
             {
-                return cachedColor;
+                return EnsureReadableForeground(cachedColor);
             }
 
             if (DefaultEventColorPalette.TryGetValue(calendarEvent.ColorId, out var fallbackColor))
             {
-                return fallbackColor;
+                return EnsureReadableForeground(fallbackColor);
             }
         }
 
@@ -115,8 +115,34 @@ public static partial class TagService
             (byte)Math.Round(color.G * 0.84),
             (byte)Math.Round(color.B * 0.84));
         var selectedBackground = $"#{selected.R:X2}{selected.G:X2}{selected.B:X2}";
-        var luminance = (0.299 * selected.R) + (0.587 * selected.G) + (0.114 * selected.B);
-        return new EventDisplayColors(selectedBackground, luminance < 120 ? "#FFFFFF" : foreground);
+        return EnsureReadableForeground(new EventDisplayColors(selectedBackground, foreground));
+    }
+
+    private static EventDisplayColors EnsureReadableForeground(EventDisplayColors colors)
+    {
+        if (!TryParseColor(colors.Background, out var background) || background.A != 255
+            || !TryParseColor(colors.Foreground, out var foreground) || foreground.A != 255)
+            return colors;
+
+        static double Linear(byte channel)
+        {
+            var value = channel / 255.0;
+            return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        }
+        static double Luminance(Color color) =>
+            0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        static double Ratio(Color first, Color second)
+        {
+            var a = Luminance(first);
+            var b = Luminance(second);
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+
+        if (Ratio(background, foreground) >= 4.5) return colors;
+        if (TryParseColor(DefaultDisplayForegroundColor, out var dark) && Ratio(background, dark) >= 4.5)
+            return new EventDisplayColors(colors.Background, DefaultDisplayForegroundColor);
+        return new EventDisplayColors(colors.Background,
+            Ratio(background, Colors.Black) >= Ratio(background, Colors.White) ? "#000000" : "#FFFFFF");
     }
 
     private static bool TryParseColor(string background, out Color color)

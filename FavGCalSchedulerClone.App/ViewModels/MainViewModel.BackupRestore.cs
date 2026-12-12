@@ -19,6 +19,7 @@ public sealed partial class MainViewModel
     private async Task<BackupResult> BackupAllCalendarsCoreAsync(string backupZipPath)
     {
         await _repository.InitializeAsync();
+        OutputPathGuard.EnsureSafe(backupZipPath, _repository.DatabasePath, OAuthClientJsonPath);
         var result = await _backupService.CreateBackupAsync(_repository.DatabasePath, backupZipPath);
         Status = $"バックアップを作成しました: {Path.GetFileName(result.BackupPath)}";
         return result;

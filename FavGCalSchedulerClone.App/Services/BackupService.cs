@@ -33,6 +33,8 @@ public sealed class BackupService
             throw new FileNotFoundException("Backup source database was not found.", databasePath);
         }
 
+        OutputPathGuard.EnsureSafe(backupZipPath, databasePath);
+
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(backupZipPath))!);
         var tempZipPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(backupZipPath))!, $"{Path.GetFileName(backupZipPath)}.{Guid.NewGuid():N}.tmp");
         var tempDatabasePath = AppPaths.GetTemporaryFilePath($"{Path.GetFileName(databasePath)}.backup-{Guid.NewGuid():N}.tmp");
@@ -73,6 +75,7 @@ public sealed class BackupService
                 throw new InvalidDataException($"作成したZIPが上限({_limits.MaximumArchiveBytes} bytes)を超えています。既存の保存ファイルは変更していません。");
             }
 
+            OutputPathGuard.EnsureSafe(backupZipPath, databasePath);
             File.Move(tempZipPath, backupZipPath, true);
             return new BackupResult(backupZipPath);
         }

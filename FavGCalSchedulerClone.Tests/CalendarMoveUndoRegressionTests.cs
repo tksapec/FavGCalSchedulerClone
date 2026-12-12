@@ -8,6 +8,41 @@ namespace FavGCalSchedulerClone.Tests;
 
 public sealed class CalendarMoveUndoRegressionTests : IDisposable
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveRemoteOccurrenceId_AmbiguousMatches_AreNotSelected(bool reverse)
+    {
+        var start = new DateTimeOffset(2026, 8, 25, 9, 0, 0, TimeSpan.Zero);
+        var instances = new[]
+        {
+            new Event { Id = "first", OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = start } },
+            new Event { Id = "second", OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = start } }
+        };
+        var api = new CalendarMoveApi { InstanceOverride = reverse ? instances.Reverse().ToArray() : instances };
+        var method = typeof(GoogleCalendarSyncEngine)
+            .GetMethod("ResolveRemoteOccurrenceIdAsync", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var call = (Task<string?>)method.Invoke(null, [api, "A", "parent", new CalendarEvent { OriginalStart = start }, CancellationToken.None])!;
+        Assert.Null(await call);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveRemoteOccurrenceId_EmptyOrSingleCancelled_UsesOnlyMatchingCandidate(bool cancelled)
+    {
+        var start = new DateTimeOffset(2026, 8, 25, 9, 0, 0, TimeSpan.Zero);
+        var api = new CalendarMoveApi
+        {
+            InstanceOverride = cancelled
+                ? [new Event { Id = "cancelled", Status = "cancelled", OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = start } }]
+                : []
+        };
+        var method = typeof(GoogleCalendarSyncEngine).GetMethod("ResolveRemoteOccurrenceIdAsync",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var call = (Task<string?>)method.Invoke(null, [api, "A", "parent", new CalendarEvent { OriginalStart = start }, CancellationToken.None])!;
+        Assert.Equal(cancelled ? "cancelled" : null, await call);
+    }
     private readonly TestTempDirectory _temporaryFiles = new("renewal-calendar-move-undo");
 
     [Fact]
@@ -249,9 +284,11 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SingleOccurrenceCalendarMove_SyncUndoResync_RestoresOnlySourceOccurrence(bool generatedOccurrence)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    public async Task SingleOccurrenceCalendarMove_SyncUndoResync_RestoresOnlySourceOccurrence(bool generatedOccurrence, bool ambiguous, bool reverse)
     {
         var repository = new CalendarRepository(Path.Combine(_temporaryFiles.RootPath, $"{Guid.NewGuid():N}.db"));
         await repository.InitializeAsync();
@@ -351,12 +388,46 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
                 Assert.True(confirmedTombstone.IsDeleted);
                 Assert.False(confirmedTombstone.IsDirty);
                 Assert.NotNull(confirmedTombstone.LastSyncedAt);
+                confirmedTombstone.GoogleEventId = "different-remote-exception";
+                await repository.UpsertSyncedEventAsync(confirmedTombstone);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => viewModel.UndoLastChangeAsync());
+                var unchanged = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception.Id));
+                Assert.Equal("different-remote-exception", unchanged.GoogleEventId);
+                unchanged.GoogleEventId = exception.GoogleEventId;
+                await repository.UpsertSyncedEventAsync(unchanged);
             }
 
             Assert.True(await viewModel.UndoLastChangeAsync());
             if (exception is not null)
                 Assert.Null((await repository.FindEventByIdAsync(exception.Id))?.GoogleEventId);
+            if (ambiguous)
+            {
+                var originalStart = exception!.OriginalStart!.Value;
+                var candidates = new[]
+                {
+                    new Event { Id = "candidate-one", OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = originalStart } },
+                    new Event { Id = "candidate-two", OriginalStartTime = new EventDateTime { DateTimeDateTimeOffset = originalStart } }
+                };
+                api.InstanceOverride = reverse ? candidates.Reverse().ToArray() : candidates;
+                api.Events["C"] = new Dictionary<string, Event>
+                {
+                    ["unrelated"] = new Event { Id = "unrelated", Summary = "Unrelated calendar", ETag = "unrelated-etag" }
+                };
+            }
             var undoSync = await sync.SyncAsync(settings);
+            if (ambiguous)
+            {
+                Assert.True(undoSync.Failed > 0);
+                var pending = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync(exception!.Id));
+                Assert.True(pending.IsDirty);
+                Assert.Null(pending.GoogleEventId);
+                Assert.DoesNotContain(api.Operations, op => op.Contains("candidate-one", StringComparison.Ordinal) || op.Contains("candidate-two", StringComparison.Ordinal));
+                var unrelated = Assert.Single(api.Events["C"]).Value;
+                Assert.Equal("Unrelated calendar", unrelated.Summary);
+                Assert.Equal("unrelated-etag", unrelated.ETag);
+                Assert.DoesNotContain(api.Operations, op => op.Contains(":C:", StringComparison.Ordinal));
+                return;
+            }
             var undoDiagnostics = await sync.LoadDiagnosticsAsync(settings);
             Assert.True(undoSync.Failed == 0,
                 $"Synthetic single-occurrence undo sync failed: {undoSync.Message}; API={string.Join(",", api.Operations)}; {string.Join(" | ", undoDiagnostics.Failures.Select(item => $"{item.LocalId}:{item.CalendarId}:{item.Operation}:{item.Direction}:{item.FailureCategory}:{item.FailureReason}:{item.ExceptionMessage}"))}");
@@ -797,6 +868,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
         finally
         {
             await viewModel.StopAndDrainForShutdownAsync();
+            await viewModel.FlushDisplayMonthPersistenceAsync();
         }
     }
 
@@ -1040,6 +1112,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
 
     private sealed class CalendarMoveApi : IGoogleCalendarApi, IConditionalGoogleCalendarClient
     {
+        public IReadOnlyList<Event>? InstanceOverride { get; set; }
         private int _nextId;
         private int _nextEtag;
 
@@ -1085,6 +1158,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
 
         public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken = default)
         {
+            Operations.Add($"update:{calendarId}:{eventId}");
             googleEvent.Id = eventId;
             googleEvent.ETag = $"etag-{++_nextEtag}";
             Events[calendarId][eventId] = googleEvent;
@@ -1154,6 +1228,7 @@ public sealed class CalendarMoveUndoRegressionTests : IDisposable
             int maxResults,
             CancellationToken cancellationToken = default)
         {
+            if (InstanceOverride is not null) return Task.FromResult(InstanceOverride);
             if (!Events[calendarId].TryGetValue(recurringEventId, out var remoteMaster))
             {
                 return Task.FromResult<IReadOnlyList<Event>>([]);

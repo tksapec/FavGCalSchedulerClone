@@ -10,6 +10,87 @@ namespace FavGCalSchedulerClone.Tests;
 
 public sealed class BackupServiceTests : IDisposable
 {
+    [Fact]
+    public async Task CreateBackupAsync_RejectsDatabaseAsDestination()
+    {
+        var directory = CreateTempDirectory();
+        var dbPath = Path.Combine(directory, "calendar.db");
+        var repository = new CalendarRepository(dbPath);
+        await repository.InitializeAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new BackupService().CreateBackupAsync(dbPath, dbPath));
+        Assert.True(File.Exists(dbPath));
+        await repository.LoadSettingsAsync();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-wal")]
+    [InlineData("-shm")]
+    [InlineData("-journal")]
+    public void OutputPathGuard_RejectsDatabaseAndSidecars(string suffix)
+    {
+        var databasePath = Path.Combine(CreateTempDirectory(), "calendar.db");
+        Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(databasePath + suffix, databasePath));
+    }
+
+    [Fact]
+    public void OutputPathGuard_RejectsConfiguredCredentialPath()
+    {
+        var directory = CreateTempDirectory();
+        var databasePath = Path.Combine(directory, "calendar.db");
+        var credentialPath = Path.Combine(directory, "synthetic-client.json");
+        Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(credentialPath, databasePath, credentialPath));
+    }
+
+    [Fact]
+    public void OutputPathGuard_RejectsExtendedPathForDatabase()
+    {
+        var databasePath = Path.Combine(CreateTempDirectory(), "calendar.db");
+        Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(@"\\?\" + databasePath, databasePath));
+    }
+
+    [Fact]
+    public void OutputPathGuard_RejectsExtendedUncForDatabase()
+    {
+        const string databasePath = @"\\synthetic.invalid\share\calendar.db";
+        Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(
+            @"\\?\UNC\synthetic.invalid\share\calendar.db", databasePath));
+    }
+
+    [Fact]
+    public void OutputPathGuard_RejectsDeviceNamespace()
+    {
+        var databasePath = Path.Combine(CreateTempDirectory(), "calendar.db");
+        Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(@"\\.\PhysicalDrive0", databasePath));
+    }
+
+    [Fact]
+    public void OutputPathGuard_RejectsDirectorySymbolicLink()
+    {
+        var directory = CreateTempDirectory();
+        var target = Path.Combine(directory, "target");
+        var link = Path.Combine(directory, "link");
+        Directory.CreateDirectory(target);
+        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("/c");
+        start.ArgumentList.Add("mklink");
+        start.ArgumentList.Add("/J");
+        start.ArgumentList.Add(link);
+        start.ArgumentList.Add(target);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(
+                Path.Combine(link, "out.csv"), Path.Combine(target, "calendar.db")));
+            Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(
+                Path.Combine(target, "out.csv"), Path.Combine(link, "calendar.db")));
+            Assert.Throws<InvalidOperationException>(() => OutputPathGuard.EnsureSafe(
+                Path.Combine(target, "out.csv"), Path.Combine(target, "calendar.db"), Path.Combine(link, "client.json")));
+        }
+        finally { Directory.Delete(link); }
+    }
     private readonly TestTempDirectory _temporaryFiles = new("renewal-backup-service");
 
     [Fact]

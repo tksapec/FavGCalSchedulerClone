@@ -6,6 +6,7 @@ namespace FavGCalSchedulerClone.App.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    internal Func<Task>? BeforeUndoAtomicSaveForTest { get; set; }
     public async Task<int> BulkUpdateEventsAsync(
         IReadOnlyCollection<string> localIds,
         BulkEventUpdateRequest request)
@@ -31,8 +32,16 @@ public sealed partial class MainViewModel
             var updated = 0;
             var unchanged = 0;
             var todoReminderSkipped = 0;
+            var unsupportedMoves = 0;
             foreach (var calendarEvent in targets.Events)
             {
+                if (calendarEvent.IsRecurrenceException && request.UpdatesCalendar
+                    && !string.IsNullOrWhiteSpace(request.CalendarId)
+                    && !string.Equals(calendarEvent.CalendarId, request.CalendarId, StringComparison.Ordinal))
+                {
+                    unsupportedMoves++;
+                    continue;
+                }
                 var original = UndoService.Clone(calendarEvent);
                 if (request.UpdatesCalendar && !string.IsNullOrWhiteSpace(request.CalendarId))
                 {
@@ -69,7 +78,7 @@ public sealed partial class MainViewModel
                 updated++;
             }
 
-            var result = CreateBulkOperationResult(targets, updated, todoReminderSkipped, unchanged);
+            var result = CreateBulkOperationResult(targets with { UnsupportedRecurrenceCount = targets.UnsupportedRecurrenceCount + unsupportedMoves }, updated, todoReminderSkipped, unchanged);
             if (writes.Count == 0)
             {
                 return (Result: result, Persisted: false);
@@ -154,12 +163,40 @@ public sealed partial class MainViewModel
             return false;
         }
 
+        var expectedUndoEvents = new Dictionary<string, CalendarEvent>(StringComparer.Ordinal);
+        var expectedMissingIds = new HashSet<string>(StringComparer.Ordinal);
+        void RememberExisting(CalendarEvent calendarEvent)
+        {
+            if (!expectedMissingIds.Contains(calendarEvent.Id))
+                expectedUndoEvents.TryAdd(calendarEvent.Id, UndoService.Clone(calendarEvent));
+        }
+
+        async Task<CalendarEvent?> ReadUndoEventAsync(string? id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                return null;
+
+            var calendarEvent = await _repository.FindEventByIdAsync(id);
+            if (calendarEvent is null)
+            {
+                if (!expectedUndoEvents.ContainsKey(id))
+                    expectedMissingIds.Add(id);
+            }
+            else
+            {
+                RememberExisting(calendarEvent);
+            }
+
+            return calendarEvent;
+        }
+
         var movedSeriesExceptions = new Dictionary<string, CalendarEvent[]>(StringComparer.Ordinal);
         var movedSeriesExceptionParents = new Dictionary<string, string>(StringComparer.Ordinal);
         var movedSeriesSourceTombstones = new List<string>();
+        var expectedDeletedRemoteEventSets = new List<CalendarRepositoryAtomicWriter.ExpectedDeletedRemoteEventSet>();
         foreach (var masterSnapshot in operation.BeforeEvents.Where(item => item.IsRecurringMaster))
         {
-            var currentMaster = await _repository.FindMasterByIdAsync(masterSnapshot.Id);
+            var currentMaster = await ReadUndoEventAsync(masterSnapshot.Id);
             if (currentMaster is null
                 || string.Equals(currentMaster.CalendarId, masterSnapshot.CalendarId, StringComparison.Ordinal))
             {
@@ -184,7 +221,7 @@ public sealed partial class MainViewModel
 
             foreach (var exception in exceptions)
             {
-                var currentException = await _repository.FindEventByIdAsync(exception.Id);
+                var currentException = await ReadUndoEventAsync(exception.Id);
                 var wasRemoteException = !string.IsNullOrWhiteSpace(exception.GoogleEventId);
                 if (exception.OriginalStart is null
                     || (wasRemoteException
@@ -200,15 +237,15 @@ public sealed partial class MainViewModel
 
             if (!string.IsNullOrWhiteSpace(masterSnapshot.GoogleEventId))
             {
-                var tombstoneIds = await FindUndoMoveTombstoneIdsAsync(masterSnapshot);
+                var tombstones = await FindUndoMoveTombstonesAsync(masterSnapshot, expectedDeletedRemoteEventSets);
                 var confirmedTombstone = false;
-                foreach (var tombstoneId in tombstoneIds)
+                foreach (var tombstone in tombstones)
                 {
-                    var tombstone = await _repository.FindEventByIdAsync(tombstoneId);
+                    RememberExisting(tombstone);
                     if (tombstone is { IsDeleted: true, IsDirty: false, LastSyncedAt: not null })
                     {
                         confirmedTombstone = true;
-                        movedSeriesSourceTombstones.Add(tombstoneId);
+                        movedSeriesSourceTombstones.Add(tombstone.Id);
                     }
                 }
 
@@ -220,7 +257,7 @@ public sealed partial class MainViewModel
 
             foreach (var createdId in operation.CreatedEventIds)
             {
-                var movedException = await _repository.FindEventByIdAsync(createdId);
+                var movedException = await ReadUndoEventAsync(createdId);
                 if (movedException?.IsRecurrenceException != false
                     || !string.Equals(movedException.CalendarId, currentMaster.CalendarId, StringComparison.Ordinal)
                     || movedException.IsDirty
@@ -271,7 +308,7 @@ public sealed partial class MainViewModel
                 continue;
             }
 
-            var current = await _repository.FindMasterByIdAsync(snapshot.Id);
+            var current = await ReadUndoEventAsync(snapshot.Id);
             var destinationTombstone = CreateDestinationDeleteForSyncedMove(current, snapshot);
             if (destinationTombstone is not null)
             {
@@ -283,6 +320,14 @@ public sealed partial class MainViewModel
                 && !string.IsNullOrWhiteSpace(snapshot.GoogleEventId)
                 && current is { IsDeleted: true, IsDirty: false, LastSyncedAt: not null })
             {
+                if (!string.Equals(snapshot.GoogleEventId, current.GoogleEventId, StringComparison.Ordinal)
+                    || !string.Equals(snapshot.CalendarId, current.CalendarId, StringComparison.Ordinal)
+                    || !string.Equals(snapshot.RecurringParentId, current.RecurringParentId, StringComparison.Ordinal)
+                    || !string.Equals(snapshot.RecurringEventId, current.RecurringEventId, StringComparison.Ordinal)
+                    || snapshot.OriginalStart != current.OriginalStart)
+                {
+                    throw new InvalidOperationException("元に戻す予定が変更されています。同期状態を確認してください。");
+                }
                 // The prior sync confirmed deletion of this remote exception. Undo must
                 // resolve the occurrence from its restored master instead of updating
                 // the now-stale Google event ID. Tell the atomic writer not to reattach it.
@@ -315,9 +360,10 @@ public sealed partial class MainViewModel
                 createOperations.Add(SyncCreateOperation.CreatePending(
                     restored, JsonSerializer.Serialize(GoogleEventMapper.ToGoogleEvent(restored))));
             }
-            foreach (var id in await FindUndoMoveTombstoneIdsAsync(restored))
+            foreach (var tombstone in await FindUndoMoveTombstonesAsync(restored, expectedDeletedRemoteEventSets))
             {
-                hardDeleteIds.Add(id);
+                RememberExisting(tombstone);
+                hardDeleteIds.Add(tombstone.Id);
             }
         }
 
@@ -328,7 +374,7 @@ public sealed partial class MainViewModel
         // order so a synced occurrence is handled before its newly-created remote master.
         foreach (var createdId in operation.CreatedEventIds.Reverse())
         {
-            var current = await _repository.FindMasterByIdAsync(createdId);
+            var current = await ReadUndoEventAsync(createdId);
             if (current is null)
             {
                 continue;
@@ -336,7 +382,7 @@ public sealed partial class MainViewModel
 
             if (IsSyncedEditedOccurrence(current, createdIdSet))
             {
-                var parent = await _repository.FindMasterByIdAsync(current.RecurringParentId);
+                var parent = await ReadUndoEventAsync(current.RecurringParentId);
                 if (parent is null || current.OriginalStart is null)
                 {
                     throw new InvalidOperationException(
@@ -360,9 +406,24 @@ public sealed partial class MainViewModel
             hardDeleteIds.Add(createdId);
         }
 
+        foreach (var write in writes)
+        {
+            // Generated restore/tombstone IDs must still be unused at commit time.
+            if (!expectedUndoEvents.ContainsKey(write.Id))
+                expectedMissingIds.Add(write.Id);
+        }
+        foreach (var deleteId in hardDeleteIds)
+        {
+            if (!expectedUndoEvents.ContainsKey(deleteId) && !expectedMissingIds.Contains(deleteId))
+                throw new InvalidOperationException("削除対象を確認できなくなったため、元に戻す処理を中止しました。再読み込みしてからやり直してください。");
+        }
+
+        if (BeforeUndoAtomicSaveForTest is { } beforeUndoAtomicSave) await beforeUndoAtomicSave();
         await CalendarRepositoryAtomicWriter.SaveEventsAsync(
             _repository, writes, hardDeleteIds, createOperations: createOperations,
-            clearRemoteLinkIds: clearRemoteLinkIds);
+            expectedEvents: expectedUndoEvents.Values.ToArray(), clearRemoteLinkIds: clearRemoteLinkIds,
+            expectedMissingIds: expectedMissingIds.ToArray(),
+            expectedDeletedRemoteEventSets: expectedDeletedRemoteEventSets);
         if (_undoService.Consume(operation))
         {
             NotifyUndoStateChanged();
@@ -584,7 +645,9 @@ public sealed partial class MainViewModel
         return restored;
     }
 
-    private async Task<IReadOnlyList<string>> FindUndoMoveTombstoneIdsAsync(CalendarEvent restored)
+    private async Task<IReadOnlyList<CalendarEvent>> FindUndoMoveTombstonesAsync(
+        CalendarEvent restored,
+        ICollection<CalendarRepositoryAtomicWriter.ExpectedDeletedRemoteEventSet> expectedSets)
     {
         if (string.IsNullOrWhiteSpace(restored.GoogleEventId))
         {
@@ -595,14 +658,21 @@ public sealed partial class MainViewModel
             restored.Start.AddDays(-1),
             restored.End.AddDays(1),
             includeDeleted: true);
-        return candidates
+        var matches = candidates
             .Where(item =>
                 item.Id != restored.Id
                 && item.IsDeleted
                 && string.Equals(item.CalendarId, restored.CalendarId, StringComparison.Ordinal)
                 && string.Equals(item.GoogleEventId, restored.GoogleEventId, StringComparison.Ordinal))
-            .Select(item => item.Id)
             .ToArray();
+        expectedSets.Add(new CalendarRepositoryAtomicWriter.ExpectedDeletedRemoteEventSet(
+            restored.CalendarId,
+            restored.GoogleEventId,
+            restored.Id,
+            restored.Start.AddDays(-1).UtcTicks,
+            restored.End.AddDays(1).UtcTicks,
+            matches.Select(item => item.Id).ToArray()));
+        return matches;
     }
 
     private void CaptureUndo(

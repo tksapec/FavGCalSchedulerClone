@@ -93,6 +93,7 @@ public sealed class BackupRestoreConcurrencyRegressionTests
         var backupPath = Path.Combine(directory, "backup.zip");
         var backupService = new BackupService();
         var continueReload = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        MainViewModel? viewModel = null;
 
         try
         {
@@ -104,8 +105,9 @@ public sealed class BackupRestoreConcurrencyRegressionTests
             var targetRepository = new CalendarRepository(targetPath);
             await targetRepository.InitializeAsync();
             await targetRepository.SaveSettingsAsync(new AppSettings { StartupTabIndex = 1 });
-            var viewModel = new MainViewModel(targetRepository, new GoogleCalendarSyncService(targetRepository));
+            viewModel = new MainViewModel(targetRepository, new GoogleCalendarSyncService(targetRepository));
             await viewModel.InitializeAsync();
+            await viewModel.DrainCalendarBackgroundWorkAsync();
 
             var reloadStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             viewModel.BeforeLoadCalendarSnapshotAsync = async (_, cancellationToken) =>
@@ -126,6 +128,11 @@ public sealed class BackupRestoreConcurrencyRegressionTests
         finally
         {
             continueReload.TrySetResult(true);
+            if (viewModel is not null)
+            {
+                await viewModel.StopAndDrainForShutdownAsync();
+                await viewModel.FlushDisplayMonthPersistenceAsync();
+            }
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(directory))
             {

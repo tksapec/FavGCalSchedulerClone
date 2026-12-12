@@ -1717,7 +1717,8 @@ public partial class MainWindow : Window
             _viewModel.RefreshGoogleReminderMetadataAsync,
             async id => await _viewModel.ResolveAmbiguousCreateAsNewAsync(id),
             async id => await _viewModel.PreviewCreateReconciliationAsync(id),
-            async (preview, approved) => await _viewModel.ConfirmCreateReconciliationAsync(preview, approved));
+            async (preview, approved) => await _viewModel.ConfirmCreateReconciliationAsync(preview, approved),
+            _viewModel.OAuthClientJsonPath);
     }
 
     private async Task OpenDirtyItemFromDiagnosticsAsync(string localId)

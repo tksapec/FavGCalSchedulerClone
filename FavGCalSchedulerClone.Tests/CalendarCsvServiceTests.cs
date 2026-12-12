@@ -9,6 +9,50 @@ namespace FavGCalSchedulerClone.Tests;
 public sealed class CalendarCsvServiceTests
 {
     [Fact]
+    public async Task ExportAsync_ReplacingHardLink_DoesNotModifyOriginal()
+    {
+        using var directory = new TempDirectory();
+        var original = Path.Combine(directory.Path, "original.txt");
+        var link = Path.Combine(directory.Path, "export.csv");
+        await File.WriteAllTextAsync(original, "original");
+        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("/c");
+        start.ArgumentList.Add("mklink");
+        start.ArgumentList.Add("/H");
+        start.ArgumentList.Add(link);
+        start.ArgumentList.Add(original);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        await new CalendarCsvService().ExportAsync([], link);
+        Assert.Equal("original", await File.ReadAllTextAsync(original));
+        Assert.Contains("Title", await File.ReadAllTextAsync(link));
+    }
+    [Fact]
+    public async Task ExportAsync_WhenDestinationValidationFailsBeforeReplace_PreservesOriginal()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "events.csv");
+        await File.WriteAllTextAsync(path, "existing");
+        var calls = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new CalendarCsvService().ExportAsync([], path,
+            validateDestination: _ => { if (++calls == 3) throw new InvalidOperationException("changed"); }));
+        Assert.Equal("existing", await File.ReadAllTextAsync(path));
+        Assert.Single(Directory.GetFiles(directory.Path));
+    }
+    [Fact]
+    public async Task ExportAsync_WhenCancelled_PreservesExistingFile()
+    {
+        using var directory = new TempDirectory();
+        var path = Path.Combine(directory.Path, "events.csv");
+        await File.WriteAllTextAsync(path, "existing");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new CalendarCsvService().ExportAsync([], path, cancellation.Token));
+        Assert.Equal("existing", await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task ExportAsync_WritesBomAndEscapesFields()
     {
         using var directory = new TempDirectory();

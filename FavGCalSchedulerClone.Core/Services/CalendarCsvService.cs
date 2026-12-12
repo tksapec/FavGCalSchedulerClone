@@ -25,8 +25,9 @@ public sealed class CalendarCsvService
         "TodoProgress"
     ];
 
-    public async Task<CalendarCsvExportResult> ExportAsync(IEnumerable<CalendarEvent> events, string csvPath, CancellationToken cancellationToken = default)
+    public async Task<CalendarCsvExportResult> ExportAsync(IEnumerable<CalendarEvent> events, string csvPath, CancellationToken cancellationToken = default, Action<string>? validateDestination = null)
     {
+        validateDestination?.Invoke(csvPath);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(csvPath))!);
 
         var rows = new List<string[]>
@@ -39,12 +40,31 @@ public sealed class CalendarCsvService
             rows.Add(ToRow(calendarEvent));
         }
 
-        await using var stream = new FileStream(csvPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        foreach (var row in rows)
+        cancellationToken.ThrowIfCancellationRequested();
+        var fullPath = Path.GetFullPath(csvPath);
+        var temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+        var created = false;
+        try
         {
+            validateDestination?.Invoke(fullPath);
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                foreach (var row in rows)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await writer.WriteLineAsync(string.Join(",", row.Select(value => Escape(CsvCellSanitizer.NeutralizeForSpreadsheet(value)))));
+                }
+            }
             cancellationToken.ThrowIfCancellationRequested();
-            await writer.WriteLineAsync(string.Join(",", row.Select(value => Escape(CsvCellSanitizer.NeutralizeForSpreadsheet(value)))));
+            validateDestination?.Invoke(fullPath);
+            File.Move(temporaryPath, fullPath, overwrite: true);
+            created = false;
+        }
+        finally
+        {
+            if (created && File.Exists(temporaryPath)) File.Delete(temporaryPath);
         }
 
         return new CalendarCsvExportResult(csvPath, rows.Count - 1);

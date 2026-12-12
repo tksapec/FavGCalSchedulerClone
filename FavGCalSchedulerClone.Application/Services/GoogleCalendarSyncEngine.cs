@@ -2159,9 +2159,11 @@ public class GoogleCalendarSyncEngine
             maxResults: 20,
             cancellationToken);
 
-        return instances
-            .FirstOrDefault(item => MatchesOriginalStart(item, localEvent.OriginalStart.Value, localEvent.IsAllDay))
-            ?.Id;
+        var matches = instances
+            .Where(item => MatchesOriginalStart(item, localEvent.OriginalStart.Value, localEvent.IsAllDay))
+            .Take(2)
+            .ToArray();
+        return matches.Length == 1 ? matches[0].Id : null;
     }
 
     private static IReadOnlyList<SyncPlanItem> BuildSyncPlan(

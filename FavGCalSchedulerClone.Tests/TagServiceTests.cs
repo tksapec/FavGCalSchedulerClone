@@ -202,6 +202,34 @@ public sealed class TagServiceTests
         var color = TagService.ResolveDisplayColors(item);
 
         Assert.Equal("#5484ED", color.Background);
+        Assert.Equal(TagService.DefaultDisplayForegroundColor, color.Foreground);
+    }
+
+    [Fact]
+    public void ResolveDisplayColor_UsesReadableTextForLightCachedBackground()
+    {
+        var palette = new Dictionary<string, EventDisplayColors> { ["custom"] = new("#51B749", "#FFFFFF") };
+        var color = TagService.ResolveDisplayColors(new CalendarEvent { ColorId = "custom" }, palette);
+        Assert.Equal("#51B749", color.Background);
+        Assert.Equal(TagService.DefaultDisplayForegroundColor, color.Foreground);
+    }
+
+    [Fact]
+    public void ResolveDisplayColor_KeepsReadableWhiteTextForDarkBackground()
+    {
+        var color = TagService.ResolveDisplayColors(new CalendarEvent { ColorId = "11" });
+        Assert.Equal("#DC2127", color.Background);
+        Assert.Equal("#FFFFFF", color.Foreground);
+    }
+
+    [Theory]
+    [InlineData("#8051B749")]
+    [InlineData("not-a-color")]
+    public void ResolveDisplayColor_PreservesUnsupportedBackground(string background)
+    {
+        var palette = new Dictionary<string, EventDisplayColors> { ["custom"] = new(background, "#FFFFFF") };
+        var color = TagService.ResolveDisplayColors(new CalendarEvent { ColorId = "custom" }, palette);
+        Assert.Equal(background, color.Background);
         Assert.Equal("#FFFFFF", color.Foreground);
     }
 

@@ -314,6 +314,7 @@ public static class RecurrenceExpansionService
             UpdatedAt = source.UpdatedAt,
             LastSyncedAt = source.LastSyncedAt,
             IsDirty = source.IsDirty,
+            DirtyFields = source.DirtyFields,
             IsTodoLike = source.IsTodoLike,
             ReminderMinutesBeforeStart = source.ReminderMinutesBeforeStart,
             AppReminderMinutesBeforeStart = [.. source.AppReminderMinutesBeforeStart],

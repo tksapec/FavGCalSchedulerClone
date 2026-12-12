@@ -72,7 +72,13 @@ internal static class TodoEditorDialog
                 Value = request.Progress
             };
             var progressLabel = new TextBlock { Text = $"進捗 {request.Progress}%", VerticalAlignment = VerticalAlignment.Center };
-            slider.ValueChanged += (_, _) => progressLabel.Text = $"進捗 {(int)slider.Value}%";
+            var lastIncompleteProgress = Math.Min(90, Math.Max(0, request.Progress));
+            slider.ValueChanged += (_, _) =>
+            {
+                progressLabel.Text = $"進捗 {(int)slider.Value}%";
+                if (slider.Value < 100) lastIncompleteProgress = (int)slider.Value;
+                else complete.IsChecked = true;
+            };
             complete.Checked += (_, _) =>
             {
                 slider.Value = 100;
@@ -83,7 +89,7 @@ internal static class TodoEditorDialog
                 slider.IsEnabled = true;
                 if ((int)slider.Value >= 100)
                 {
-                    slider.Value = Math.Min(90, Math.Max(0, request.Progress));
+                    slider.Value = lastIncompleteProgress;
                 }
             };
             if (complete.IsChecked == true)

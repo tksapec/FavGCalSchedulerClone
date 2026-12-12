@@ -88,7 +88,7 @@ internal static class EventListDialog
             foreach (var item in paging.CurrentItems) eventItems.Add(item);
             var first = remoteTotal == 0 ? 0 : remotePageIndex * paging.PageSize + 1;
             var last = Math.Min(remoteTotal, (remotePageIndex + 1) * paging.PageSize);
-            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · {(databasePaged ? "DBページング" : "繰り返しを含む互換検索")}";
+            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ）";
             previousPage.IsEnabled = remotePageIndex > 0;
             nextPage.IsEnabled = remotePageIndex + 1 < remotePageCount;
         }
@@ -115,7 +115,7 @@ internal static class EventListDialog
         {
             var first = remoteTotal == 0 ? 0 : remotePageIndex * paging.PageSize + 1;
             var last = Math.Min(remoteTotal, (remotePageIndex + 1) * paging.PageSize);
-            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ） · {(databasePaged ? "DBページング" : "繰り返しを含む互換検索")}";
+            pageStatus.Text = $"{first}–{last} / {remoteTotal}件 · {remotePageIndex + 1}/{remotePageCount}ページ · 選択 {grid.SelectedItems.Count}件（このページ）";
         };
         var pageToolbar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 0, 4) };
         pageToolbar.Children.Add(previousPage);
@@ -455,7 +455,8 @@ internal static class EventListDialog
                     return;
                 var result = await request.BulkEditAsync(ids, update, verifiedSelection);
                 await ReloadAsync(request, status, publishResults, getCurrentFilter(), 0, null, searchCoordinator);
-                status.Text = result.FormatStatus("一括編集", "変更");
+                status.Text = result.FormatStatus("一括編集", "変更")
+                    + (result.UnsupportedRecurrenceCount > 0 ? "。対象外の予定は個別に編集してください。" : "");
             });
         }, "一括編集");
 
@@ -602,9 +603,8 @@ internal static class EventListDialog
         var recurrenceScope = filter.Range == EventSearchRange.All
             ? " 単発予定は全保存期間・繰り返しは1900〜2099年"
             : string.Empty;
-        var truncation = recurrenceExpansionWasTruncated ? " 繰り返し展開上限に達したため一部結果を省略" : string.Empty;
-        var pagingMode = databasePaged ? "DBからページ取得" : "繰り返しを含む互換検索";
-        status.Text = $"検索期間({FormatRange(filter)}) 総件数[{resultCount}件]（{pagingMode}）{recurrenceScope}{truncation}";
+        var truncation = recurrenceExpansionWasTruncated ? " 一部のみ表示しています。期間を短くしてください。" : string.Empty;
+        status.Text = $"検索期間({FormatRange(filter)}) 表示できる件数[{resultCount}件]{recurrenceScope}{truncation}";
     }
 
     private static TextBlock Label(string text)

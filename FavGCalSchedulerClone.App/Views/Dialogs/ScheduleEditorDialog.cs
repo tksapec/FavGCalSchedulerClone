@@ -373,6 +373,9 @@ internal static class ScheduleEditorDialog
         };
         buttons.Children.Add(validationMessage);
         var save = new Button { Content = request.IsNew ? "登録" : "保存", MinWidth = 96 };
+        save.SetResourceReference(Control.BackgroundProperty, SystemColors.HighlightBrushKey);
+        save.SetResourceReference(Control.ForegroundProperty, SystemColors.HighlightTextBrushKey);
+        save.FontWeight = FontWeights.SemiBold;
         var cancel = new Button { Content = "キャンセル", MinWidth = 96 };
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
@@ -632,12 +635,28 @@ internal static class ScheduleEditorDialog
 
                 _combos.Remove(combo);
                 _rows.Children.Remove(row);
+                UpdateRemoveDescriptions();
                 Changed?.Invoke();
             };
             combo.SelectionChanged += (_, _) => Changed?.Invoke();
             _combos.Add(combo);
             _rows.Children.Add(row);
+            UpdateRemoveDescriptions();
             SetRowsEnabled(_enabled.IsChecked == true);
+        }
+
+        private void UpdateRemoveDescriptions()
+        {
+            var index = 0;
+            foreach (DockPanel row in _rows.Children)
+            {
+                if (row.Children[0] is not Button button) continue;
+                var description = _rows.Children.Count == 1
+                    ? "通知時間を既定値に戻す。通知をオフにするにはチェックを外してください"
+                    : $"{++index}件目の通知を削除";
+                button.ToolTip = description;
+                System.Windows.Automation.AutomationProperties.SetName(button, description);
+            }
         }
 
         private void SetRowsEnabled(bool enabled)

@@ -45,6 +45,7 @@
     <Compile Remove="Repositories\ISyncStateRepository.cs" />
     <Compile Remove="Services\AppPaths.cs" />
     <Compile Remove="Services\BackupService.cs" />
+    <Compile Remove="Services\OutputPathGuard.cs" />
     <Compile Remove="Services\ReminderNotificationService.cs" />
     <Compile Remove="Services\IReminderNotifier.cs" />
     <Compile Remove="Services\GoogleReminderDisplayFormatter.cs" />

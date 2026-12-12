@@ -7,6 +7,14 @@ namespace FavGCalSchedulerClone.App.Services;
 
 internal static class CalendarRepositoryAtomicWriter
 {
+    internal sealed record ExpectedDeletedRemoteEventSet(
+        string CalendarId,
+        string GoogleEventId,
+        string ExcludedId,
+        long StartUtcTicks,
+        long EndUtcTicks,
+        IReadOnlyCollection<string> EventIds);
+
     public static async Task SaveEventsAsync(
         CalendarRepository repository,
         IEnumerable<CalendarEvent> events,
@@ -15,7 +23,9 @@ internal static class CalendarRepositoryAtomicWriter
         IReadOnlyCollection<SyncCreateOperation>? createOperations = null,
         IReadOnlyCollection<CalendarEvent>? expectedEvents = null,
         IReadOnlyCollection<string>? expectedNewIds = null,
-        IReadOnlyCollection<string>? clearRemoteLinkIds = null)
+        IReadOnlyCollection<string>? clearRemoteLinkIds = null,
+        IReadOnlyCollection<string>? expectedMissingIds = null,
+        IReadOnlyCollection<ExpectedDeletedRemoteEventSet>? expectedDeletedRemoteEventSets = null)
     {
         await repository.InitializeAsync();
         var items = events.ToArray();
@@ -27,6 +37,12 @@ internal static class CalendarRepositoryAtomicWriter
         var expectedItems = expectedEvents?.ToArray() ?? [];
         var expectedNewIdSet = (expectedNewIds ?? []).ToHashSet(StringComparer.Ordinal);
         var clearRemoteLinkIdSet = (clearRemoteLinkIds ?? []).ToHashSet(StringComparer.Ordinal);
+        var expectedMissingIdSet = (expectedMissingIds ?? []).ToHashSet(StringComparer.Ordinal);
+        var expectedDeletedSets = expectedDeletedRemoteEventSets?.ToArray() ?? [];
+        if (expectedMissingIdSet.Count != (expectedMissingIds?.Count ?? 0)
+            || expectedMissingIdSet.Any(string.IsNullOrWhiteSpace)
+            || expectedItems.Any(item => expectedMissingIdSet.Contains(item.Id)))
+            throw new ArgumentException("Expected-missing IDs must be unique and distinct from expected existing events.", nameof(expectedMissingIds));
         var itemIds = items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         if (expectedNewIdSet.Count != (expectedNewIds?.Count ?? 0)
             || expectedNewIdSet.Any(string.IsNullOrWhiteSpace)
@@ -42,7 +58,7 @@ internal static class CalendarRepositoryAtomicWriter
         {
             throw new ArgumentException("Every remote-link clear ID must be unique and included in the same atomic save.", nameof(clearRemoteLinkIds));
         }
-        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0 && expectedNewIdSet.Count == 0)
+        if (items.Length == 0 && deleteIds.Length == 0 && operationsByEventId.Count == 0 && expectedItems.Length == 0 && expectedNewIdSet.Count == 0 && expectedMissingIdSet.Count == 0 && expectedDeletedSets.Length == 0)
         {
             return;
         }
@@ -77,6 +93,42 @@ internal static class CalendarRepositoryAtomicWriter
                     {
                         throw new InvalidOperationException("一括処理の確認後に予定が変更されました。対象を再読み込みしてからやり直してください。");
                     }
+                }
+
+                foreach (var missingId in expectedMissingIdSet)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (await LoadExistingAsync(connection, transaction, missingId, cancellationToken) is not null)
+                        throw new InvalidOperationException("元に戻す予定が変更されています。同期状態を確認してください。");
+                }
+
+                foreach (var expectedSet in expectedDeletedSets)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = """
+                        SELECT id FROM events
+                        WHERE is_deleted = 1 AND calendar_id = $calendar_id AND google_event_id = $google_event_id
+                          AND id <> $excluded_id
+                          AND ( (start_utc_ticks < $end_ticks AND end_utc_ticks > $start_ticks)
+                             OR (recurrence_json IS NOT NULL AND is_recurrence_exception = 0 AND start_utc_ticks < $end_ticks)
+                             OR (is_recurrence_exception = 1 AND original_start_utc_ticks IS NOT NULL
+                                 AND original_start_utc_ticks >= $start_ticks AND original_start_utc_ticks < $end_ticks) )
+                        ORDER BY id
+                        """;
+                    command.Parameters.AddWithValue("$calendar_id", expectedSet.CalendarId);
+                    command.Parameters.AddWithValue("$google_event_id", expectedSet.GoogleEventId);
+                    command.Parameters.AddWithValue("$excluded_id", expectedSet.ExcludedId);
+                    command.Parameters.AddWithValue("$start_ticks", expectedSet.StartUtcTicks);
+                    command.Parameters.AddWithValue("$end_ticks", expectedSet.EndUtcTicks);
+                    var currentIds = new List<string>();
+                    await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                    {
+                        while (await reader.ReadAsync(cancellationToken)) currentIds.Add(reader.GetString(0));
+                    }
+                    if (!currentIds.SequenceEqual(expectedSet.EventIds.OrderBy(id => id, StringComparer.Ordinal)))
+                        throw new InvalidOperationException("削除済み予定の一覧がUndo処理中に変更されました。再読み込みしてからやり直してください。");
                 }
 
                 foreach (var expectedNewId in expectedNewIdSet)
@@ -308,6 +360,7 @@ internal static class CalendarRepositoryAtomicWriter
         && string.Equals(expected.CalendarId, current.CalendarId, StringComparison.Ordinal)
         && string.Equals(expected.GoogleEventId, current.GoogleEventId, StringComparison.Ordinal)
         && string.Equals(expected.LastSyncedGoogleEtag, current.LastSyncedGoogleEtag, StringComparison.Ordinal)
+        && expected.LastSyncedAt?.UtcTicks == current.LastSyncedAt?.UtcTicks
         && expected.IsDeleted == current.IsDeleted
         && expected.IsDirty == current.IsDirty
         && string.Equals(expected.DirtyFields, current.DirtyFields, StringComparison.Ordinal)

@@ -32,7 +32,7 @@ public sealed partial class MainViewModel
             await RecordScheduleHistoryAsync(candidate);
             await RefreshCalendarAsync();
             SelectedEvent = candidate;
-            Status = "予定を保存しました。";
+            Status = "予定をこのPCに保存しました。Googleへの反映は同期状態をご確認ください。";
             await SyncAfterLocalChangeAsync();
             return;
         }
@@ -69,7 +69,7 @@ public sealed partial class MainViewModel
 
         await RefreshCalendarAsync();
         await RecordScheduleHistoryAsync(candidate);
-        Status = "予定を保存しました。";
+        Status = "予定をこのPCに保存しました。Googleへの反映は同期状態をご確認ください。";
         await SyncAfterLocalChangeAsync();
     }
 

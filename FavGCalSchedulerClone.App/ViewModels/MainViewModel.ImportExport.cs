@@ -24,8 +24,10 @@ public sealed partial class MainViewModel
 
     private async Task<CalendarCsvExportResult> ExportCurrentYearCsvCoreAsync(string csvPath)
     {
+        OutputPathGuard.EnsureSafe(csvPath, _repository.DatabasePath, OAuthClientJsonPath);
         var events = await LoadYearEventsAsync(CurrentMonth);
-        var result = await _csvService.ExportAsync(events, csvPath);
+        var result = await _csvService.ExportAsync(events, csvPath,
+            validateDestination: path => OutputPathGuard.EnsureSafe(path, _repository.DatabasePath, OAuthClientJsonPath));
         Status = $"CSVへエクスポートしました: {result.ExportedCount} 件";
         return result;
     }
