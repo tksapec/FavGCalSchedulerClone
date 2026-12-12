@@ -215,14 +215,14 @@ internal static class ScheduleEditorDialog
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ui.X(28)) });
         timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        startDate.MinWidth = endDate.MinWidth = 136;
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         timeGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        ui.AddLabeledField(timeGrid, 0, 0, "開始日", startDateEditor);
-        ui.AddLabeledField(timeGrid, 0, 2, "終了日", endDateEditor);
+        ui.AddLabeledField(timeGrid, 0, 0, "開始日", startDateEditor, rightMarginPhysicalPixels: 0);
+        ui.AddLabeledField(timeGrid, 0, 2, "終了日", endDateEditor, rightMarginPhysicalPixels: 0);
         var dayPanel = new StackPanel { Orientation = Orientation.Horizontal };
         dayPanel.Children.Add(dayCount);
         dayPanel.Children.Add(new TextBlock { Text = " 日数", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
@@ -230,33 +230,29 @@ internal static class ScheduleEditorDialog
         Grid.SetRow(dayPanel, 1);
         Grid.SetColumn(dayPanel, 2);
         timeGrid.Children.Add(dayPanel);
-        ui.AddLabeledField(timeGrid, 2, 0, "開始時間", startTime);
+        ui.AddLabeledField(timeGrid, 2, 0, "開始時間", startTime, rightMarginPhysicalPixels: 0);
         var rangeMark = new TextBlock { Text = "～", VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, ui.Y(20)) };
         Grid.SetRow(rangeMark, 2);
         Grid.SetColumn(rangeMark, 1);
         timeGrid.Children.Add(rangeMark);
-        ui.AddLabeledField(timeGrid, 2, 2, "終了時間", endTime);
-        isAllDay.Margin = new Thickness(ui.X(8), 0, 0, ui.Y(20));
-        isAllDay.VerticalAlignment = VerticalAlignment.Bottom;
-        Grid.SetRow(isAllDay, 2);
-        Grid.SetColumn(isAllDay, 3);
-        timeGrid.Children.Add(isAllDay);
+        ui.AddLabeledField(timeGrid, 2, 2, "終了時間", endTime, rightMarginPhysicalPixels: 0);
         var quickTimePanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, ui.Y(2), 0, ui.Y(8)) };
         quickTimePanel.Children.Add(ShortcutButton("30分", () => ApplyDurationShortcut(TimeSpan.FromMinutes(30))));
         quickTimePanel.Children.Add(ShortcutButton("1時間", () => ApplyDurationShortcut(TimeSpan.FromHours(1))));
         quickTimePanel.Children.Add(ShortcutButton("2時間", () => ApplyDurationShortcut(TimeSpan.FromHours(2))));
+        isAllDay.Margin = new Thickness(ui.X(16), 0, 0, 0);
+        isAllDay.VerticalAlignment = VerticalAlignment.Center;
+        quickTimePanel.Children.Add(isAllDay);
         Grid.SetRow(quickTimePanel, 3);
-        Grid.SetColumnSpan(quickTimePanel, 4);
+        Grid.SetColumnSpan(quickTimePanel, 3);
         timeGrid.Children.Add(quickTimePanel);
         var startOffsetPanel = AmbiguousOffsetPanel(startOffsetChoice, "開始時刻の候補");
         Grid.SetRow(startOffsetPanel, 4);
         Grid.SetColumn(startOffsetPanel, 0);
-        Grid.SetColumnSpan(startOffsetPanel, 2);
         timeGrid.Children.Add(startOffsetPanel);
         var endOffsetPanel = AmbiguousOffsetPanel(endOffsetChoice, "終了時刻の候補");
         Grid.SetRow(endOffsetPanel, 4);
         Grid.SetColumn(endOffsetPanel, 2);
-        Grid.SetColumnSpan(endOffsetPanel, 2);
         timeGrid.Children.Add(endOffsetPanel);
         timeGroup.Content = timeGrid;
         RefreshAmbiguousOffsetChoices();
@@ -286,7 +282,10 @@ internal static class ScheduleEditorDialog
 
         void ApplyUpperLayout()
         {
-            var useHorizontalLayout = upper.ActualWidth >= ui.X(ScheduleUpperHorizontalBreakpointPhysical);
+            // Two date pickers, Today buttons, range separator, group padding and gutter.
+            var timeMinimum = 2 * (startDate.MinWidth + Math.Max(52, ui.X(58)) + ui.X(8)) + ui.X(66) + 8;
+            var alarmMinimum = Math.Max(264, ui.X(320));
+            var useHorizontalLayout = upper.ActualWidth >= Math.Max(ui.X(ScheduleUpperHorizontalBreakpointPhysical), timeMinimum + alarmMinimum);
             if (upperUsesHorizontalLayout == useHorizontalLayout)
             {
                 return;
@@ -297,8 +296,8 @@ internal static class ScheduleEditorDialog
             upper.ColumnDefinitions.Clear();
             if (useHorizontalLayout)
             {
-                upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.45, GridUnitType.Star) });
-                upper.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                upper.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = timeMinimum, Width = new GridLength(1.45, GridUnitType.Star) });
+                upper.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = alarmMinimum, Width = new GridLength(1, GridUnitType.Star) });
                 upper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 timeGroup.Margin = new Thickness(0, 0, ui.X(10), ui.Y(10));
                 alarmGroup.Margin = new Thickness(0, 0, 0, ui.Y(10));

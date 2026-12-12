@@ -237,7 +237,6 @@ public partial class MainWindow : Window
     private void CustomizeMainUi()
     {
         CustomizeGoogleMenu();
-        CustomizeStatusBar();
         CustomizeTodoTab();
     }
 
@@ -251,38 +250,6 @@ public partial class MainWindow : Window
         syncItem.Header = "今すぐ同期";
         parent.Items.Insert(index + 1, new MenuItem { Header = "未同期のみ同期", Command = _viewModel.SyncDirtyCommand });
         parent.Items.Insert(index + 2, new MenuItem { Header = "Google通知設定を再取得", Command = _viewModel.RefreshGoogleRemindersCommand });
-    }
-
-    private void CustomizeStatusBar()
-    {
-        var statusBar = FindLogicalChildren<StatusBar>(this).FirstOrDefault();
-        if (statusBar is null)
-        {
-            return;
-        }
-
-        statusBar.Items.Add(new Separator());
-        statusBar.Items.Add(CreateStatusButton(_viewModel.ShowSyncDiagnosticsCommand, nameof(MainViewModel.SyncStatusText), "#1E40AF"));
-        statusBar.Items.Add(CreateStatusButton(_viewModel.ShowReminderHistoryCommand, nameof(MainViewModel.ReminderStatusText), "#166534"));
-        var error = new TextBlock { Foreground = CreateBrush("#B91C1C"), FontWeight = FontWeights.SemiBold };
-        error.SetBinding(TextBlock.TextProperty, new Binding(nameof(MainViewModel.LastErrorStatusText)));
-        statusBar.Items.Add(new StatusBarItem { Content = error });
-    }
-
-    private static StatusBarItem CreateStatusButton(System.Windows.Input.ICommand command, string bindingPath, string foreground)
-    {
-        var button = new Button
-        {
-            Command = command,
-            Padding = new Thickness(6, 1, 6, 1),
-            MinWidth = 170,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
-            Foreground = CreateBrush(foreground)
-        };
-        button.SetBinding(ContentControl.ContentProperty, new Binding(bindingPath));
-        return new StatusBarItem { Content = button };
     }
 
     private void CustomizeTodoTab()

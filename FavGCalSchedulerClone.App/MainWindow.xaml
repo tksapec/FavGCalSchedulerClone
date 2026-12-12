@@ -24,7 +24,69 @@
         <KeyBinding Key="N" Modifiers="Control+Shift" Command="{Binding AddTodoCommand}" />
     </Window.InputBindings>
     <Window.Resources>
-        <SolidColorBrush x:Key="ChromeBrush" Color="#243447" />
+        <Style x:Key="CalendarCommandButton" TargetType="Button">
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="MinWidth" Value="32"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"/>
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="RenderTransform">
+                                    <Setter.Value><TranslateTransform Y="1"/></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlLightBrushKey}}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlBrushKey}}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.GrayTextBrushKey}}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CalendarGroupDivider" TargetType="Separator">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Width="1" Height="20" Margin="7,0" Background="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="StatusCommandButton" TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}">
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="Margin" Value="2,0"/>
+        </Style>
         <SolidColorBrush x:Key="ChromeHoverBrush" Color="#31465C" />
         <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
         <SolidColorBrush x:Key="GridLineBrush" Color="#CBD5E1" />
@@ -353,57 +415,77 @@
             </MenuItem>
         </Menu>
 
-        <ToolBarTray DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Margin="0,0,0,2">
-            <ToolBar ToolBarTray.IsLocked="True" Background="{StaticResource ChromeBrush}" Padding="0">
+        <ToolBarTray DockPanel.Dock="Top" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Margin="0,0,0,2">
+            <ToolBar ToolBarTray.IsLocked="True" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Padding="0">
                 <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示" ToolBar.OverflowMode="Never">
-                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"><Style.Triggers><DataTrigger Binding="{Binding IsMonthView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsMonthView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
                 <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示" ToolBar.OverflowMode="Never">
-                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"><Style.Triggers><DataTrigger Binding="{Binding IsWeekView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsWeekView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
                 <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示" ToolBar.OverflowMode="Never">
-                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Static ToolBar.ButtonStyleKey}}"><Style.Triggers><DataTrigger Binding="{Binding IsDayView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsDayView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
-                <Button Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" ToolBar.OverflowMode="Never" />
-                <Button Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動 (PageUp)}" AutomationProperties.Name="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
-                <Button Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" ToolBar.OverflowMode="Never" />
-                <Button Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="{Binding NextMonthLabel, StringFormat={}{0}へ移動 (PageDown)}" AutomationProperties.Name="{Binding NextMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
-                <Button Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" ToolBar.OverflowMode="Never" />
-                <Button Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" ToolBar.OverflowMode="Never" />
-                <TextBox x:Name="SearchTextBox" Width="128" MinWidth="96" VerticalContentAlignment="Center"
+                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動 (PageUp)}" AutomationProperties.Name="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="{Binding NextMonthLabel, StringFormat={}{0}へ移動 (PageDown)}" AutomationProperties.Name="{Binding NextMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
+                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" ToolBar.OverflowMode="Never" />
+                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
+                <TextBox x:Name="SearchTextBox" Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" CaretBrush="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" Padding="5,1" MinHeight="30" Width="128" MinWidth="96" VerticalContentAlignment="Center"
                          Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                          ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown"
                          AutomationProperties.Name="表示中の年を検索" ToolBar.OverflowMode="Never" />
-                <Button Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" ToolBar.OverflowMode="Never" />
-                <Button Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" ToolTip="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
-                <Button Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" ToolTip="{Binding NextYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding NextYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
-                <Button Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" ToolBar.OverflowMode="Always" />
-                <Button Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" ToolBar.OverflowMode="Always" />
-                <Button Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" ToolBar.OverflowMode="Always" />
-                <Button Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" ToolBar.OverflowMode="Always" />
-                <Button x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" AutomationProperties.Name="予定/ToDoペインの表示切り替え" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" ToolBar.OverflowMode="Never" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" ToolTip="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" ToolTip="{Binding NextYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding NextYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" ToolBar.OverflowMode="Always" />
+                <Button Style="{StaticResource CalendarCommandButton}" x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" AutomationProperties.Name="予定/ToDoペインの表示切り替え" ToolBar.OverflowMode="Always" />
             </ToolBar>
         </ToolBarTray>
 
-        <StatusBar DockPanel.Dock="Bottom" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,1,0,0" Height="26">
-            <StatusBarItem>
-                <TextBlock Text="{Binding CalendarStatusText}" Foreground="#475569" />
-            </StatusBarItem>
-            <StatusBarItem>
-                <TextBlock Text="{Binding CalendarDisplayWarningText}"
-                           Foreground="#9A3412"
-                           FontWeight="SemiBold"
-                           MaxWidth="240"
-                           TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding CalendarDisplayWarningText}"
-                           AutomationProperties.HelpText="{Binding CalendarDisplayWarningText}" />
-            </StatusBarItem>
-            <Separator />
-            <StatusBarItem>
-                <TextBlock Text="{Binding Status}" Foreground="#334155" />
-            </StatusBarItem>
-            <StatusBarItem HorizontalAlignment="Right">
-                <ProgressBar Width="90" Height="12" IsIndeterminate="{Binding IsSynchronizing}" />
+        <StatusBar DockPanel.Dock="Bottom" Padding="6,3" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+            <StatusBar.ItemsPanel>
+                <ItemsPanelTemplate><Grid/></ItemsPanelTemplate>
+            </StatusBar.ItemsPanel>
+            <StatusBarItem Padding="0" HorizontalContentAlignment="Stretch">
+                <Grid>
+                    <Grid.Resources>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="Margin" Value="4,0"/>
+                            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </Style>
+                    </Grid.Resources>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*" MinWidth="80"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock MaxWidth="260" Text="{Binding CalendarStatusText}"/>
+                    <TextBlock Grid.Column="1" MaxWidth="70" Text="{Binding CalendarDisplayWarningText}" FontWeight="SemiBold"
+                               AutomationProperties.HelpText="{Binding CalendarDisplayWarningText}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Status}"/>
+                    <ProgressBar Grid.Column="3" Width="48" Height="10" Margin="6,0" IsIndeterminate="{Binding IsSynchronizing}"/>
+                    <Button Grid.Column="4" MaxWidth="216" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="{Binding SyncStatusText}">
+                        <TextBlock Text="{Binding SyncStatusText}"/>
+                    </Button>
+                    <Button Grid.Column="5" MaxWidth="216" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowReminderHistoryCommand}" ToolTip="{Binding ReminderStatusText}">
+                        <TextBlock Text="{Binding ReminderStatusText}"/>
+                    </Button>
+                    <TextBlock Grid.Column="6" MaxWidth="70" Text="{Binding LastErrorStatusText}" FontWeight="Bold"/>
+                </Grid>
             </StatusBarItem>
         </StatusBar>
 

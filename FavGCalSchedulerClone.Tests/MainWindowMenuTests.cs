@@ -231,6 +231,20 @@ public sealed partial class MainWindowMenuTests
     }
 
     [Fact]
+    public async Task CalendarChrome_ReservesRoomForCommandsAndBothDates()
+    {
+        var xaml = await File.ReadAllTextAsync(MainWindowXamlPath);
+        var editor = await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(MainWindowXamlPath)!,
+            "Views", "Dialogs", "ScheduleEditorDialog.cs"));
+        Assert.Contains("CalendarCommandButton", xaml);
+        Assert.Contains("CalendarGroupDivider", xaml);
+        Assert.DoesNotContain("Height=\"26\"", xaml.Split("<StatusBar ")[1].Split('>')[0]);
+        Assert.Contains("StatusCommandButton", xaml);
+        Assert.Equal(2, editor.Split("timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star)").Length - 1);
+        Assert.Contains("quickTimePanel.Children.Add(isAllDay)", editor);
+    }
+
+    [Fact]
     public async Task ScheduleEditor_PlacesTimeAndAlarmSideBySideWithANarrowWidthFallback()
     {
         var editorPath = Path.Combine(Path.GetDirectoryName(MainWindowXamlPath)!, "Views", "Dialogs", "ScheduleEditorDialog.cs");
