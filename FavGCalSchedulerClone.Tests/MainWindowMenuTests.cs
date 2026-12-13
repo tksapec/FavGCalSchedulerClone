@@ -221,9 +221,13 @@ public sealed partial class MainWindowMenuTests
     {
         var xaml = await File.ReadAllTextAsync(MainWindowXamlPath);
 
-        Assert.Contains("<ToolBarTray DockPanel.Dock=\"Top\"", xaml);
+        Assert.Contains("<controls:CalendarHeaderPanel DockPanel.Dock=\"Top\"", xaml);
+        var header = xaml.Split("<controls:CalendarHeaderPanel")[1].Split("</controls:CalendarHeaderPanel>")[0];
+        Assert.DoesNotContain("Content=\"今日\"", header);
+        var navigation = header.Split("<ToolBarTray")[0];
+        Assert.Contains("PreviousYearCommand", navigation);
+        Assert.Contains("NextYearCommand", navigation);
         Assert.Contains("ToolBarTray.IsLocked=\"True\"", xaml);
-        Assert.Contains("ToolBar.OverflowMode=\"Never\"", xaml);
         Assert.Contains("ToolBar.OverflowMode=\"Always\"", xaml);
         Assert.Contains("AutomationProperties.Name=\"現在の表示期間。今日へ戻る\"", xaml);
         Assert.Contains("Content=\"{Binding CurrentPeriodTitle}\" Command=\"{Binding TodayCommand}\"", xaml);

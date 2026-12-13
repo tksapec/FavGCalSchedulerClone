@@ -32,6 +32,9 @@ public sealed class MonthViewFastPathSourceTests
         var mouseMove = GetMethodBody(source, "protected override void OnMouseMove", "protected override void OnMouseLeave");
         var mouseLeave = GetMethodBody(source, "protected override void OnMouseLeave", "private void DrawSegment");
 
+        Assert.Contains("_toolTipOpenTimer.Start()", mouseMove);
+        Assert.DoesNotContain("IsOpen = true", mouseMove.Split("private void OpenEventToolTip")[0]);
+        Assert.Contains("_toolTipOpenTimer.Stop()", source);
         Assert.Contains("IsOpen = true", mouseMove);
         Assert.Contains("PlacementTarget = this", mouseMove);
         Assert.Contains("_toolTipCloseTimer.Start()", mouseLeave);

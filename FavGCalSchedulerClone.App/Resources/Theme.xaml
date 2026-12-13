@@ -27,13 +27,20 @@
         <Setter Property="FocusVisualStyle" Value="{StaticResource RenewalKeyboardFocusVisual}" />
     </Style>
     <Style TargetType="TextBox">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="MinHeight" Value="28" />
         <Setter Property="Padding" Value="5,3" />
         <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
         <Setter Property="Background" Value="{DynamicResource RenewalSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource RenewalBorderBrush}" />
+        <Style.Triggers>
+            <Trigger Property="AcceptsReturn" Value="True">
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style TargetType="ComboBox">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="MinHeight" Value="28" />
         <Setter Property="Foreground" Value="{DynamicResource RenewalTextBrush}" />
         <Setter Property="Background" Value="{DynamicResource RenewalSurfaceBrush}" />

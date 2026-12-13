@@ -358,17 +358,17 @@ public sealed partial class MainViewModel : ObservableObject
     };
     public string NextMonthLabel => CurrentViewMode switch
     {
-        CalendarViewMode.Month => "次月",
+        CalendarViewMode.Month => "来月",
         CalendarViewMode.Week => "次週",
         CalendarViewMode.Day => "翌日",
-        _ => "次月"
+        _ => "来月"
     };
     public string NextYearLabel => CurrentViewMode switch
     {
-        CalendarViewMode.Month => "次年",
-        CalendarViewMode.Week => "次月",
-        CalendarViewMode.Day => "次月",
-        _ => "次年"
+        CalendarViewMode.Month => "来年",
+        CalendarViewMode.Week => "来月",
+        CalendarViewMode.Day => "来月",
+        _ => "来年"
     };
 
     public DateTime CurrentMonth

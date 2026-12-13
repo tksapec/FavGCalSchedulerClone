@@ -107,7 +107,7 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="ColoredTitleTemplate">
-            <Border Background="{Binding DisplayColor}" BorderBrush="#64748B" BorderThickness="1" Margin="1" Padding="4,1">
+            <Border ToolTipService.InitialShowDelay="800" ToolTipService.BetweenShowDelay="0" Background="{Binding DisplayColor}" BorderBrush="#64748B" BorderThickness="1" Margin="1" Padding="4,1">
                 <Border.ToolTip>
                     <ToolTip Content="{Binding ToolTipText}" ContentTemplate="{StaticResource EventDetailsToolTipTemplate}" />
                 </Border.ToolTip>
@@ -253,6 +253,8 @@
         </Style>
 
         <Style x:Key="EventSegmentBar" TargetType="Border" BasedOn="{StaticResource EventBar}">
+            <Setter Property="ToolTipService.InitialShowDelay" Value="800" />
+            <Setter Property="ToolTipService.BetweenShowDelay" Value="0" />
             <Setter Property="Background" Value="{Binding DisplayColor}" />
             <Setter Property="ToolTip">
                 <Setter.Value>
@@ -415,40 +417,45 @@
             </MenuItem>
         </Menu>
 
-        <ToolBarTray DockPanel.Dock="Top" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Margin="0,0,0,2">
-            <ToolBar ToolBarTray.IsLocked="True" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Padding="0">
-                <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示" ToolBar.OverflowMode="Never">
+        <controls:CalendarHeaderPanel DockPanel.Dock="Top" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Margin="4,0,4,2">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="月" Command="{Binding ShowMonthViewCommand}" ToolTip="月表示 (F5)" AutomationProperties.Name="月表示">
                     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsMonthView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
-                <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示" ToolBar.OverflowMode="Never">
+                <Button Content="週" Command="{Binding ShowWeekViewCommand}" ToolTip="週表示 (F6)" AutomationProperties.Name="週表示">
                     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsWeekView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
-                <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示" ToolBar.OverflowMode="Never">
+                <Button Content="日" Command="{Binding ShowDayViewCommand}" ToolTip="日表示 (F7)" AutomationProperties.Name="日表示">
                     <Button.Style><Style TargetType="Button" BasedOn="{StaticResource CalendarCommandButton}"><Style.Triggers><DataTrigger Binding="{Binding IsDayView}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" /><Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}" /><Setter Property="AutomationProperties.HelpText" Value="現在の表示" /></DataTrigger></Style.Triggers></Style></Button.Style>
                 </Button>
-                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="今日" Command="{Binding TodayCommand}" ToolTip="今日へ移動 (Home)" AutomationProperties.Name="今日へ移動" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動 (PageUp)}" AutomationProperties.Name="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="{Binding NextMonthLabel, StringFormat={}{0}へ移動 (PageDown)}" AutomationProperties.Name="{Binding NextMonthLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Never" />
-                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" ToolBar.OverflowMode="Never" />
-                <Separator Style="{StaticResource CalendarGroupDivider}" ToolBar.OverflowMode="Never" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" ToolTip="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousMonthLabel}" Command="{Binding PreviousMonthCommand}" ToolTip="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動 (PageUp)}" AutomationProperties.Name="{Binding PreviousMonthLabel, StringFormat={}{0}へ移動}" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding CurrentPeriodTitle}" Command="{Binding TodayCommand}" MinWidth="150" ToolTip="今日へ戻る" AutomationProperties.Name="現在の表示期間。今日へ戻る" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextMonthLabel}" Command="{Binding NextMonthCommand}" ToolTip="{Binding NextMonthLabel, StringFormat={}{0}へ移動 (PageDown)}" AutomationProperties.Name="{Binding NextMonthLabel, StringFormat={}{0}へ移動}" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" ToolTip="{Binding NextYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding NextYearLabel, StringFormat={}{0}へ移動}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Style="{StaticResource CalendarCommandButton}" Content="予定を追加" Command="{Binding AddScheduleCommand}" ToolTip="予定を新規作成 (Ctrl+N)" AutomationProperties.Name="予定を新規作成" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="ToDoを追加" Command="{Binding AddTodoCommand}" ToolTip="ToDoを新規作成 (Ctrl+Shift+N)" AutomationProperties.Name="ToDoを新規作成" />
+                <Separator Style="{StaticResource CalendarGroupDivider}" />
                 <TextBox x:Name="SearchTextBox" Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" CaretBrush="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" Padding="5,1" MinHeight="30" Width="128" MinWidth="96" VerticalContentAlignment="Center"
                          Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                          ToolTip="表示中の年から検索 (Ctrl+F, Enter)" KeyDown="SearchTextBox_KeyDown"
-                         AutomationProperties.Name="表示中の年を検索" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" ToolBar.OverflowMode="Never" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding PreviousYearLabel}" Command="{Binding PreviousYearCommand}" ToolTip="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding PreviousYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="{Binding NextYearLabel}" Command="{Binding NextYearCommand}" ToolTip="{Binding NextYearLabel, StringFormat={}{0}へ移動}" AutomationProperties.Name="{Binding NextYearLabel, StringFormat={}{0}へ移動}" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" ToolBar.OverflowMode="Always" />
-                <Button Style="{StaticResource CalendarCommandButton}" x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" AutomationProperties.Name="予定/ToDoペインの表示切り替え" ToolBar.OverflowMode="Always" />
-            </ToolBar>
-        </ToolBarTray>
+                         AutomationProperties.Name="表示中の年を検索" />
+                <Button Style="{StaticResource CalendarCommandButton}" Content="検索" Command="{Binding RunCurrentYearSearchCommand}" ToolTip="検索を実行" />
+                <ToolBarTray IsLocked="True" VerticalAlignment="Center">
+                    <ToolBar ToolBarTray.IsLocked="True" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Padding="0">
+                        <Button Style="{StaticResource CalendarCommandButton}" Content="中止" Command="{Binding CancelCurrentSearchCommand}" IsEnabled="{Binding IsQuickSearchRunning}" ToolTip="検索を中止" ToolBar.OverflowMode="Always" />
+                        <Button Style="{StaticResource CalendarCommandButton}" Content="クリア" Command="{Binding ClearCurrentYearSearchCommand}" ToolTip="検索結果を閉じる" ToolBar.OverflowMode="Always" />
+                        <Button Style="{StaticResource CalendarCommandButton}" Content="同期" Command="{Binding SyncCommand}" ToolTip="Google Calendarと同期 (F8)" AutomationProperties.Name="Google Calendarと同期" ToolBar.OverflowMode="Always" />
+                        <Button Style="{StaticResource CalendarCommandButton}" Content="同期センター" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="同期状態と保留項目を確認" ToolBar.OverflowMode="Always" />
+                        <Button Style="{StaticResource CalendarCommandButton}" x:Name="RightPaneToggleButton" Content="予定/ToDoペインを隠す" Click="RightPaneToggleButton_Click" ToolTip="選択日とToDoのペイン表示を切り替え" AutomationProperties.Name="予定/ToDoペインの表示切り替え" ToolBar.OverflowMode="Always" />
+                    </ToolBar>
+                </ToolBarTray>
+            </StackPanel>
+        </controls:CalendarHeaderPanel>
 
         <StatusBar DockPanel.Dock="Bottom" Padding="6,3" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
             <StatusBar.ItemsPanel>

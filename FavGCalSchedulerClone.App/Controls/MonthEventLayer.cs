@@ -56,6 +56,10 @@ public sealed class MonthEventLayer : FrameworkElement
     private CalendarEventSegment? _toolTipSegment;
     private ToolTip? _activeEventToolTip;
     private int _keyboardSegmentIndex = -1;
+    private readonly System.Windows.Threading.DispatcherTimer _toolTipOpenTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(800)
+    };
     private readonly System.Windows.Threading.DispatcherTimer _toolTipCloseTimer;
 
     public static readonly DependencyProperty SegmentsProperty = DependencyProperty.Register(
@@ -83,6 +87,7 @@ public sealed class MonthEventLayer : FrameworkElement
         {
             Interval = TimeSpan.FromMilliseconds(250)
         };
+        _toolTipOpenTimer.Tick += (_, _) => OpenEventToolTip();
         _toolTipCloseTimer.Tick += (_, _) => CloseEventToolTip();
         Loaded += MonthEventLayer_Loaded;
         Unloaded += MonthEventLayer_Unloaded;
@@ -286,6 +291,20 @@ public sealed class MonthEventLayer : FrameworkElement
             return;
         }
 
+        _toolTipOpenTimer.Start();
+    }
+
+    private void OpenEventToolTip()
+    {
+        _toolTipOpenTimer.Stop();
+        var segment = _toolTipSegment;
+        if (segment is null || !IsMouseOver || Mouse.LeftButton != MouseButtonState.Released ||
+            !ReferenceEquals(segment, HitTestSegment(Mouse.GetPosition(this))))
+        {
+            CloseEventToolTip();
+            return;
+        }
+
         var eventToolTip = new ToolTip
         {
             Content = segment.ToolTipText,
@@ -303,12 +322,16 @@ public sealed class MonthEventLayer : FrameworkElement
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
-        _toolTipCloseTimer.Start();
+        if (_activeEventToolTip is null)
+            CloseEventToolTip();
+        else
+            _toolTipCloseTimer.Start();
         base.OnMouseLeave(e);
     }
 
     private void CloseEventToolTip()
     {
+        _toolTipOpenTimer.Stop();
         _toolTipCloseTimer.Stop();
         if (_activeEventToolTip is not null)
         {
