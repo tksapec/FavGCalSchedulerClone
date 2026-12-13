@@ -43,3 +43,19 @@ $root = Join-Path $env:TEMP "FavGCalSchedulerClone-acceptance-$id"
 - Windows Release solution build 成功、エラー0、既知NU1510警告3件。途中版では別プロセス試験用DatabaseRestoreCoordinationProbeのRelease出力がなくCore 558/559。最終環境で同ヘルパーのReleaseビルドを明示実行。最終Core 559/559、スキップ0。
 - 最終Appは他の実行と重なった初回1081/1084。設定保存、復元後リマインダー、ToDo編集失敗時Undoの3件で一時ファイル削除時にIOException。途中版にも同種の削除失敗あり。ロック元は未特定。全プロセスの試験終了後、同じ最終バイナリで dotnet test FavGCalSchedulerClone.Tests -c Release --no-build を単独実行し1084/1084、スキップ0 (従来1083＋今回1)。一時ファイル競合の再発余地あり。テストの除外や製品変更なし。
 - 証跡は phase10j-rc/source 内の各テストプロジェクトの TestResults (App単独実行は isolated.trx)。受入用に起動した3プロセスはパスと受入引数を確認して終了。
+
+## 2026-12-13 追加修正と再検証
+
+基準 930103c、製品・テスト c74707afb1b7c52f6eca866191e31927120df3fa。変更7ファイルのSHA-256を専用ビルド用コピーと照合。
+
+- 表示切替を左、前年・前月・期間・来月・来年を中央、追加・検索を右に配置。幅が不足すると中央群を重ならない位置へ移動。期間クリックで今日に戻れる。単行入力を上下中央、複数行は上揃え。予定ラベルの待機時間は800 ms。
+- Superpowersによる差分レビュー依頼、完了前検証を実施。独立担当 GPT-6 Luna Low は新規パネル、XAML、関連コードとテストを確認。右寄せの懸念は配置計算を再確認して解消。修正を要する指摘なし。frontend-design未導入のためWPF実画面で確認。
+- 新SCDの合成受入で Hover Test 800 を登録。月表示でラベルと空白を約184 msで連続クリックした後に詳細なし。別試行ではクリック操作開始から約474 ms以内の画像で未表示、同位置に留まると日時・件名・カレンダーが表示され、離れると閉じた。操作時間は撮影を含み、800 msの発火時刻の実測ではない。純粋なマウス移動のみの試験、別DPIは未実施。
+- SDK 10.0.404、Release solution build 成功、NU1510警告3、エラー0。補助ProbeもReleaseでビルド。Core 559/559、App 1084/1084を順次実行、失敗・スキップ0。証跡は下記ルートの source 内、各テストプロジェクトの TestResults/release.trx。
+- 新ルート %USERPROFILE%/.codex/toolchains/phase10j-header-1213 以下の fdd と scd に FavGCalSchedulerClone.App.exe。上記起動例の phase10j-rc を phase10j-header-1213 に置換し毎回新しいGUIDを使用。今回の実起動確認はSCD。実同期なし。
+- manifestとSHA256SUMSの全件照合に成功。両版ともNuGet 18件解決、文書34件。ランタイム文書はFDD 2件、SCD 5件。文書ハッシュ一致。本体LICENSEは引き続き未宣言。
+
+|版|manifest件数 / checksums件数|manifest SHA-256|
+|---|---|---|
+|FDD|65 / 66|d9eb61a6c61af4c2597dca7c0bb1bb7fbfde4534b8e0caa176ce20bcd7bbf1dc|
+|SCD|522 / 523|d9473cdd275b8d433c5424d5e8dd765d78afce413c9af59fb3ac549084225077|
