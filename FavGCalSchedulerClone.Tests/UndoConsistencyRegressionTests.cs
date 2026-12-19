@@ -11,12 +11,13 @@ public sealed class UndoConsistencyRegressionTests
     public async Task NewSchedule_BecomesTheLatestUndoOperation()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
             await repository.SaveEventAsync(CreateEvent("baseline", "Baseline", new DateTimeOffset(2026, 8, 25, 9, 0, 0, TimeSpan.FromHours(9))));
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
 
             await viewModel.BulkUpdateEventsAsync(["baseline"], new BulkEventUpdateRequest(ColorId: "5"));
@@ -36,6 +37,7 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -44,11 +46,12 @@ public sealed class UndoConsistencyRegressionTests
     public async Task ReminderTestSchedule_BecomesTheLatestUndoOperation()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
 
             var created = await viewModel.CreateTwoMinuteReminderTestEventAsync();
@@ -60,10 +63,10 @@ public sealed class UndoConsistencyRegressionTests
             Assert.True(await viewModel.UndoLastChangeAsync());
             Assert.Null(await repository.FindEventByIdAsync(created.Id));
             Assert.Empty(await repository.LoadSyncCreateOperationsAsync(created.Id));
-            await viewModel.StopAndDrainForShutdownAsync();
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -72,11 +75,12 @@ public sealed class UndoConsistencyRegressionTests
     public async Task NewTodo_BecomesTheLatestUndoOperation()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
 
             await viewModel.SaveTodoAsync(new DateTime(2026, 8, 27), "A", 0, "New todo", null);
@@ -88,6 +92,7 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -96,6 +101,7 @@ public sealed class UndoConsistencyRegressionTests
     public async Task FailedTodoEdit_DoesNotReplacePriorUndoOrMutateTheSourceObject()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
@@ -108,7 +114,7 @@ public sealed class UndoConsistencyRegressionTests
             todo.Description = TagService.UpdateTodoMarker(null, "A", 0);
             await repository.SaveEventAsync(todo);
 
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             await viewModel.BulkUpdateEventsAsync(["baseline"], new BulkEventUpdateRequest(ColorId: "5"));
             Assert.Equal("一括編集", viewModel.UndoStatusText);
@@ -138,6 +144,7 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -146,12 +153,13 @@ public sealed class UndoConsistencyRegressionTests
     public async Task CopyPaste_BecomesUndoableAndUndoRemovesOnlyThePastedEvent()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
             await repository.SaveEventAsync(CreateEvent("source", "Source", new DateTimeOffset(2026, 8, 25, 9, 0, 0, TimeSpan.FromHours(9))));
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             var source = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync("source"));
             viewModel.SelectEvent(source);
@@ -169,6 +177,7 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }
@@ -177,12 +186,13 @@ public sealed class UndoConsistencyRegressionTests
     public async Task CutPaste_UndoRestoresSourceAndRemovesPastedEvent()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        MainViewModel? viewModel = null;
         try
         {
             var repository = new CalendarRepository(dbPath);
             await repository.InitializeAsync();
             await repository.SaveEventAsync(CreateEvent("source-cut", "Source cut", new DateTimeOffset(2026, 8, 25, 9, 0, 0, TimeSpan.FromHours(9))));
-            var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
+            viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
             await viewModel.InitializeAsync();
             var source = Assert.IsType<CalendarEvent>(await repository.FindEventByIdAsync("source-cut"));
             viewModel.SelectEvent(source);
@@ -201,6 +211,7 @@ public sealed class UndoConsistencyRegressionTests
         }
         finally
         {
+            if (viewModel is not null) await viewModel.StopAndDrainForShutdownAsync();
             CleanupDatabase(dbPath);
         }
     }

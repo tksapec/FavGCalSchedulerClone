@@ -244,6 +244,10 @@ public sealed partial class MainWindowMenuTests
         Assert.Contains("CalendarGroupDivider", xaml);
         Assert.DoesNotContain("Height=\"26\"", xaml.Split("<StatusBar ")[1].Split('>')[0]);
         Assert.Contains("StatusCommandButton", xaml);
+        var statusBar = xaml.Split("<StatusBar ")[1].Split("</StatusBar>")[0];
+        Assert.Contains("Property=\"TextWrapping\" Value=\"Wrap\"", statusBar);
+        Assert.DoesNotContain("MaxWidth=", statusBar);
+        Assert.DoesNotContain("CharacterEllipsis", statusBar);
         Assert.Equal(2, editor.Split("timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star)").Length - 1);
         Assert.Contains("quickTimePanel.Children.Add(isAllDay)", editor);
     }

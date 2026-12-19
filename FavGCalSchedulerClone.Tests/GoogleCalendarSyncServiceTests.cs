@@ -1358,8 +1358,10 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         Assert.Contains(remote.Attendees!, attendee => attendee.Email == "guest@example.test");
     }
 
-    [Fact]
-    public async Task SyncAsync_ThreeWayMergePreservesIndependentTextEditsAndCommitsRemoteSnapshot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncAsync_ThreeWayMergePreservesIndependentTextEditsAndCommitsRemoteSnapshot(bool reedit)
     {
         var repository = await CreateRepositoryAsync();
         var api = new FakeGoogleCalendarApi();
@@ -1402,7 +1404,17 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         Assert.DoesNotContain(api.Operations, operation => operation.StartsWith("update:", StringComparison.Ordinal));
         Assert.True((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
 
+        if (reedit)
+        {
+            api.AfterRemoteUpdate = async () =>
+            {
+                var newer = (await repository.FindEventByIdAsync(local.Id))!;
+                newer.Title = "Revised title";
+                await repository.SaveEventAsync(newer);
+            };
+        }
         var result = await service.SyncAsync(settings);
+        Assert.Equal(0, result.Failed);
 
         var remote = api.EventsByCalendar["work"][local.GoogleEventId!];
         var stored = await repository.FindEventByIdAsync(local.Id);
@@ -1412,13 +1424,22 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         Assert.Equal("Local title", remote.Summary);
         Assert.Equal("Google room", remote.Location);
         Assert.Contains(remote.Attendees!, attendee => attendee.Email == "guest@example.test");
-        Assert.Equal("Local title", stored!.Title);
+        Assert.Equal(reedit ? "Revised title" : "Local title", stored!.Title);
         Assert.Equal("Google room", stored.Location);
-        Assert.False(stored.IsDirty);
+        Assert.Equal(reedit, stored.IsDirty);
         Assert.Equal(remote.ETag, stored.LastSyncedGoogleEtag);
         Assert.Equal(2, snapshot!.SchemaVersion);
         Assert.Equal(remote.ETag, snapshot.ETag);
         Assert.Contains("Google room", snapshot.FieldsJson);
+        if (reedit)
+        {
+            api.AfterRemoteUpdate = null;
+            var next = await service.SyncAsync(settings);
+            Assert.Equal(0, next.Failed);
+            Assert.Equal("Revised title", api.EventsByCalendar["work"][local.GoogleEventId!].Summary);
+            Assert.Equal("Google room", api.EventsByCalendar["work"][local.GoogleEventId!].Location);
+            Assert.False((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        }
     }
 
     [Fact]
@@ -1625,6 +1646,58 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         Assert.Equal("RRULE:FREQ=DAILY;COUNT=2", Assert.Single(api.EventsByCalendar["work"][source.GoogleEventId!].Recurrence!));
         Assert.False((await reopenedRepository.FindEventByIdAsync(source.Id))!.IsDirty);
         Assert.NotNull(await reopenedRepository.GetSyncTokenAsync("work"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyncAsync_ReeditDuringUpdate_PreservesNewerEditAndResyncs(bool todo)
+    {
+        var repository = await CreateRepositoryAsync();
+        var api = new FakeGoogleCalendarApi();
+        var settings = CreateSettings("work");
+        var prefix = todo ? "#todoA0% " : "";
+        var local = CreateEventForStableCreate("reedit", prefix + "first");
+        local.IsTodoLike = todo;
+        local.GoogleEventId = "remote";
+        local.LastSyncedGoogleEtag = "before";
+        local.IsDirty = true;
+        local.DirtyFields = "Title";
+        await repository.SaveEventAsync(local);
+        var remote = GoogleEventMapper.ToGoogleEvent(local);
+        remote.Id = "remote";
+        remote.ETag = "before";
+        remote.Status = "confirmed";
+        remote.Summary = prefix + "original";
+        api.UpsertRemote("work", remote);
+        api.AfterRemoteUpdate = async () =>
+        {
+            var newer = (await repository.FindEventByIdAsync(local.Id))!;
+            newer.Title = prefix + "second";
+            newer.IsDirty = true;
+            newer.DirtyFields = "Title";
+            await repository.SaveEventAsync(newer);
+        };
+
+        var service = new GoogleCalendarSyncService(repository, api);
+        var first = await service.SyncAsync(settings);
+        var pending = (await repository.FindEventByIdAsync(local.Id))!;
+        Assert.Equal(prefix + "second", pending.Title);
+        Assert.True(pending.IsDirty);
+        Assert.Equal(0, first.Failed);
+        var sent = api.EventsByCalendar["work"]["remote"];
+        Assert.Equal(prefix + "first", sent.Summary);
+        Assert.Equal(sent.ETag, pending.LastSyncedGoogleEtag);
+        var snapshot = await repository.FindSyncEventSnapshotAsync(local.Id,
+            settings.GoogleCalendarSyncBinding!.BindingId, "work", "remote");
+        Assert.Equal(sent.ETag, snapshot!.ETag);
+        api.AfterRemoteUpdate = null;
+        var second = await service.SyncAsync(settings);
+        Assert.Equal(0, second.Failed);
+        Assert.Equal(0, second.Conflicts);
+        Assert.Equal(prefix + "second", api.EventsByCalendar["work"]["remote"].Summary);
+        Assert.False((await repository.FindEventByIdAsync(local.Id))!.IsDirty);
+        Assert.Equal(2, api.ConditionalUpdateAttempts.Count);
     }
 
     [Theory]
@@ -1870,6 +1943,40 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         Assert.Equal("Local title", stored!.Title);
         Assert.True(stored.IsDirty);
         Assert.Null(await repository.GetSyncTokenAsync("work"));
+    }
+
+    [Theory]
+    [InlineData("other-etag", "Room", false)]
+    [InlineData("other-etag", "Room", true)]
+    [InlineData("before", "Concurrent room", true)]
+    public async Task Repository_ReeditRejectsChangedEtagOrOverlappingText(string etag, string location, bool reedit)
+    {
+        var repository = await CreateRepositoryAsync();
+        var sent = CreateEventForStableCreate("reedit-guard", "first");
+        sent.GoogleEventId = "remote";
+        sent.LastSyncedGoogleEtag = etag;
+        sent.Location = "Room";
+        sent.IsDirty = true;
+        await repository.SaveEventAsync(sent);
+        sent = (await repository.FindEventByIdAsync(sent.Id))!;
+        var newer = (await repository.FindEventByIdAsync(sent.Id))!;
+        if (reedit)
+        {
+            newer.Title = "second";
+            newer.Location = location;
+            await repository.SaveEventAsync(newer);
+        }
+        sent.LastSyncedGoogleEtag = "before";
+
+        Assert.False(await repository.TryCommitMergedTextEventAsync(
+            sent.Id, "account", "work", "remote", sent.UpdatedAt.UtcTicks, "after", "{}",
+            "first", "Google room", null, "first", "Google room", null, true, sent));
+        var stored = (await repository.FindEventByIdAsync(sent.Id))!;
+        Assert.True(stored.IsDirty);
+        Assert.Equal(reedit ? "second" : "first", stored.Title);
+        Assert.Equal(location, stored.Location);
+        Assert.Equal(etag, stored.LastSyncedGoogleEtag);
+        Assert.Null(await repository.FindSyncEventSnapshotAsync(sent.Id, "account", "work", "remote"));
     }
 
     [Fact]
@@ -4620,6 +4727,7 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
         public bool ThrowConflictOnInsert { get; set; }
         public bool ThrowAfterInsertCommit { get; set; }
         public int InsertAttempts { get; private set; }
+        public Func<Task>? AfterRemoteUpdate { get; set; }
         public bool ThrowOnUpdate { get; set; }
         public bool ThrowOnUpdateNotFound { get; set; }
         public bool ThrowOnConditionalUpdate { get; set; }
@@ -4713,7 +4821,7 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
             return UpdateEventAsync(calendarId, eventId, googleEvent, cancellationToken, null);
         }
 
-        public Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken, string? ifMatchETag)
+        public async Task<Event> UpdateEventAsync(string calendarId, string eventId, Event googleEvent, CancellationToken cancellationToken, string? ifMatchETag)
         {
             if (!string.IsNullOrWhiteSpace(ifMatchETag))
             {
@@ -4753,7 +4861,8 @@ public sealed class GoogleCalendarSyncServiceTests : IAsyncLifetime
             copy.Status ??= "confirmed";
             Calendar(calendarId)[eventId] = copy;
             Operations.Add($"update:{calendarId}:{eventId}");
-            return Task.FromResult(Clone(copy));
+            if (AfterRemoteUpdate is not null) await AfterRemoteUpdate();
+            return Clone(copy);
         }
 
         public Task DeleteEventAsync(string calendarId, string eventId, CancellationToken cancellationToken = default)

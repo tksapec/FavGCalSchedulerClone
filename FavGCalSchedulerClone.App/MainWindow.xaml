@@ -462,37 +462,41 @@
                 <ItemsPanelTemplate><Grid/></ItemsPanelTemplate>
             </StatusBar.ItemsPanel>
             <StatusBarItem Padding="0" HorizontalContentAlignment="Stretch">
-                <Grid>
-                    <Grid.Resources>
+                <StackPanel>
+                    <StackPanel.Resources>
                         <Style TargetType="TextBlock">
-                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                            <Setter Property="TextWrapping" Value="Wrap"/>
                             <Setter Property="VerticalAlignment" Value="Center"/>
                             <Setter Property="Margin" Value="4,0"/>
                             <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </Style.Triggers>
                         </Style>
-                    </Grid.Resources>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*" MinWidth="80"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock MaxWidth="260" Text="{Binding CalendarStatusText}"/>
-                    <TextBlock Grid.Column="1" MaxWidth="70" Text="{Binding CalendarDisplayWarningText}" FontWeight="SemiBold"
+                    </StackPanel.Resources>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding CalendarStatusText}"/>
+                        <ProgressBar Grid.Column="1" Width="48" Height="10" Margin="6,0" IsIndeterminate="{Binding IsSynchronizing}"/>
+                        <Button Grid.Column="2" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="{Binding SyncStatusText}">
+                            <TextBlock Text="{Binding SyncStatusText}"/>
+                        </Button>
+                        <Button Grid.Column="3" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowReminderHistoryCommand}" ToolTip="{Binding ReminderStatusText}">
+                            <TextBlock Text="{Binding ReminderStatusText}"/>
+                        </Button>
+                    </Grid>
+                    <TextBlock Text="{Binding Status}"/>
+                    <TextBlock Text="{Binding CalendarDisplayWarningText}" FontWeight="SemiBold"
                                AutomationProperties.HelpText="{Binding CalendarDisplayWarningText}"/>
-                    <TextBlock Grid.Column="2" Text="{Binding Status}"/>
-                    <ProgressBar Grid.Column="3" Width="48" Height="10" Margin="6,0" IsIndeterminate="{Binding IsSynchronizing}"/>
-                    <Button Grid.Column="4" MaxWidth="216" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowSyncDiagnosticsCommand}" ToolTip="{Binding SyncStatusText}">
-                        <TextBlock Text="{Binding SyncStatusText}"/>
-                    </Button>
-                    <Button Grid.Column="5" MaxWidth="216" Style="{StaticResource StatusCommandButton}" Command="{Binding ShowReminderHistoryCommand}" ToolTip="{Binding ReminderStatusText}">
-                        <TextBlock Text="{Binding ReminderStatusText}"/>
-                    </Button>
-                    <TextBlock Grid.Column="6" MaxWidth="70" Text="{Binding LastErrorStatusText}" FontWeight="Bold"/>
-                </Grid>
+                    <TextBlock Text="{Binding LastErrorStatusText}" FontWeight="Bold"/>
+                </StackPanel>
             </StatusBarItem>
         </StatusBar>
 

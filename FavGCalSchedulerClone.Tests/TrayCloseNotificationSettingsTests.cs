@@ -14,19 +14,28 @@ public sealed class TrayCloseNotificationSettingsTests : IDisposable
         var repository = new CalendarRepository(databasePath);
         await repository.InitializeAsync();
         var viewModel = new MainViewModel(repository, new GoogleCalendarSyncService(repository));
-        await viewModel.InitializeAsync();
+        MainViewModel? reloadedViewModel = null;
+        try
+        {
+            await viewModel.InitializeAsync();
 
-        Assert.False(viewModel.HasShownTrayCloseNotification);
-        await viewModel.MarkTrayCloseNotificationShownAsync();
+            Assert.False(viewModel.HasShownTrayCloseNotification);
+            await viewModel.MarkTrayCloseNotificationShownAsync();
 
-        Assert.True(viewModel.HasShownTrayCloseNotification);
-        var persisted = await repository.LoadSettingsAsync();
-        Assert.True(persisted.HasShownTrayCloseNotification);
+            Assert.True(viewModel.HasShownTrayCloseNotification);
+            var persisted = await repository.LoadSettingsAsync();
+            Assert.True(persisted.HasShownTrayCloseNotification);
 
-        var reloadedRepository = new CalendarRepository(databasePath);
-        var reloadedViewModel = new MainViewModel(reloadedRepository, new GoogleCalendarSyncService(reloadedRepository));
-        await reloadedViewModel.InitializeAsync();
-        Assert.True(reloadedViewModel.HasShownTrayCloseNotification);
+            var reloadedRepository = new CalendarRepository(databasePath);
+            reloadedViewModel = new MainViewModel(reloadedRepository, new GoogleCalendarSyncService(reloadedRepository));
+            await reloadedViewModel.InitializeAsync();
+            Assert.True(reloadedViewModel.HasShownTrayCloseNotification);
+        }
+        finally
+        {
+            if (reloadedViewModel is not null) await reloadedViewModel.StopAndDrainForShutdownAsync();
+            await viewModel.StopAndDrainForShutdownAsync();
+        }
     }
 
     public void Dispose() => _temporaryFiles.Dispose();

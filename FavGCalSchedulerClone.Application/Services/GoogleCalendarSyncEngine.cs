@@ -1652,7 +1652,8 @@ public class GoogleCalendarSyncEngine
             var committed = await _repository.TryCommitMergedTextEventAsync(
                 localEvent.Id, accountBindingId, calendarId, localEvent.GoogleEventId, localEvent.UpdatedAt.UtcTicks,
                 updated.ETag, JsonSerializer.Serialize(updated), localEvent.Title, localEvent.Location, localEvent.Description,
-                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(localPayload, updated));
+                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(localPayload, updated),
+                sentLocal: localEvent);
             if (!committed)
             {
                 throw new InvalidOperationException("Google update succeeded but the local revision or snapshot commit changed before it could be saved.");
@@ -2335,7 +2336,7 @@ public class GoogleCalendarSyncEngine
             var committed = await _repository.TryCommitMergedTextEventAsync(
                 local.Id, accountBindingId, calendarId, local.GoogleEventId, local.UpdatedAt.UtcTicks,
                 updated.ETag, JsonSerializer.Serialize(updated), title ?? string.Empty, location, description,
-                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(payload, updated));
+                updated.Summary, updated.Location, updated.Description, CreateAppFieldsMatch(payload, updated), sentLocal: local);
             if (!committed)
             {
                 throw new InvalidOperationException("Remote text merge succeeded but the local revision changed before its atomic snapshot commit.");

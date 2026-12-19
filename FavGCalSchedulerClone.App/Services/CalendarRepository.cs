@@ -1535,7 +1535,8 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
         string localEventId, string accountBindingId, string calendarId, string remoteEventId,
         long expectedLocalRevisionUtcTicks, string etag, string remoteSnapshotJson,
         string mergedTitle, string? mergedLocation, string? mergedDescription,
-        string? remoteTitle, string? remoteLocation, string? remoteDescription, bool clearDirty)
+        string? remoteTitle, string? remoteLocation, string? remoteDescription, bool clearDirty,
+        CalendarEvent? sentLocal = null)
     {
         if (string.IsNullOrWhiteSpace(localEventId) || string.IsNullOrWhiteSpace(accountBindingId)
             || string.IsNullOrWhiteSpace(calendarId) || string.IsNullOrWhiteSpace(remoteEventId)
@@ -1560,17 +1561,24 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                     update.Transaction = transaction;
                     update.CommandText = """
                         UPDATE events SET
-                            title = CASE WHEN $response_matches = 1 THEN $remote_title ELSE title END,
-                            location = CASE WHEN $response_matches = 1 THEN $remote_location ELSE location END,
-                            description = CASE WHEN $response_matches = 1 THEN $remote_description ELSE description END,
-                            is_dirty = CASE WHEN $response_matches = 1 THEN 0 ELSE is_dirty END,
-                            dirty_fields = CASE WHEN $response_matches = 1 THEN NULL ELSE dirty_fields END,
+                            title = CASE WHEN $response_matches = 1 AND (updated_at_utc_ticks = $expected_revision OR title IS $sent_title) THEN $remote_title ELSE title END,
+                            location = CASE WHEN $response_matches = 1 AND (updated_at_utc_ticks = $expected_revision OR location IS $sent_location) THEN $remote_location ELSE location END,
+                            description = CASE WHEN $response_matches = 1 AND (updated_at_utc_ticks = $expected_revision OR description IS $sent_description) THEN $remote_description ELSE description END,
+                            is_dirty = CASE WHEN updated_at_utc_ticks = $expected_revision AND $response_matches = 1 THEN 0 ELSE is_dirty END,
+                            dirty_fields = CASE WHEN updated_at_utc_ticks = $expected_revision AND $response_matches = 1 THEN NULL ELSE dirty_fields END,
                             last_synced_google_etag = $etag,
                             last_synced_at = $synced_at,
                             last_synced_at_utc_ticks = $synced_at_ticks
                         WHERE id = $local_event_id AND calendar_id = $calendar_id
                           AND google_event_id = $remote_event_id
-                          AND updated_at_utc_ticks = $expected_revision
+                          AND ($check_etag = 0 OR last_synced_google_etag IS $prior_etag)
+                          AND (updated_at_utc_ticks = $expected_revision
+                               OR (updated_at_utc_ticks > $expected_revision
+                                   AND $prior_etag IS NOT NULL
+                                   AND $response_matches = 1
+                                   AND (title IS $sent_title OR $remote_title IS $sent_title OR title IS $remote_title)
+                                   AND (location IS $sent_location OR $remote_location IS $sent_location OR location IS $remote_location)
+                                   AND (description IS $sent_description OR $remote_description IS $sent_description OR description IS $remote_description)))
                           AND is_dirty = 1 AND is_deleted = 0
                         """;
                     update.Parameters.AddWithValue("$response_matches", responseMatchesMerge ? 1 : 0);
@@ -1583,6 +1591,13 @@ public sealed class CalendarRepository : IEventRepository, ISettingsRepository, 
                     update.Parameters.AddWithValue("$local_event_id", localEventId);
                     update.Parameters.AddWithValue("$calendar_id", calendarId);
                     update.Parameters.AddWithValue("$remote_event_id", remoteEventId);
+                    // A newer edit keeps its content and dirty flags. Only advance the
+                    // remote baseline if no other sync has replaced the previous ETag.
+                    update.Parameters.AddWithValue("$check_etag", sentLocal is null ? 0 : 1);
+                    update.Parameters.AddWithValue("$prior_etag", (object?)sentLocal?.LastSyncedGoogleEtag ?? DBNull.Value);
+                    update.Parameters.AddWithValue("$sent_title", (object?)sentLocal?.Title ?? DBNull.Value);
+                    update.Parameters.AddWithValue("$sent_location", (object?)sentLocal?.Location ?? DBNull.Value);
+                    update.Parameters.AddWithValue("$sent_description", (object?)sentLocal?.Description ?? DBNull.Value);
                     update.Parameters.AddWithValue("$expected_revision", expectedLocalRevisionUtcTicks);
                     if (await update.ExecuteNonQueryAsync() != 1)
                     {
